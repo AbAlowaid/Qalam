@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en" dir="ltr" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Qalam | PDF editor for Arabic and English</title>
+  <meta name="description" content="Edit text, draw, add images and signatures in PDF files, in Arabic or English. Files stay in your browser.">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='3 3 26 26'%3E%3Cpath d='M6 22 L16 9 L26 22' fill='none' stroke='%23E2583A' stroke-width='4'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/app.css">
+  <script>
+    // ES modules and font files cannot load from file://, so say so instead of showing a dead page.
+    if (location.protocol === 'file:') document.addEventListener('DOMContentLoaded', function () {
+      var d = document.createElement('div');
+      d.setAttribute('role', 'alert');
+      d.style.cssText = 'position:fixed;inset:0;z-index:999;display:grid;place-items:center;padding:24px;background:#FBF8F1;color:#17262E;font:16px/1.6 system-ui,sans-serif;text-align:center';
+      d.innerHTML = '<div><p>Open this app through a local web server, for example <code>python3 -m http.server</code> in this folder, then visit <code>http://localhost:8000</code>.</p><p dir="rtl" lang="ar">افتح التطبيق عبر خادم محلي، مثل <code>python3 -m http.server</code> داخل هذا المجلد، ثم زر <code>http://localhost:8000</code>.</p></div>';
+      document.body.appendChild(d);
+    });
+  </script>
+  <script src="vendor/pdf-lib.min.js" defer></script>
+  <script src="vendor/fontkit.umd.min.js" defer></script>
+  <script type="module" src="js/main.js"></script>
+</head>
+<body>
+<a class="skip-link" href="#workspace" data-i18n="skip">Skip to document</a>
+
+<div id="app" class="app" data-state="empty">
+
+  <header class="topbar">
+    <h1 class="sr-only" data-i18n="appTitle">Qalam, PDF editor for Arabic and English</h1>
+    <div class="brand">
+      <svg class="brand-mark" viewBox="3 6 26 20" width="30" height="23" aria-hidden="true"><path d="M6 22 L16 9 L26 22" class="bm-caret"/></svg>
+      <span class="brand-name" data-i18n="appName">Qalam</span>
+    </div>
+
+    <button class="btn icon-btn only-narrow" id="pagesToggle" type="button" data-icon="pages" data-i18n-aria="pages" data-i18n-title="pages" aria-expanded="false" aria-controls="thumbs"></button>
+
+    <div class="file-name" id="fileName" aria-live="polite"></div>
+
+    <div class="topbar-group" role="group" aria-label="History" data-i18n-aria="history">
+      <button class="btn icon-btn" id="undoBtn" type="button" data-icon="undo" data-i18n-aria="undo" data-i18n-title="undo" disabled></button>
+      <button class="btn icon-btn" id="redoBtn" type="button" data-icon="redo" data-i18n-aria="redo" data-i18n-title="redo" disabled></button>
+    </div>
+
+    <div class="topbar-group zoom-group" role="group" data-i18n-aria="zoom">
+      <button class="btn icon-btn" id="zoomOutBtn" type="button" data-icon="zoomOut" data-i18n-aria="zoomOut" data-i18n-title="zoomOut"></button>
+      <label class="sr-only" for="zoomSelect" data-i18n="zoom">Zoom</label>
+      <select id="zoomSelect" class="select zoom-select"></select>
+      <button class="btn icon-btn" id="zoomInBtn" type="button" data-icon="zoomIn" data-i18n-aria="zoomIn" data-i18n-title="zoomIn"></button>
+    </div>
+
+    <div class="topbar-group wide-only">
+      <button class="btn icon-btn" id="themeBtn" type="button" data-i18n-aria="theme" data-i18n-title="theme"></button>
+      <button class="btn text-btn" id="langBtn" type="button" lang="ar" data-i18n-aria="switchLang" data-i18n-title="switchLang">العربية</button>
+    </div>
+
+    <div class="topbar-group">
+      <button class="btn wide-only" id="openBtn" type="button" data-icon="open"><span data-i18n="open">Open PDF</span></button>
+      <button class="btn primary" id="downloadBtn" type="button" data-icon="download" data-i18n-aria="download" data-i18n-title="download" disabled><span data-i18n="download">Download PDF</span></button>
+      <button class="btn icon-btn only-narrow" id="moreBtn" type="button" data-icon="more" data-i18n-aria="moreMenu" data-i18n-title="moreMenu" aria-haspopup="menu" aria-expanded="false" aria-controls="moreMenuBox"></button>
+    </div>
+  </header>
+
+  <div class="menu" id="moreMenuBox" role="menu" hidden></div>
+  <div class="menu pop" id="paraPop" role="dialog" hidden></div>
+
+  <div class="contextbar" id="contextbar" role="toolbar" aria-label="Tool options" data-i18n-aria="toolOptions"></div>
+
+  <nav class="rail" id="rail" aria-label="Tools" data-i18n-aria="tools">
+    <button class="tool" type="button" data-tool="select" data-icon="select" aria-pressed="true"><span data-i18n="tool.select">Select</span></button>
+    <button class="tool" type="button" data-tool="text" data-icon="text" aria-pressed="false"><span data-i18n="tool.text">Text</span></button>
+    <button class="tool" type="button" data-tool="draw" data-icon="draw" aria-pressed="false"><span data-i18n="tool.draw">Draw</span></button>
+    <button class="tool" type="button" data-tool="markup" data-icon="highlight" aria-pressed="false"><span data-i18n="tool.markup">Highlight</span></button>
+    <button class="tool" type="button" data-tool="shape" data-icon="shape" aria-pressed="false"><span data-i18n="tool.shape">Shapes</span></button>
+    <button class="tool" type="button" data-tool="image" data-icon="image" aria-pressed="false"><span data-i18n="tool.image">Image</span></button>
+    <button class="tool" type="button" data-tool="sign" data-icon="sign" aria-pressed="false"><span data-i18n="tool.sign">Sign</span></button>
+    <button class="tool" type="button" data-tool="cover" data-icon="cover" aria-pressed="false"><span data-i18n="tool.cover">Cover</span></button>
+    <button class="tool" type="button" data-tool="mark" data-icon="mark" aria-pressed="false"><span data-i18n="tool.mark">Marks</span></button>
+  </nav>
+
+  <aside class="thumbs" id="thumbs" aria-label="Pages" data-i18n-aria="pages">
+    <div class="thumbs-head">
+      <h2 data-i18n="pages">Pages</h2>
+      <button class="btn icon-btn only-narrow" id="thumbsClose" type="button" data-icon="close" data-i18n-aria="close" data-i18n-title="close"></button>
+    </div>
+    <ol class="thumb-list" id="thumbList"></ol>
+    <div class="thumbs-foot">
+      <button class="btn small" id="addBlankBtn" type="button" data-icon="blank"><span data-i18n="addBlank">Blank page</span></button>
+      <button class="btn small" id="mergeBtn" type="button" data-icon="merge"><span data-i18n="addFromPdf">Pages from PDF</span></button>
+    </div>
+  </aside>
+
+  <main class="workspace" id="workspace" tabindex="-1" aria-label="Document" data-i18n-aria="document">
+    <div class="pages" id="pages"></div>
+
+    <section class="empty" id="empty">
+      <div class="empty-card">
+        <svg class="empty-caret" viewBox="0 0 64 40" width="64" height="40" aria-hidden="true"><path d="M6 34 L32 6 L58 34"/></svg>
+        <h2 data-i18n="emptyTitle">Edit a PDF in Arabic or English</h2>
+        <p data-i18n="emptyBody">Change existing text, add your own, draw, place images and signatures.</p>
+        <div class="empty-actions">
+          <button class="btn primary big" id="emptyOpen" type="button" data-icon="open"><span data-i18n="openCta">Open a PDF</span></button>
+          <button class="btn big" id="emptyBlank" type="button" data-icon="blank"><span data-i18n="blankCta">Start with a blank page</span></button>
+        </div>
+        <p class="empty-note" data-i18n="privacyNote">Drop a file anywhere on this page. Files stay in your browser and are never uploaded.</p>
+      </div>
+    </section>
+
+    <div class="drop-veil" id="dropVeil" hidden><span data-i18n="dropHere">Drop the PDF to open it</span></div>
+  </main>
+
+  <div class="statusbar" id="statusbar" aria-live="polite"></div>
+</div>
+
+<dialog id="signDialog" class="dialog" aria-labelledby="signTitle">
+  <form method="dialog" class="dialog-inner" id="signForm">
+    <h2 id="signTitle" data-i18n="sign.title">Add a signature</h2>
+    <div class="tabs" role="tablist" aria-label="Signature type" data-i18n-aria="sign.title">
+      <button type="button" role="tab" class="tab" id="tabDraw" aria-selected="true" aria-controls="panelDraw" data-i18n="sign.draw">Draw</button>
+      <button type="button" role="tab" class="tab" id="tabType" aria-selected="false" aria-controls="panelType" tabindex="-1" data-i18n="sign.type">Type</button>
+      <button type="button" role="tab" class="tab" id="tabUpload" aria-selected="false" aria-controls="panelUpload" tabindex="-1" data-i18n="sign.upload">Upload</button>
+    </div>
+    <div class="tab-panel" id="panelDraw" role="tabpanel" aria-labelledby="tabDraw">
+      <canvas id="signPad" class="sign-pad" width="640" height="220" aria-label="Signature drawing area" data-i18n-aria="sign.padLabel"></canvas>
+      <div class="dialog-row"><button type="button" class="btn small" id="signClear" data-i18n="sign.clear">Clear</button></div>
+    </div>
+    <div class="tab-panel" id="panelType" role="tabpanel" aria-labelledby="tabType" hidden>
+      <label class="field"><span data-i18n="sign.yourName">Your name</span>
+        <input type="text" id="signText" class="input" autocomplete="off" data-i18n-ph="sign.namePh" placeholder="Type your name">
+      </label>
+      <div class="sign-styles" id="signStyles" role="radiogroup" aria-label="Style" data-i18n-aria="sign.style"></div>
+    </div>
+    <div class="tab-panel" id="panelUpload" role="tabpanel" aria-labelledby="tabUpload" hidden>
+      <p class="muted" data-i18n="sign.uploadHint">Choose an image of your signature. A transparent PNG works best.</p>
+      <button type="button" class="btn" id="signPick" data-icon="upload"><span data-i18n="sign.pick">Choose image</span></button>
+      <div class="sign-preview" id="signUploadPreview"></div>
+    </div>
+    <div class="saved-sigs" id="savedSigs" hidden>
+      <h3 data-i18n="sign.saved">Saved on this device</h3>
+      <div class="saved-list" id="savedList"></div>
+    </div>
+    <div class="dialog-actions">
+      <label class="check"><input type="checkbox" id="signRemember" checked><span data-i18n="sign.remember">Keep on this device</span></label>
+      <span class="spacer"></span>
+      <button type="button" class="btn" id="signCancel" data-i18n="cancel">Cancel</button>
+      <button type="submit" class="btn primary" id="signUse" value="use" data-i18n="sign.use">Place signature</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="msgDialog" class="dialog narrow" aria-labelledby="msgTitle">
+  <form method="dialog" class="dialog-inner">
+    <h2 id="msgTitle"></h2>
+    <p id="msgBody" class="dialog-body"></p>
+    <div class="dialog-actions"><span class="spacer"></span><button class="btn" value="cancel" id="msgCancel" hidden data-i18n="cancel">Cancel</button><button class="btn primary" value="ok" id="msgOk" data-i18n="ok">OK</button></div>
+  </form>
+</dialog>
+
+<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+
+<input type="file" id="fileInput" accept="application/pdf,.pdf" hidden>
+<input type="file" id="mergeInput" accept="application/pdf,.pdf" hidden>
+<input type="file" id="imageInput" accept="image/*" hidden>
+<input type="file" id="signInput" accept="image/*" hidden>
+</body>
+</html>

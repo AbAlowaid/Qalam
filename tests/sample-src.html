@@ -1,0 +1,43 @@
+<!doctype html><html><head><meta charset="utf-8">
+<style>
+@font-face{font-family:Arimo;src:url(../fonts/arimo-400.ttf)}
+@font-face{font-family:Arimo;font-weight:700;src:url(../fonts/arimo-700.ttf)}
+@font-face{font-family:Tinos;src:url(../fonts/tinos-400.ttf)}
+@font-face{font-family:Tinos;font-weight:700;src:url(../fonts/tinos-700.ttf)}
+@font-face{font-family:Amiri;src:url(../fonts/amiri-400.ttf)}
+@font-face{font-family:Amiri;font-weight:700;src:url(../fonts/amiri-700.ttf)}
+@font-face{font-family:Naskh;font-weight:700;src:url(../fonts/naskh-700.ttf)}
+@font-face{font-family:Cairo;src:url(../fonts/cairo-400.ttf)}
+@page{size:A4;margin:0}
+body{margin:0;font-family:Arimo}
+.page{width:210mm;height:297mm;position:relative;page-break-after:always;overflow:hidden;box-sizing:border-box;padding:25mm 20mm}
+h1{font-family:Tinos;font-size:26pt;margin:0 0 10mm}
+p{font-size:11pt;line-height:1.45;margin:0 0 5mm;width:150mm}
+.row{display:flex;gap:0;font-size:11pt;margin:2mm 0;width:150mm}
+.row span{display:inline-block}
+.red{color:#c0392b}
+.ar{direction:rtl;font-family:Amiri;text-align:right}
+.ar-sans{direction:rtl;font-family:Cairo;text-align:right}
+.bg{background:linear-gradient(135deg,#1d3557,#e63946);color:#fff}
+</style></head><body>
+<div class="page">
+<h1>Quarterly Report</h1>
+<p>The quick brown fox jumps over the lazy dog. This paragraph is set in a sans serif face and wraps across several lines so that we can test how paragraph detection groups the lines into one editable block with the same width.</p>
+<p class="red">Important: payment is due on 15 March 2026 and must be received in full.</p>
+<div class="row"><span style="width:50mm">Item</span><span style="width:50mm">Quantity</span><span style="width:50mm">Total</span></div>
+<div class="row"><span style="width:50mm">Widgets</span><span style="width:50mm">1,200</span><span style="width:50mm">$4,800.00</span></div>
+<p style="font-family:Tinos;font-size:12pt;margin-top:8mm">A second paragraph in a serif face, <b>with bold words</b> inside the sentence, wrapping over more than one line to confirm grouping.</p>
+<p style="position:absolute;bottom:15mm;font-size:8pt;width:auto">Confidential - page 1 of 3</p>
+</div>
+<div class="page">
+<h1 class="ar" style="font-size:28pt">التقرير الفصلي</h1>
+<p class="ar" style="font-size:13pt;width:150mm">هذا النص العربي مكتوب بخط نسخ ويمتد على عدة أسطر حتى نختبر كيف يتم تجميع الأسطر في فقرة واحدة قابلة للتعديل مع الحفاظ على الاتجاه من اليمين إلى اليسار وعلى العرض نفسه.</p>
+<p class="ar-sans" style="font-size:12pt">المبلغ المستحق: 1,250 ريال سعودي بتاريخ 2026/03/15 (شامل الضريبة).</p>
+<p style="font-size:12pt">Mixed line: اللغة العربية and English together 2026.</p>
+<p class="ar" style="font-size:11pt;width:150mm">النص مع تشكيل: بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</p>
+</div>
+<div class="page bg">
+<h1 style="color:#fff">Text over a gradient</h1>
+<p>This text sits on top of a colour gradient, so a flat cover rectangle would show. Removing the text from the content stream keeps the gradient clean.</p>
+</div>
+</body></html>

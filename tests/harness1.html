@@ -1,0 +1,54 @@
+<!doctype html><meta charset="utf-8"><title>harness</title>
+<script src="../vendor/pdf-lib.min.js"></script>
+<script src="../vendor/fontkit.umd.min.js"></script>
+<script type="module">
+import { shapeLine, FontEmbedder, lineOps } from '../js/textengine.js';
+import * as pdfjs from '../vendor/pdf.min.mjs';
+pdfjs.GlobalWorkerOptions.workerSrc = '../vendor/pdf.worker.min.mjs';
+window.run = async function () {
+  const { PDFDocument } = PDFLib;
+  const doc = await PDFDocument.create();
+  doc.registerFontkit(fontkit);
+  const page = doc.addPage([420, 300]);
+  const emb = new FontEmbedder(doc);
+  const lines = [
+    ['Hello World, kerning AV To', { family: 'arimo', dir: 'ltr' }, 20],
+    ['سلام بالعالم - مرحبا بكم', { family: 'naskh', dir: 'rtl' }, 22],
+    ['Mixed: اللغة العربية (Arabic) 2024 ok', { family: 'plexar', dir: 'ltr' }, 18],
+    ['النص مع تشكيل: بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ', { family: 'amiri', dir: 'rtl' }, 20],
+    ['لا إله إلا الله (قوسين) [أقواس]', { family: 'cairo', dir: 'rtl' }, 18],
+    ['Serif Bold Italic ABC', { family: 'tinos', dir: 'ltr', bold: true, italic: true }, 18],
+    ['خط كوفي ١٢٣ 456', { family: 'kufi', dir: 'rtl' }, 18],
+    ['Arimo على العربية fallback', { family: 'arimo', dir: 'ltr' }, 16],
+  ];
+  // page flip: y-down local space
+  const ops = ['q', `1 0 0 -1 0 300 cm`];
+  let y = 30; const unsupported = new Set();
+  for (const [t, st, size] of lines) {
+    const shaped = await shapeLine(t, { size, bold: false, italic: false, ...st });
+    shaped.unsupported.forEach(c => unsupported.add(c));
+    const x = st.dir === 'rtl' ? 400 - shaped.width : 20;
+    ops.push(...lineOps(shaped, emb, page, x, y, size));
+    y += size * 1.8;
+  }
+  ops.push('Q');
+  const { PDFOperator, PDFRawStream } = PDFLib;
+  const ctx = doc.context;
+  const stream = ctx.flateStream(new TextEncoder().encode(ops.join('\n')));
+  page.node.addContentStream(ctx.register(stream));
+  await emb.finish();
+  const bytes = await doc.save();
+  return { bytes: Array.from(bytes), unsupported: [...unsupported] };
+};
+window.render = async function (arr, scale) {
+  const pdf = await pdfjs.getDocument({ data: new Uint8Array(arr) }).promise;
+  const p = await pdf.getPage(1);
+  const vp = p.getViewport({ scale });
+  const c = document.getElementById('c'); c.width = vp.width; c.height = vp.height;
+  await p.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+  const tc = await p.getTextContent();
+  return tc.items.map(i => i.str);
+};
+window.ready = true;
+</script>
+<canvas id="c" style="border:1px solid #ccc"></canvas>

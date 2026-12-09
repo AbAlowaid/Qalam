@@ -1,0 +1,23 @@
+<!doctype html><meta charset="utf-8">
+<script src="../vendor/pdf-lib.min.js"></script>
+<script src="../vendor/fontkit.umd.min.js"></script>
+<script type="module">
+import * as pdfjs from '../vendor/pdf.min.mjs';
+pdfjs.GlobalWorkerOptions.workerSrc = '../vendor/pdf.worker.min.mjs';
+window.run = async function (file) {
+  const { PDFDocument } = PDFLib;
+  const doc = await PDFDocument.create(); doc.registerFontkit(fontkit);
+  const bytes = await (await fetch('../fonts/'+file+'.ttf')).arrayBuffer();
+  const font = await doc.embedFont(bytes, { subset: true });
+  const page = doc.addPage([420, 120]);
+  page.drawText('Hello World, kerning AV To', { x: 20, y: 60, size: 20, font });
+  return Array.from(await doc.save());
+};
+window.render = async function (arr, scale) {
+  const pdf = await pdfjs.getDocument({ data: new Uint8Array(arr) }).promise;
+  const p = await pdf.getPage(1); const vp = p.getViewport({ scale });
+  const c = document.getElementById('c'); c.width = vp.width; c.height = vp.height;
+  await p.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+};
+window.ready = true;
+</script><canvas id="c"></canvas>

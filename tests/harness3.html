@@ -1,0 +1,39 @@
+<!doctype html><meta charset="utf-8">
+<script src="../vendor/pdf-lib.min.js"></script>
+<script type="module">
+import * as pdfjs from '../vendor/pdf.min.mjs';
+import { buildBlocks } from '../js/textblocks.js';
+import { analyzePage, showOps } from '../js/pdfops.js';
+pdfjs.GlobalWorkerOptions.workerSrc = '../vendor/pdf.worker.min.mjs';
+window.run = async function (url) {
+  const bytes = new Uint8Array(await (await fetch(url)).arrayBuffer());
+  const pdf = await pdfjs.getDocument({ data: bytes.slice() }).promise;
+  const lib = await PDFLib.PDFDocument.load(bytes);
+  const out = [];
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const page = await pdf.getPage(n);
+    const vt = page.getViewport({ scale: 1 }).transform;
+    const tc = await page.getTextContent();
+    const an = await analyzePage(page, pdfjs);
+    const fonts = {};
+    for (const k of Object.keys(tc.styles)) {
+      let f = null; try { f = page.commonObjs.get(k); } catch {}
+      fonts[k] = f ? { name: f.name, bold: f.bold, italic: f.italic, serif: f.isSerifFont, mono: f.isMonospace } : null;
+    }
+    const blocks = buildBlocks(tc, vt, fn => fonts[fn]);
+    // content bytes
+    const lp = lib.getPage(n - 1);
+    const c = lp.node.Contents();
+    let streams = [];
+    if (c instanceof PDFLib.PDFArray) { for (let i = 0; i < c.size(); i++) streams.push(c.lookup(i)); } else streams.push(c);
+    let chunks = streams.map(s => PDFLib.decodePDFRawStream(s).decode());
+    let len = chunks.reduce((a, b) => a + b.length + 1, 0), all = new Uint8Array(len), o = 0;
+    for (const ch of chunks) { all.set(ch, o); o += ch.length; all[o++] = 10; }
+    const so = showOps(all);
+    out.push({ n, fonts, blocks: blocks.map(b => ({ text: b.text, x: +b.x.toFixed(1), y: +b.y.toFixed(1), w: +b.w.toFixed(1), size: +b.size.toFixed(1), dir: b.dir, align: b.align, lines: b.lines.length, font: b.fontMatch.family + (b.fontMatch.bold?' b':'') + (b.fontMatch.italic?' i':''), orig: b.originalFont })),
+      showCount: an.shows.length, tokenShowCount: so.length, colors: [...new Set(an.shows.map(s => s.color))] , sample: an.shows.slice(0,3).map(s=>({bbox:s.bbox,skip:s.skip,size:s.size})) });
+  }
+  return out;
+};
+window.ready = true;
+</script>

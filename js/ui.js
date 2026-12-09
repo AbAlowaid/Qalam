@@ -1,0 +1,744 @@
+// Interface chrome: tool rail, context bar, zoom, theme, language, toasts, dialogs.
+// Everything here talks to the viewer through its exported functions and hooks.
+
+import { state, on, canUndo, canRedo, undo, redo, isDirty } from './store.js';
+import { t, getLang, setLang, onLang } from './i18n.js';
+import { icon } from './icons.js';
+import { PICKER_ORDER, FAMILIES, describeFamily, customFamilies, addFontFiles } from './fonts.js';
+import {
+  viewer, setTool, setToolOpts, select, getSelection, patchSelection, commitNow, deleteSelection,
+  duplicateSelection, reorderSelection, rotateSelection, setZoom, fitWidth, fitPage, endEdit, flushNudge,
+  selectionItems, blockStyle, setMultiMode, selectAll, removeImageBackground, restoreImageBackground,
+} from './viewer.js';
+import { markCurrent, scrollThumbIntoView } from './thumbs.js';
+
+const $ = id => document.getElementById(id);
+
+// ---------------------------------------------------------------------------
+// Toasts and dialogs
+// ---------------------------------------------------------------------------
+
+export function toast(text, { error = false, ms } = {}) {
+  const box = $('toasts');
+  const el = document.createElement('div');
+  el.className = 'toast' + (error ? ' error' : '');
+  el.textContent = text;
+  box.appendChild(el);
+  while (box.children.length > 3) box.firstChild.remove();
+  setTimeout(() => el.remove(), ms || (error ? 8000 : 4500));
+}
+window.addEventListener('qalam:toast', e => toast(e.detail.text, e.detail));
+
+export function showMessage(title, body) {
+  return new Promise(resolve => {
+    const d = $('msgDialog');
+    $('msgTitle').textContent = title;
+    $('msgBody').textContent = body;
+    $('msgCancel').hidden = true;
+    $('msgOk').textContent = t('ok');
+    d.addEventListener('close', () => resolve(d.returnValue === 'ok'), { once: true });
+    d.showModal();
+  });
+}
+
+export function confirmDialog(title, body, okLabel) {
+  return new Promise(resolve => {
+    const d = $('msgDialog');
+    $('msgTitle').textContent = title;
+    $('msgBody').textContent = body;
+    $('msgCancel').hidden = false;
+    $('msgOk').textContent = okLabel;
+    d.returnValue = 'cancel';
+    d.addEventListener('close', () => { $('msgCancel').hidden = true; $('msgOk').textContent = t('ok'); resolve(d.returnValue === 'ok'); }, { once: true });
+    d.showModal();
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Theme
+// ---------------------------------------------------------------------------
+
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  try { localStorage.setItem('qalam.theme', theme); } catch { /* ignore */ }
+  const btn = $('themeBtn');
+  btn.innerHTML = icon(theme === 'dark' ? 'sun' : 'moon');
+  const label = t(theme === 'dark' ? 'themeDark' : 'themeLight');
+  btn.setAttribute('aria-label', label); btn.title = label;
+}
+
+function initTheme() {
+  let saved = null;
+  try { saved = localStorage.getItem('qalam.theme'); } catch { /* ignore */ }
+  const theme = saved || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  applyTheme(theme);
+  $('themeBtn').addEventListener('click', () => applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
+}
+
+function updateLangBtn() {
+  const b = $('langBtn');
+  b.textContent = t('langName');
+  b.lang = getLang() === 'ar' ? 'en' : 'ar';
+}
+
+// ---------------------------------------------------------------------------
+// Zoom
+// ---------------------------------------------------------------------------
+
+const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
+
+function buildZoomSelect() {
+  const sel = $('zoomSelect');
+  sel.replaceChildren();
+  const add = (v, label) => { const o = document.createElement('option'); o.value = v; o.textContent = label; sel.appendChild(o); };
+  add('fitw', t('fitWidth'));
+  add('fitp', t('fitPage'));
+  for (const z of ZOOMS) add(String(z), Math.round(z * 100) + '%');
+  add('custom', '');
+  sel.querySelector('[value=custom]').hidden = true;
+  syncZoom(viewer.zoom);
+}
+
+function syncZoom(z) {
+  const sel = $('zoomSelect');
+  const preset = ZOOMS.find(p => Math.abs(p - z) < 0.004);
+  const custom = sel.querySelector('[value=custom]');
+  if (preset) sel.value = String(preset);
+  else { custom.textContent = t('zoomCustom', { pct: Math.round(z * 100) }); sel.value = 'custom'; }
+}
+
+function initZoom() {
+  const sel = $('zoomSelect');
+  buildZoomSelect();
+  sel.addEventListener('change', () => {
+    const v = sel.value;
+    if (v === 'fitw') fitWidth(); else if (v === 'fitp') fitPage(); else if (v !== 'custom') setZoom(Number(v));
+  });
+  $('zoomInBtn').addEventListener('click', () => setZoom(viewer.zoom * 1.2));
+  $('zoomOutBtn').addEventListener('click', () => setZoom(viewer.zoom / 1.2));
+  viewer.hooks.onZoom = syncZoom;
+}
+
+// ---------------------------------------------------------------------------
+// Context bar
+// ---------------------------------------------------------------------------
+
+const PALETTE = ['#17262E', '#000000', '#BF3B24', '#1F4E9C', '#1E7B4F', '#FFFFFF'];
+const MARK_COLORS = ['#FFE45C', '#8FE388', '#FF9EC0', '#8FD3FF'];
+
+let syncers = [];
+let lastKey = '';
+const bar = () => $('contextbar');
+
+const el = (tag, cls, attrs = {}) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  for (const k of Object.keys(attrs)) { if (attrs[k] !== undefined && attrs[k] !== null) e.setAttribute(k, attrs[k]); }
+  return e;
+};
+const group = (...kids) => { const g = el('div', 'ctx-group'); g.append(...kids.flat().filter(Boolean)); return g; };
+const labelOf = (text, forId, cls = '') => { const l = el('label', `ctx-label ${cls}`.trim()); l.textContent = text; if (forId) l.htmlFor = forId; return l; };
+
+let idSeq = 0;
+const newId = () => `ctx${++idSeq}`;
+
+// After a toolbar button changes the style of text being typed, give the keyboard back to the text.
+function refocus() {
+  if (viewer.editing) viewer.editing.txt.focus({ preventScroll: true });
+}
+
+function toggleBtn(iconName, label, get, set, extraCls = '') {
+  const b = el('button', `btn icon-btn toggle ${extraCls}`.trim(), { type: 'button', 'aria-label': label, title: label });
+  if (iconName.startsWith('<')) b.innerHTML = iconName; else b.innerHTML = icon(iconName);
+  const sync = () => b.setAttribute('aria-pressed', String(!!get()));
+  b.addEventListener('click', () => { set(!get()); sync(); refocus(); });
+  syncers.push(sync); sync();
+  return b;
+}
+
+function actionBtn(iconName, label, fn, cls = '') {
+  const b = el('button', `btn icon-btn ${cls}`.trim(), { type: 'button', 'aria-label': label, title: label });
+  b.innerHTML = icon(iconName);
+  b.addEventListener('click', fn);
+  return b;
+}
+
+function segment(items, get, set, label) {
+  const wrap = el('div', 'seg', { role: 'group', 'aria-label': label });
+  const btns = items.map(it => {
+    const b = el('button', 'btn toggle', { type: 'button', title: it.label, 'aria-label': it.label });
+    b.innerHTML = it.icon ? icon(it.icon) : '';
+    if (it.text) { const s = el('span'); s.textContent = it.text; b.appendChild(s); }
+    b.addEventListener('click', () => { set(it.id); sync(); refocus(); });
+    wrap.appendChild(b);
+    return { b, it };
+  });
+  const sync = () => btns.forEach(({ b, it }) => b.setAttribute('aria-pressed', String(get() === it.id)));
+  syncers.push(sync); sync();
+  return wrap;
+}
+
+function swatches(colors, get, set, label, { allowNone = false } = {}) {
+  const wrap = el('div', 'swatch-row', { role: 'group', 'aria-label': label });
+  const items = [];
+  if (allowNone) items.push(null);
+  items.push(...colors);
+  const btns = items.map(c => {
+    const b = el('button', 'swatch' + (c === null ? ' none' : ''), { type: 'button', title: c === null ? t('noFill') : c, 'aria-label': c === null ? t('noFill') : c });
+    if (c !== null) b.style.setProperty('--sw', c); else b.style.setProperty('--sw', 'transparent');
+    b.addEventListener('click', () => { set(c); sync(); refocus(); });
+    wrap.appendChild(b);
+    return { b, c };
+  });
+  const input = el('input', 'color-input', { type: 'color', 'aria-label': t('colorPicker'), title: t('colorPicker') });
+  input.addEventListener('input', () => { set(input.value.toUpperCase()); sync(); });
+  input.addEventListener('change', () => { sync(); refocus(); });
+  wrap.appendChild(input);
+  const sync = () => {
+    const cur = get();
+    const curU = cur ? String(cur).toUpperCase() : null;
+    btns.forEach(({ b, c }) => b.setAttribute('aria-pressed', String((c ? c.toUpperCase() : null) === curU)));
+    if (curU && /^#[0-9A-F]{6}$/.test(curU)) input.value = curU.toLowerCase();
+  };
+  syncers.push(sync); sync();
+  return wrap;
+}
+
+function rangeCtl(label, min, max, step, get, set, fmt) {
+  const id = newId();
+  const input = el('input', 'range', { type: 'range', id, min, max, step });
+  const out = el('span', 'ctx-label'); out.style.minWidth = '34px';
+  const sync = () => { input.value = get(); out.textContent = fmt ? fmt(get()) : String(get()); };
+  input.addEventListener('input', () => { set(Number(input.value), false); out.textContent = fmt ? fmt(Number(input.value)) : input.value; });
+  input.addEventListener('change', () => set(Number(input.value), true));
+  syncers.push(sync); sync();
+  return [labelOf(label, id), input, out];
+}
+
+function numberCtl(label, min, max, step, get, set) {
+  const id = newId();
+  const input = el('input', 'input num ctx-num', { type: 'number', id, min, max, step, inputmode: 'decimal' });
+  const sync = () => { if (document.activeElement !== input) input.value = String(Math.round(get() * 10) / 10); };
+  const clamp = v => Math.max(min, Math.min(max, v));
+  input.addEventListener('input', () => { const v = parseFloat(input.value); if (isFinite(v) && v >= min && v <= max) set(v, false); });
+  input.addEventListener('change', () => { const v = clamp(parseFloat(input.value) || get()); input.value = String(v); set(v, true); });
+  syncers.push(sync); sync();
+  return [labelOf(label, id, 'field'), input];
+}
+
+function selectCtl(label, options, get, set, cls = '') {
+  const id = newId();
+  const s = el('select', `select ${cls}`.trim(), { id });
+  const groups = new Map();
+  for (const o of options) {
+    const op = el('option', '', { value: o.value });
+    op.textContent = o.label;
+    let parent = s;
+    if (o.group) {
+      if (!groups.has(o.group)) { const g = el('optgroup', '', { label: o.group }); groups.set(o.group, g); s.appendChild(g); }
+      parent = groups.get(o.group);
+    }
+    parent.appendChild(op);
+  }
+  const sync = () => { s.value = get(); };
+  s.addEventListener('change', () => { set(s.value); sync(); refocus(); });
+  syncers.push(sync); sync();
+  return [labelOf(label, id, 'field'), s];
+}
+
+// What the bar is currently editing: the selected items, or the defaults of the active tool.
+function source() {
+  const items = selectionItems();
+  if (items.length) {
+    const it = items[0];
+    return { obj: it.obj || blockStyle(it), sel: it, count: items.length };
+  }
+  const tool = viewer.tool;
+  if (tool === 'text') return { obj: viewer.textStyle, sel: null, tool };
+  if (viewer.opts[tool]) return { obj: viewer.opts[tool], sel: null, tool };
+  return null;
+}
+
+function applyPatch(patch, commit = true) {
+  if (selectionItems().length) { patchSelection(patch, { commitNow: commit }); return; }
+  const tool = viewer.tool;
+  if (tool === 'text') Object.assign(viewer.textStyle, patch);
+  else if (viewer.opts[tool]) setToolOpts(tool, patch);
+}
+function finishPatch() { commitNow(); }
+
+function objectActions() {
+  if (!selectionItems().length) return null;
+  return group(
+    actionBtn('rotate', t('rotate'), () => { rotateSelection(); }),
+    actionBtn('copy', t('duplicate'), () => duplicateSelection()),
+    actionBtn('front', t('bringFront'), () => reorderSelection(true)),
+    actionBtn('back', t('sendBack'), () => reorderSelection(false)),
+    actionBtn('trash', t('delete'), () => { deleteSelection(); }, 'danger'),
+  );
+}
+
+// Alignment, direction and line spacing sit in a small popover so the bar stays on one row.
+function closePara() {
+  const pop = $('paraPop');
+  if (pop.hidden) return;
+  pop.hidden = true;
+  document.removeEventListener('pointerdown', paraOutside, true);
+  const b = bar().querySelector('.para-btn');
+  if (b) b.setAttribute('aria-expanded', 'false');
+}
+function paraOutside(e) { if (!$('paraPop').contains(e.target) && !e.target.closest('.para-btn')) closePara(); }
+
+function paragraphMenu(...parts) {
+  const pop = $('paraPop');
+  pop.hidden = true;
+  pop.replaceChildren(...parts);
+  const btn = el('button', 'btn para-btn', { type: 'button', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', title: t('paragraphTitle') });
+  btn.innerHTML = icon('alignLeft');
+  const span = el('span'); span.textContent = t('paragraph'); btn.appendChild(span);
+  btn.addEventListener('click', () => {
+    if (!pop.hidden) { closePara(); return; }
+    const r = btn.getBoundingClientRect();
+    pop.hidden = false;
+    const w = pop.offsetWidth;
+    pop.style.insetInlineEnd = 'auto';
+    pop.style.left = `${Math.max(8, Math.min(r.left, innerWidth - w - 8))}px`;
+    pop.style.top = `${r.bottom + 4}px`;
+    btn.setAttribute('aria-expanded', 'true');
+    document.addEventListener('pointerdown', paraOutside, true);
+  });
+  pop.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); closePara(); btn.focus(); } };
+  return group(btn);
+}
+
+// ---- Fonts: bundled, grouped by script, plus the ones the user adds ----------------
+const ADD_FONT = '__add';
+function fontOptions(lang) {
+  const latin = PICKER_ORDER.filter(id => FAMILIES[id].script === 'latin');
+  const arabic = PICKER_ORDER.filter(id => FAMILIES[id].script === 'arabic');
+  const mine = customFamilies().map(f => f.id);
+  const opt = (id, group) => ({ value: id, label: describeFamily(id, lang), group });
+  return [
+    ...latin.map(id => opt(id, t('fontGroupLatin'))),
+    ...arabic.map(id => opt(id, t('fontGroupArabic'))),
+    ...mine.map(id => opt(id, t('fontGroupMine'))),
+    { value: ADD_FONT, label: t('addFont'), group: t('fontGroupMine') },
+  ];
+}
+
+let fontInput = null;
+function pickFontFiles() {
+  if (!fontInput) {
+    fontInput = el('input', '', { type: 'file', accept: '.ttf,.otf,.woff,.ttc', multiple: '', hidden: '', 'aria-hidden': 'true', tabindex: '-1' });
+    fontInput.addEventListener('change', async () => {
+      const files = [...fontInput.files];
+      fontInput.value = '';
+      if (!files.length) return;
+      const { ids, errors } = await addFontFiles(files);
+      for (const e of errors) toast(t(e.reason === 'outlines' ? 'fontOutlines' : 'fontBad', { name: e.name }), { error: true });
+      if (ids.length) {
+        toast(t('fontAdded', { name: describeFamily(ids[0], getLang()) }), { ms: 2800 });
+        renderContext(true);
+        applyPatch({ family: ids[0] });
+        renderContext(true);
+      }
+    });
+    document.body.appendChild(fontInput);
+  }
+  fontInput.click();
+}
+
+function textControls() {
+  const src = () => (source() || {}).obj || viewer.textStyle;
+  const lang = getLang();
+  const fam = selectCtl(t('font'), fontOptions(lang), () => src().family, v => { if (v === ADD_FONT) pickFontFiles(); else applyPatch({ family: v }); }, 'font-select');
+  const size = numberCtl(t('size'), 4, 400, 0.5, () => src().size, (v, c) => applyPatch({ size: v }, c));
+  const styles = el('div', 'seg', { role: 'group', 'aria-label': t('font') });
+  const b = toggleBtn('<span class="letter-b" aria-hidden="true">B</span>', t('bold'), () => src().bold, v => applyPatch({ bold: v }));
+  const i = toggleBtn('<span class="letter-i" aria-hidden="true">I</span>', t('italic'), () => src().italic, v => applyPatch({ italic: v }));
+  const u = toggleBtn('<span class="letter-u" aria-hidden="true">U</span>', t('underline'), () => src().underline, v => applyPatch({ underline: v }));
+  [b, i, u].forEach(x => { x.classList.remove('icon-btn'); x.classList.add('fmt-btn'); });
+  styles.append(b, i, u);
+  const colors = swatches(PALETTE, () => src().color, c => applyPatch({ color: c }), t('color'));
+  const align = segment([
+    { id: 'left', icon: 'alignLeft', label: t('alignLeft') },
+    { id: 'center', icon: 'alignCenter', label: t('alignCenter') },
+    { id: 'right', icon: 'alignRight', label: t('alignRight') },
+  ], () => src().align, v => applyPatch({ align: src().align === v ? 'auto' : v }), t('alignLeft'));
+  const dir = segment([
+    { id: 'ltr', icon: 'ltr', label: t('dirLtr') },
+    { id: 'rtl', icon: 'rtl', label: t('dirRtl') },
+  ], () => src().dir, v => applyPatch({ dir: src().dir === v ? 'auto' : v }), t('dirLtr'));
+  const lh = rangeCtl(t('lineHeight'), 1, 2.4, 0.05, () => src().lineHeight, (v, c) => applyPatch({ lineHeight: v }, c), v => v.toFixed(2));
+  return [group(fam, size, styles), group(colors), paragraphMenu(group(align), group(dir), group(lh))];
+}
+
+// Which bundled font stands in for the document's own font. Shown in the status bar so the
+// toolbar keeps room for the controls.
+function fontInfoText() {
+  const items = selectionItems();
+  const first = items[0];
+  if (items.length !== 1 || (!first.block && !first.obj.replaces)) return '';
+  const original = first.block ? first.block.originalFont : first.obj.replaces.original;
+  const f = source();
+  const fam = f && f.obj ? f.obj.family : '';
+  if (!fam || first.block && first.block.corrupt) return '';
+  const font = describeFamily(fam, getLang());
+  return original ? t('fontUsing', { orig: original, font }) : t('fontUsingNone', { font });
+}
+
+// Removing a picture's background: one button, a strength slider, and a way back.
+const bgOpts = { strength: 45, enclosed: false };
+function imageControls(o) {
+  const parts = [];
+  const btn = el('button', 'btn small primary', { type: 'button' });
+  const run = async () => {
+    btn.disabled = true; btn.setAttribute('aria-busy', 'true');
+    btn.textContent = t('bgWorking');
+    try {
+      const frac = await removeImageBackground(o, bgOpts);
+      if (frac === null) toast(t('bgFail'), { error: true });
+      else if (frac < 0.003) toast(t('bgNone'));
+      else toast(t('bgDone', { pct: Math.round(frac * 100) }), { ms: 2500 });
+    } catch (e) { console.error(e); toast(t('bgFail'), { error: true }); }
+    btn.disabled = false; btn.removeAttribute('aria-busy');
+    syncBtn();
+  };
+  const syncBtn = () => { btn.textContent = o.origAsset ? t('bgAgain') : t('removeBg'); };
+  btn.addEventListener('click', run);
+  syncBtn();
+  const strength = rangeCtl(t('bgStrength'), 5, 95, 5, () => (o.bg ? o.bg.strength : bgOpts.strength), (v, c) => { bgOpts.strength = v; if (c && o.origAsset) run(); }, v => v + '%');
+  const holes = toggleBtn('<span aria-hidden="true">+</span>', t('bgEnclosed'), () => bgOpts.enclosed, v => { bgOpts.enclosed = v; if (o.origAsset) run(); });
+  holes.classList.remove('icon-btn'); holes.classList.add('fmt-btn', 'wide');
+  holes.append(' ' + t('bgEnclosedShort'));
+  const restore = el('button', 'btn small', { type: 'button' });
+  restore.textContent = t('bgRestore');
+  restore.addEventListener('click', () => restoreImageBackground(o));
+  const syncRestore = () => { restore.hidden = !o.origAsset; };
+  syncers.push(syncRestore); syncRestore();
+  parts.push(group(btn, restore));
+  parts.push(group(...strength));
+  parts.push(group(holes));
+  return parts;
+}
+
+function opacityCtl(get, set) {
+  return group(rangeCtl(t('opacity'), 0.1, 1, 0.05, get, set, v => Math.round(v * 100) + '%'));
+}
+
+function build() {
+  const root = bar();
+  syncers = [];
+  root.replaceChildren();
+  closePara();
+  const items = selectionItems();
+  const tool = viewer.tool;
+  const parts = [];
+
+  const hint = key => { const h = el('span', 'ctx-hint'); h.textContent = hintText(key); return group(h); };
+
+  if (items.length) {
+    const textual = items.some(i => i.block || i.obj.type === 'text');
+    const single = items.length === 1 ? items[0] : null;
+    const o = single && single.obj;
+    if (items.length > 1) {
+      const n = el('span', 'ctx-count');
+      n.textContent = t('nSelected', { n: items.length });
+      parts.push(group(n));
+    }
+    if (items.length === 1 && items[0].block && items[0].block.corrupt) {
+      const note = el('span', 'ctx-hint');
+      note.textContent = t('textLost');
+      parts.push(group(note));
+    } else if (textual) {
+      parts.push(...textControls());
+    } else if (o && o.type === 'path') {
+      parts.push(group(swatches(PALETTE, () => o.stroke, c => applyPatch({ stroke: c }), t('color'))));
+      parts.push(group(rangeCtl(t('width'), 1, 24, 0.5, () => o.width, (v, c) => applyPatch({ width: v }, c), v => v + 'pt')));
+      parts.push(opacityCtl(() => o.opacity ?? 1, (v, c) => applyPatch({ opacity: v }, c)));
+    } else if (o && o.type === 'shape') {
+      parts.push(group(labelOf(t('stroke')), swatches(PALETTE, () => o.stroke, c => applyPatch({ stroke: c }), t('stroke'))));
+      parts.push(group(labelOf(t('fill')), swatches(PALETTE, () => o.fill, c => applyPatch({ fill: c }), t('fill'), { allowNone: true })));
+      parts.push(group(rangeCtl(t('width'), 0, 24, 0.5, () => o.width, (v, c) => applyPatch({ width: v }, c), v => v + 'pt')));
+      parts.push(opacityCtl(() => o.opacity ?? 1, (v, c) => applyPatch({ opacity: v }, c)));
+    } else if (o && o.type === 'markup') {
+      parts.push(group(segment(markupModes(), () => o.mode, v => applyPatch({ mode: v }), t('mode'))));
+      parts.push(group(swatches(MARK_COLORS.concat(['#BF3B24', '#17262E']), () => o.color, c => applyPatch({ color: c }), t('color'))));
+    } else if (o && o.type === 'cover') {
+      parts.push(group(swatches(['#FFFFFF', '#000000', '#F1ECE0'], () => o.color, c => applyPatch({ color: c }), t('color'))));
+    } else if (o && o.type === 'mark') {
+      parts.push(group(segment(markKinds(), () => o.kind, v => applyPatch({ kind: v }), t('tool.mark'))));
+      parts.push(group(swatches(PALETTE, () => o.color, c => applyPatch({ color: c }), t('color'))));
+    } else if (o && o.type === 'image') {
+      parts.push(...imageControls(o));
+      parts.push(opacityCtl(() => o.opacity ?? 1, (v, c) => applyPatch({ opacity: v }, c)));
+    } else if (!o) {
+      parts.push(opacityCtl(() => (source().obj.opacity ?? 1), (v, c) => applyPatch({ opacity: v }, c)));
+    }
+    parts.push(objectActions());
+    if (tool === 'select' && touchUI()) parts.push(multiControls());
+  } else if (tool === 'select' && state.pages.length) {
+    parts.push(hint('hint.select'));
+    if (touchUI()) parts.push(multiControls());
+  } else if (tool === 'text') {
+    parts.push(...textControls());
+  } else if (tool === 'draw') {
+    parts.push(group(swatches(PALETTE, () => viewer.opts.draw.stroke, c => applyPatch({ stroke: c }), t('color'))));
+    parts.push(group(rangeCtl(t('width'), 1, 24, 0.5, () => viewer.opts.draw.width, (v) => applyPatch({ width: v }), v => v + 'pt')));
+    parts.push(opacityCtl(() => viewer.opts.draw.opacity ?? 1, v => applyPatch({ opacity: v })));
+  } else if (tool === 'markup') {
+    parts.push(group(segment(markupModes(), () => viewer.opts.markup.mode, v => applyPatch({ mode: v }), t('mode'))));
+    parts.push(group(swatches(MARK_COLORS.concat(['#BF3B24', '#17262E']), () => viewer.opts.markup.color, c => applyPatch({ color: c }), t('color'))));
+  } else if (tool === 'shape') {
+    parts.push(group(segment([
+      { id: 'rect', icon: 'rect', label: t('shape.rect') },
+      { id: 'ellipse', icon: 'ellipse', label: t('shape.ellipse') },
+      { id: 'line', icon: 'line', label: t('shape.line') },
+      { id: 'arrow', icon: 'arrow', label: t('shape.arrow') },
+    ], () => viewer.opts.shape.kind, v => applyPatch({ kind: v }), t('tool.shape'))));
+    parts.push(group(labelOf(t('stroke')), swatches(PALETTE, () => viewer.opts.shape.stroke, c => applyPatch({ stroke: c }), t('stroke'))));
+    parts.push(group(labelOf(t('fill')), swatches(PALETTE, () => viewer.opts.shape.fill, c => applyPatch({ fill: c }), t('fill'), { allowNone: true })));
+    parts.push(group(rangeCtl(t('width'), 1, 24, 0.5, () => viewer.opts.shape.width, v => applyPatch({ width: v }), v => v + 'pt')));
+  } else if (tool === 'cover') {
+    parts.push(group(swatches(['#FFFFFF', '#000000', '#F1ECE0'], () => viewer.opts.cover.color, c => applyPatch({ color: c }), t('color'))));
+    parts.push(hint('hint.cover'));
+  } else if (tool === 'mark') {
+    parts.push(group(segment(markKinds(), () => viewer.opts.mark.kind, v => applyPatch({ kind: v }), t('tool.mark'))));
+    parts.push(group(swatches(PALETTE, () => viewer.opts.mark.color, c => applyPatch({ color: c }), t('color'))));
+  } else {
+    parts.push(hint(state.pages.length ? 'hint.select' : 'privacyNote'));
+  }
+  root.append(...parts.filter(Boolean));
+}
+
+// Guidance wording follows the device: touch screens tap, others click.
+const touchUI = () => matchMedia('(pointer: coarse)').matches;
+function hintText(key) {
+  if (touchUI() && (key === 'hint.select' || key === 'hint.text')) return t(key + '.touch');
+  return t(key);
+}
+
+// Selecting several things: a switch for touch screens (where there is no Ctrl key) and select all.
+function multiControls() {
+  const multi = toggleBtn('<span aria-hidden="true">+</span>', t('multiSelect'), () => viewer.multiMode, v => setMultiMode(v));
+  multi.classList.remove('icon-btn'); multi.classList.add('fmt-btn', 'multi-btn');
+  multi.append(' ' + t('multiSelectShort'));
+  const all = el('button', 'btn small', { type: 'button', title: t('selectAllTitle') });
+  all.textContent = t('selectAll');
+  all.addEventListener('click', () => selectAll());
+  return group(multi, all);
+}
+
+function markupModes() {
+  return [
+    { id: 'highlight', icon: 'highlight', label: t('markup.highlight') },
+    { id: 'underline', text: 'U', label: t('markup.underline') },
+    { id: 'strike', text: 'S', label: t('markup.strike') },
+  ];
+}
+function markKinds() {
+  return ['check', 'cross', 'dot', 'circle', 'dash', 'date'].map(k => ({ id: k, icon: k === 'date' ? 'calendar' : k, label: t('mark.' + k) }));
+}
+
+// Undo and redo replace objects with fresh copies; controls built around the old copy must be rebuilt.
+const identities = new WeakMap();
+let identitySeq = 0;
+const identity = o => { if (!identities.has(o)) identities.set(o, ++identitySeq); return identities.get(o); };
+
+function contextKey() {
+  const items = selectionItems();
+  let part = '0';
+  if (items.length) {
+    const textual = items.some(i => i.block || i.obj.type === 'text');
+    part = textual ? (items.length === 1 && items[0].block && items[0].block.corrupt ? 'X' : '') + `T${items.length}${items.length === 1 && (items[0].block || items[0].obj.replaces) ? 'n' : ''}` : (items.length === 1 ? items[0].obj.id + items[0].obj.type + identity(items[0].obj) : 'M' + items.length);
+  }
+  return [viewer.tool, part, viewer.editing ? 'e' : '', getLang(), state.pages.length ? 1 : 0].join('|');
+}
+
+export function renderContext(force = false) {
+  const key = contextKey();
+  if (!force && key === lastKey) { syncers.forEach(fn => fn()); updateStatus(); return; }
+  lastKey = key;
+  build();
+  updateStatus();
+}
+
+// ---------------------------------------------------------------------------
+// Tool rail
+// ---------------------------------------------------------------------------
+
+export function initRail(actions) {
+  const rail = $('rail');
+  const buttons = [...rail.querySelectorAll('.tool')];
+  const setPressed = name => buttons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tool === name)));
+  const activate = name => {
+    if (!state.pages.length) return;
+    if (name === 'image') { actions.pickImage(); return; }
+    if (name === 'sign') { actions.openSign(); return; }
+    setTool(name);
+  };
+  buttons.forEach(b => b.addEventListener('click', () => activate(b.dataset.tool)));
+  viewer.hooks.onTool = name => { setPressed(name); renderContext(); };
+  viewer.hooks.onToolKey = activate;
+  return {
+    setEnabled(on) { buttons.forEach(b => { b.disabled = !on; }); },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Status, page indicator, history buttons, shell
+// ---------------------------------------------------------------------------
+
+// The status bar carries guidance the context bar does not already show.
+function updateStatus() {
+  const node = $('statusHint');
+  if (!node) return;
+  const contextShowsHint = !!bar().querySelector('.ctx-hint');
+  let text = '';
+  if (state.pages.length) {
+    const info = viewer.editing ? '' : fontInfoText();
+    if (viewer.editing) text = t('hint.editing');
+    else if (info) text = info;
+    else if (!contextShowsHint && !selectionItems().length) text = hintText('hint.' + viewer.tool);
+  }
+  node.textContent = text;
+}
+
+function initStatus() {
+  const bar2 = $('statusbar');
+  bar2.innerHTML = '<span id="statusHint"></span><span class="spacer"></span><span id="statusPage"></span>';
+  viewer.hooks.onStatus = () => updateStatus();
+  viewer.hooks.onPage = i => {
+    $('statusPage').textContent = state.pages.length ? t('pageIndicator', { n: i + 1, total: state.pages.length }) : '';
+    markCurrent(i); scrollThumbIntoView(i);
+  };
+}
+
+function updateHistoryButtons() {
+  $('undoBtn').disabled = !canUndo();
+  $('redoBtn').disabled = !canRedo();
+  const fn = $('fileName');
+  fn.textContent = state.name || '';
+  fn.dataset.dirty = String(isDirty());
+  fn.title = isDirty() ? t('leaveWarn') : '';
+}
+
+export function updateShell() {
+  const has = state.pages.length > 0;
+  $('app').dataset.state = has ? 'ready' : 'empty';
+  $('downloadBtn').disabled = !has;
+  updateHistoryButtons();
+  renderContext(true);
+}
+
+// ---------------------------------------------------------------------------
+// Phone top bar: the less used actions live in one menu
+// ---------------------------------------------------------------------------
+
+function initMoreMenu(actions) {
+  const btn = $('moreBtn'), box = $('moreMenuBox');
+  const close = (refocus = true) => {
+    if (box.hidden) return;
+    box.hidden = true; btn.setAttribute('aria-expanded', 'false');
+    document.removeEventListener('pointerdown', outside, true);
+    if (refocus) btn.focus();
+  };
+  const outside = e => { if (!box.contains(e.target) && !btn.contains(e.target)) close(false); };
+  const item = (iconName, label, fn, { disabled = false } = {}) => {
+    const b = el('button', 'menu-item', { type: 'button', role: 'menuitem' });
+    b.innerHTML = icon(iconName);
+    const span = el('span'); span.textContent = label; b.appendChild(span);
+    b.disabled = disabled;
+    b.addEventListener('click', () => { close(false); fn(); });
+    return b;
+  };
+  const open = () => {
+    const has = state.pages.length > 0;
+    box.replaceChildren(
+      item('open', t('open'), () => actions.pickFile()),
+      item('zoomIn', t('zoomIn'), () => setZoom(viewer.zoom * 1.25), { disabled: !has }),
+      item('zoomOut', t('zoomOut'), () => setZoom(viewer.zoom / 1.25), { disabled: !has }),
+      item('fitWidth', t('fitWidth'), () => fitWidth(), { disabled: !has }),
+      item(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon', $('themeBtn').getAttribute('aria-label') || t('theme'), () => $('themeBtn').click()),
+      item('lang', t('langName'), () => $('langBtn').click()),
+    );
+    const r = btn.getBoundingClientRect();
+    box.style.top = `${r.bottom + 4}px`;
+    box.hidden = false; btn.setAttribute('aria-expanded', 'true');
+    document.addEventListener('pointerdown', outside, true);
+    const first = box.querySelector('button:not(:disabled)');
+    if (first) first.focus();
+  };
+  btn.addEventListener('click', () => (box.hidden ? open() : close()));
+  box.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); return; }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    const list = [...box.querySelectorAll('button:not(:disabled)')];
+    const i = list.indexOf(document.activeElement);
+    list[(i + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length].focus();
+  });
+  window.addEventListener('resize', () => close(false));
+}
+
+// Rows that scroll sideways fade at the edge where more controls are hidden.
+function watchOverflow(node) {
+  const update = () => {
+    const max = node.scrollWidth - node.clientWidth;
+    const pos = Math.abs(node.scrollLeft);
+    node.dataset.more = max > 2 && pos < max - 2 ? 'end' : 'none';
+  };
+  node.addEventListener('scroll', update, { passive: true });
+  new ResizeObserver(update).observe(node);
+  new MutationObserver(update).observe(node, { childList: true, subtree: true });
+  update();
+}
+
+export function initUI(actions) {
+  initTheme();
+  initZoom();
+  initStatus();
+  const rail = initRail(actions);
+
+  $('undoBtn').addEventListener('click', () => { endEdit(); flushNudge(); undo(); });
+  $('redoBtn').addEventListener('click', () => { endEdit(); flushNudge(); redo(); });
+  $('openBtn').addEventListener('click', actions.pickFile);
+  $('emptyOpen').addEventListener('click', actions.pickFile);
+  $('emptyBlank').addEventListener('click', actions.newBlank);
+  $('downloadBtn').addEventListener('click', actions.download);
+  $('addBlankBtn').addEventListener('click', actions.addBlank);
+  $('mergeBtn').addEventListener('click', actions.pickMerge);
+  $('langBtn').addEventListener('click', () => setLang(getLang() === 'ar' ? 'en' : 'ar'));
+
+  const thumbs = $('thumbs'), toggle = $('pagesToggle');
+  const setOpen = open => { thumbs.classList.toggle('open', open); toggle.setAttribute('aria-expanded', String(open)); };
+  toggle.addEventListener('click', () => setOpen(!thumbs.classList.contains('open')));
+  $('thumbsClose').addEventListener('click', () => setOpen(false));
+  thumbs.addEventListener('click', e => { if (e.target.closest('.thumb-btn') && matchMedia('(max-width: 860px)').matches) setOpen(false); });
+
+  on('history', updateHistoryButtons);
+  on('change', () => renderContext());
+  viewer.hooks.onSelect = () => renderContext();
+  viewer.hooks.onToast = text => toast(text, { ms: 2600 });
+  viewer.hooks.onMode = () => renderContext();
+  viewer.hooks.onEditing = () => renderContext();
+  onLang(() => {
+    updateLangBtn(); buildZoomSelect();
+    applyTheme(document.documentElement.dataset.theme);
+    renderContext(true); updateShell();
+  });
+  updateLangBtn();
+
+  window.addEventListener('keydown', e => {
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); if (state.pages.length) actions.download(); }
+    else if (mod && e.key.toLowerCase() === 'o') { e.preventDefault(); actions.pickFile(); }
+  });
+
+  initMoreMenu(actions);
+  watchOverflow($('contextbar'));
+  watchOverflow($('rail'));
+  rail.setEnabled(false);
+  renderContext(true);
+  return { rail };
+}

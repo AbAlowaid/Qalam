@@ -1,0 +1,235 @@
+// Signature dialog: draw, type or upload a signature, keep it on this device.
+// Produces a transparent PNG trimmed to its ink.
+
+import { t, getLang } from './i18n.js';
+import { icon } from './icons.js';
+import { SIGNATURE_FONTS, ensureSignatureFont, ARABIC_RE } from './fonts.js';
+
+const INK = '#12233B';
+const STORE_KEY = 'qalam.signatures';
+const MAX_SAVED = 6;
+
+const $ = id => document.getElementById(id);
+
+function loadSaved() {
+  try { return JSON.parse(localStorage.getItem(STORE_KEY) || '[]').filter(s => s && s.url && s.w && s.h); } catch { return []; }
+}
+function storeSaved(list) {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(list.slice(0, MAX_SAVED))); } catch { /* storage full or blocked */ }
+}
+
+// Crop transparent margins and return { canvas, w, h }, or null when nothing is drawn.
+function trim(canvas, pad = 6) {
+  const w = canvas.width, h = canvas.height;
+  const d = canvas.getContext('2d').getImageData(0, 0, w, h).data;
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (d[(y * w + x) * 4 + 3] > 8) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  }
+  if (x1 < 0) return null;
+  x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(w - 1, x1 + pad); y1 = Math.min(h - 1, y1 + pad);
+  const out = document.createElement('canvas');
+  out.width = x1 - x0 + 1; out.height = y1 - y0 + 1;
+  out.getContext('2d').drawImage(canvas, x0, y0, out.width, out.height, 0, 0, out.width, out.height);
+  return out;
+}
+
+const toBytes = canvas => new Promise((res, rej) => canvas.toBlob(b => {
+  if (!b) return rej(new Error('encode failed'));
+  b.arrayBuffer().then(buf => res(new Uint8Array(buf)), rej);
+}, 'image/png'));
+
+export function initSignDialog(onPlace, toast) {
+  const dlg = $('signDialog'), pad = $('signPad'), ctx = pad.getContext('2d');
+  const tabs = ['Draw', 'Type', 'Upload'].map(n => ({ name: n.toLowerCase(), tab: $('tab' + n), panel: $('panel' + n) }));
+  let active = 'draw';
+  let strokes = [];
+  let typedStyle = null;
+  let uploaded = null; // { canvas }
+
+  // ---- tabs ----
+  function showTab(name, focus) {
+    active = name;
+    for (const x of tabs) {
+      const on = x.name === name;
+      x.tab.setAttribute('aria-selected', String(on));
+      x.tab.tabIndex = on ? 0 : -1;
+      x.panel.hidden = !on;
+      if (on && focus) x.tab.focus();
+    }
+    if (name === 'type') renderStyles();
+  }
+  tabs.forEach((x, i) => {
+    x.tab.addEventListener('click', () => showTab(x.name));
+    x.tab.addEventListener('keydown', e => {
+      const k = e.key;
+      const rtl = document.documentElement.dir === 'rtl';
+      let j = null;
+      if (k === (rtl ? 'ArrowLeft' : 'ArrowRight')) j = (i + 1) % tabs.length;
+      else if (k === (rtl ? 'ArrowRight' : 'ArrowLeft')) j = (i + tabs.length - 1) % tabs.length;
+      else if (k === 'Home') j = 0; else if (k === 'End') j = tabs.length - 1;
+      if (j !== null) { e.preventDefault(); showTab(tabs[j].name, true); }
+    });
+  });
+
+  // ---- draw ----
+  function redraw() {
+    ctx.clearRect(0, 0, pad.width, pad.height);
+    ctx.strokeStyle = INK; ctx.fillStyle = INK; ctx.lineWidth = 4; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    for (const s of strokes) {
+      if (s.length === 1) { ctx.beginPath(); ctx.arc(s[0][0], s[0][1], 2.2, 0, Math.PI * 2); ctx.fill(); continue; }
+      ctx.beginPath();
+      ctx.moveTo(s[0][0], s[0][1]);
+      for (let i = 1; i < s.length - 1; i++) {
+        const mx = (s[i][0] + s[i + 1][0]) / 2, my = (s[i][1] + s[i + 1][1]) / 2;
+        ctx.quadraticCurveTo(s[i][0], s[i][1], mx, my);
+      }
+      const l = s[s.length - 1];
+      ctx.lineTo(l[0], l[1]);
+      ctx.stroke();
+    }
+  }
+  const padPoint = e => {
+    const r = pad.getBoundingClientRect();
+    return [(e.clientX - r.left) * pad.width / r.width, (e.clientY - r.top) * pad.height / r.height];
+  };
+  pad.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    pad.setPointerCapture(e.pointerId);
+    strokes.push([padPoint(e)]);
+    redraw();
+  });
+  pad.addEventListener('pointermove', e => {
+    if (!pad.hasPointerCapture(e.pointerId)) return;
+    const s = strokes[strokes.length - 1];
+    const p = padPoint(e), l = s[s.length - 1];
+    if (Math.hypot(p[0] - l[0], p[1] - l[1]) < 1.5) return;
+    s.push(p);
+    redraw();
+  });
+  $('signClear').addEventListener('click', () => { strokes = []; redraw(); });
+
+  // ---- type ----
+  const textIn = $('signText'), stylesEl = $('signStyles');
+  async function renderTyped(styleId, text) {
+    const f = SIGNATURE_FONTS.find(x => x.id === styleId);
+    await ensureSignatureFont(styleId);
+    const size = 120;
+    const c = document.createElement('canvas');
+    const g = c.getContext('2d');
+    const rtl = ARABIC_RE.test(text);
+    g.font = `${size}px "${f.css}"`;
+    g.direction = rtl ? 'rtl' : 'ltr';
+    const w = Math.ceil(g.measureText(text).width) + 80;
+    c.width = Math.min(w, 4000); c.height = size * 2;
+    const g2 = c.getContext('2d');
+    g2.font = `${size}px "${f.css}"`;
+    g2.direction = rtl ? 'rtl' : 'ltr';
+    g2.textAlign = 'left';
+    g2.textBaseline = 'alphabetic';
+    g2.fillStyle = INK;
+    g2.fillText(text, 40, size * 1.25);
+    return trim(c);
+  }
+  async function renderStyles() {
+    const text = textIn.value.trim() || t('sign.namePh');
+    const ids = ARABIC_RE.test(textIn.value) ? ['aref'] : SIGNATURE_FONTS.map(f => f.id);
+    if (!ids.includes(typedStyle)) typedStyle = ids[0];
+    stylesEl.replaceChildren();
+    for (const id of ids) {
+      const f = SIGNATURE_FONTS.find(x => x.id === id);
+      await ensureSignatureFont(id);
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'sign-style'; b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', String(id === typedStyle));
+      b.style.fontFamily = `"${f.css}", cursive`;
+      b.textContent = text;
+      if (ARABIC_RE.test(text)) b.dir = 'rtl';
+      b.addEventListener('click', () => { typedStyle = id; renderStyles(); });
+      stylesEl.appendChild(b);
+    }
+  }
+  textIn.addEventListener('input', () => renderStyles());
+
+  // ---- upload ----
+  $('signPick').addEventListener('click', () => $('signInput').click());
+  $('signInput').addEventListener('change', async e => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const bmp = await createImageBitmap(file);
+      const k = Math.min(1, 900 / Math.max(bmp.width, bmp.height));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      uploaded = trim(c) || c;
+      const img = new Image();
+      img.alt = '';
+      img.src = uploaded.toDataURL('image/png');
+      $('signUploadPreview').replaceChildren(img);
+    } catch { toast(t('imageFail'), { error: true }); }
+  });
+
+  // ---- saved ----
+  function renderSaved() {
+    const list = loadSaved();
+    $('savedSigs').hidden = !list.length;
+    const box = $('savedList');
+    box.replaceChildren();
+    list.forEach((s, i) => {
+      const item = document.createElement('div');
+      item.className = 'saved-item';
+      const use = document.createElement('button');
+      use.type = 'button'; use.className = 'use';
+      use.setAttribute('aria-label', t('sign.use'));
+      const img = new Image(); img.alt = ''; img.src = s.url;
+      use.appendChild(img);
+      use.addEventListener('click', async () => {
+        const bytes = await (await fetch(s.url)).arrayBuffer();
+        dlg.close();
+        onPlace({ bytes: new Uint8Array(bytes), w: s.w, h: s.h });
+      });
+      const rm = document.createElement('button');
+      rm.type = 'button'; rm.className = 'rm';
+      rm.setAttribute('aria-label', t('sign.remove')); rm.title = t('sign.remove');
+      rm.innerHTML = icon('close');
+      rm.addEventListener('click', () => { const l = loadSaved(); l.splice(i, 1); storeSaved(l); renderSaved(); });
+      item.append(use, rm);
+      box.appendChild(item);
+    });
+  }
+
+  async function produce() {
+    let canvas = null;
+    if (active === 'draw') canvas = strokes.length ? trim(pad) : null;
+    else if (active === 'type') { const text = textIn.value.trim(); canvas = text ? await renderTyped(typedStyle, text) : null; }
+    else canvas = uploaded;
+    return canvas;
+  }
+
+  $('signForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const canvas = await produce();
+    if (!canvas) { toast(t('sign.empty'), { error: true }); return; }
+    const bytes = await toBytes(canvas);
+    if ($('signRemember').checked) {
+      const l = loadSaved();
+      l.unshift({ url: canvas.toDataURL('image/png'), w: canvas.width, h: canvas.height });
+      storeSaved(l);
+    }
+    dlg.close();
+    onPlace({ bytes, w: canvas.width, h: canvas.height });
+  });
+  $('signCancel').addEventListener('click', () => dlg.close());
+
+  return function open() {
+    strokes = []; uploaded = null; textIn.value = '';
+    $('signUploadPreview').replaceChildren();
+    redraw();
+    renderSaved();
+    showTab('draw');
+    dlg.showModal();
+    pad.focus?.();
+  };
+}

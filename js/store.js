@@ -1,0 +1,104 @@
+// Document state and undo history.
+//
+//   pages:   ordered list of { id, docId, src, rot, w, h }
+//              docId + src point at a page of a loaded PDF (src is a 0-based index),
+//              or docId is null for a blank page. rot is the extra rotation the
+//              user applied (0, 90, 180, 270). w and h are the page size in points
+//              at its natural rotation.
+//   objects: pageId -> array of objects, drawn in order (last is on top).
+//   docs:    docId -> { id, name, bytes, pdf (pdf.js document) }  (not in history)
+//   assets:  assetId -> { bytes, mime, url, w, h }                (not in history)
+//
+// History stores clones of pages + objects only, so undo is cheap and exact.
+
+let seq = 0;
+export const uid = (p = 'o') => `${p}${Date.now().toString(36)}${(++seq).toString(36)}`;
+
+const listeners = new Map(); // event -> Set<fn>
+export function on(evt, fn) {
+  if (!listeners.has(evt)) listeners.set(evt, new Set());
+  listeners.get(evt).add(fn);
+  return () => listeners.get(evt).delete(fn);
+}
+function emit(evt, data) { (listeners.get(evt) || []).forEach(fn => fn(data)); }
+
+export const state = {
+  name: '',
+  docs: new Map(),
+  assets: new Map(),
+  pages: [],
+  objects: {},
+  history: [],
+  cursor: -1,
+  savedCursor: -1,
+};
+
+const clone = v => (typeof structuredClone === 'function' ? structuredClone(v) : JSON.parse(JSON.stringify(v)));
+
+function snapshot() {
+  return { pages: clone(state.pages), objects: clone(state.objects) };
+}
+
+export function resetDocument(name) {
+  state.name = name || '';
+  state.docs.clear();
+  state.assets.clear();
+  state.pages = [];
+  state.objects = {};
+  state.history = [];
+  state.cursor = -1;
+  state.savedCursor = -1;
+}
+
+// Call after the initial document has been set up.
+export function initHistory() {
+  state.history = [snapshot()];
+  state.cursor = 0;
+  state.savedCursor = 0;
+  emit('history');
+}
+
+// Record the current pages/objects as one undo step.
+//   scope: { structure: bool, pageIds: [...] } tells the viewer what to redraw.
+export function commit(scope = {}) {
+  state.history = state.history.slice(0, state.cursor + 1);
+  state.history.push(snapshot());
+  if (state.history.length > 120) { state.history.shift(); state.savedCursor = Math.max(-1, state.savedCursor - 1); }
+  state.cursor = state.history.length - 1;
+  emit('change', scope);
+  emit('history');
+}
+
+function restore(i) {
+  const s = state.history[i];
+  state.pages = clone(s.pages);
+  state.objects = clone(s.objects);
+  state.cursor = i;
+  emit('change', { structure: true, all: true, fromHistory: true });
+  emit('history');
+}
+
+export const canUndo = () => state.cursor > 0;
+export const canRedo = () => state.cursor < state.history.length - 1;
+export function undo() { if (canUndo()) restore(state.cursor - 1); }
+export function redo() { if (canRedo()) restore(state.cursor + 1); }
+export const isDirty = () => state.cursor !== state.savedCursor;
+export function markSaved() { state.savedCursor = state.cursor; emit('history'); }
+
+export const pageById = id => state.pages.find(p => p.id === id);
+export const objectsOf = pid => (state.objects[pid] || (state.objects[pid] = []));
+export function findObject(id) {
+  for (const pid of Object.keys(state.objects)) {
+    const o = state.objects[pid].find(x => x.id === id);
+    if (o) return { obj: o, pageId: pid };
+  }
+  return null;
+}
+
+// Register image bytes as an asset (kept outside history so undo can switch between versions).
+export function addAsset(bytes, mime, w, h) {
+  const id = uid('a');
+  const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+  state.assets.set(id, { bytes, mime, url, w, h });
+  return id;
+}

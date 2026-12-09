@@ -1,0 +1,11 @@
+import { createRequire } from 'module';
+const require = createRequire('/tmp/claude-1000/s/943202106052/scratchpad/deps/');
+const { chromium } = require('playwright');
+import { serve } from './server.mjs';
+const { server, port } = await serve();
+const browser = await chromium.launch({ executablePath: '/home/dxgam/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome', args: ['--no-sandbox'] });
+const page = await browser.newPage();
+await page.goto(`http://localhost:${port}/tests/harness4.html`); await page.waitForFunction(() => window.ready);
+const [u, n, a, b] = process.argv.slice(2);
+console.log(JSON.stringify(await page.evaluate(([u,n,a,b]) => window.run(u, +n, +a, +b), [u, n, a, b])));
+await browser.close(); server.close();

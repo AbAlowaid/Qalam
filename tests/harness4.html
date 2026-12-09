@@ -1,0 +1,13 @@
+<!doctype html><meta charset="utf-8">
+<script type="module">
+import * as pdfjs from '../vendor/pdf.min.mjs';
+pdfjs.GlobalWorkerOptions.workerSrc = '../vendor/pdf.worker.min.mjs';
+window.run = async function (url, n, ymin, ymax) {
+  const pdf = await pdfjs.getDocument({ url }).promise;
+  const page = await pdf.getPage(n);
+  const vt = page.getViewport({ scale: 1 }).transform;
+  const tc = await page.getTextContent();
+  return tc.items.filter(i => { const y = vt[3]*i.transform[5]+vt[5]; return y>ymin && y<ymax; }).map(i => ({ s: i.str, w: +i.width.toFixed(1), x: +(i.transform[4]).toFixed(1), y: +(vt[3]*i.transform[5]+vt[5]).toFixed(1), dir: i.dir, eol: i.hasEOL }));
+};
+window.ready = true;
+</script>
