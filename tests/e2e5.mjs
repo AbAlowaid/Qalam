@@ -29,7 +29,7 @@ await page.click('[data-tool=text]');
 let p = await pt(300, 120);
 await page.mouse.click(p.x, p.y);
 await page.waitForTimeout(300);
-await page.keyboard.insertText('مرحبا بكم في محرر قلم');
+await page.keyboard.insertText('مرحبا بكم في محرر وراق');
 await page.keyboard.press('Escape');
 await page.waitForTimeout(200);
 // English text

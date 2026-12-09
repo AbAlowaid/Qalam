@@ -3,7 +3,7 @@
 
 const STR = {
   en: {
-    appName: 'Qalam',
+    appName: 'Warraq',
     textLost: 'This text cannot be read reliably: the PDF does not store its letters. Double-click to retype it, or delete it.',
     skippedUnreadable: 'Unreadable text left as it is: {n}.',
     fontGroupLatin: 'Latin',
@@ -167,7 +167,7 @@ const STR = {
     pageDeleted: 'Page deleted. Undo brings it back.',
     lastPage: 'A document needs at least one page.',
     blankName: 'Untitled.pdf',
-    appTitle: 'Qalam, PDF editor for Arabic and English',
+    appTitle: 'Warraq, PDF editor for Arabic and English',
     'obj.text': 'Text box',
     'obj.path': 'Drawing',
     'obj.shape': 'Shape',
@@ -245,14 +245,14 @@ const STR = {
     'date.digitsArabic': 'Arabic-Indic numerals (١٢٣)',
     'hint.date': 'Choose the date and how it reads, then click the page. Select the stamp later to change it.',
     install: 'Install app',
-    installed: 'Qalam is installed',
-    installIosTitle: 'Install Qalam on iPhone or iPad',
-    installIosBody: 'In Safari, tap the Share button, then choose Add to Home Screen. Qalam opens full screen like an app and keeps working without a connection.',
-    installManualTitle: 'Install Qalam',
-    installManualBody: 'Use your browser\'s menu and choose Install app, or Add to Home Screen. Qalam then opens in its own window and keeps working without a connection.',
+    installed: 'Warraq is installed',
+    installIosTitle: 'Install Warraq on iPhone or iPad',
+    installIosBody: 'In Safari, tap the Share button, then choose Add to Home Screen. Warraq opens full screen like an app and keeps working without a connection.',
+    installManualTitle: 'Install Warraq',
+    installManualBody: 'Use your browser\'s menu and choose Install app, or Add to Home Screen. Warraq then opens in its own window and keeps working without a connection.',
   },
   ar: {
-    appName: 'قلم',
+    appName: 'وراق',
     textLost: 'لا يمكن قراءة هذا النص بشكل موثوق: ملف PDF لا يحفظ حروفه. انقر مرتين لإعادة كتابته أو احذفه.',
     skippedUnreadable: 'نص غير مقروء تُرك كما هو: {n}.',
     fontGroupLatin: 'لاتيني',
@@ -411,7 +411,7 @@ const STR = {
     pageDeleted: 'حُذفت الصفحة. التراجع يعيدها.',
     lastPage: 'يجب أن يحتوي المستند على صفحة واحدة على الأقل.',
     blankName: 'بدون عنوان.pdf',
-    appTitle: 'قلم، محرر PDF للعربية والإنجليزية',
+    appTitle: 'وراق، محرر PDF للعربية والإنجليزية',
     'obj.text': 'مربع نص',
     'obj.path': 'رسم',
     'obj.shape': 'شكل',
@@ -489,11 +489,11 @@ const STR = {
     'date.digitsArabic': 'أرقام هندية (١٢٣)',
     'hint.date': 'اختر التاريخ وطريقة كتابته ثم انقر على الصفحة. حدد الختم لاحقاً لتغييره.',
     install: 'تثبيت التطبيق',
-    installed: 'تم تثبيت قلم',
-    installIosTitle: 'تثبيت قلم على الآيفون أو الآيباد',
-    installIosBody: 'في سفاري اضغط زر المشاركة ثم اختر «إضافة إلى الشاشة الرئيسية». يفتح قلم بملء الشاشة كأي تطبيق ويستمر في العمل دون اتصال.',
-    installManualTitle: 'تثبيت قلم',
-    installManualBody: 'من قائمة المتصفح اختر «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية». يفتح قلم بعدها في نافذته الخاصة ويستمر في العمل دون اتصال.',
+    installed: 'تم تثبيت وراق',
+    installIosTitle: 'تثبيت وراق على الآيفون أو الآيباد',
+    installIosBody: 'في سفاري اضغط زر المشاركة ثم اختر «إضافة إلى الشاشة الرئيسية». يفتح وراق بملء الشاشة كأي تطبيق ويستمر في العمل دون اتصال.',
+    installManualTitle: 'تثبيت وراق',
+    installManualBody: 'من قائمة المتصفح اختر «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية». يفتح وراق بعدها في نافذته الخاصة ويستمر في العمل دون اتصال.',
   },
 };
 
@@ -523,7 +523,7 @@ export function setLang(next, { silent } = {}) {
   h.lang = lang;
   h.dir = lang === 'ar' ? 'rtl' : 'ltr';
   try { localStorage.setItem('qalam.lang', lang); } catch { /* private mode */ }
-  document.title = lang === 'ar' ? 'قلم | محرر PDF للعربية والإنجليزية' : 'Qalam | PDF editor for Arabic and English';
+  document.title = lang === 'ar' ? 'وراق | محرر PDF للعربية والإنجليزية' : 'Warraq | PDF editor for Arabic and English';
   applyI18n();
   if (!silent) listeners.forEach(fn => fn(lang));
 }

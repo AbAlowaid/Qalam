@@ -247,8 +247,8 @@ export async function exportPdf() {
 
   const first = [...libs.values()][0];
   try { out.setTitle(first && first.getTitle() ? first.getTitle() : (state.name || '').replace(/\.pdf$/i, '')); } catch { /* optional */ }
-  out.setProducer('Qalam');
-  out.setCreator('Qalam');
+  out.setProducer('Warraq');
+  out.setCreator('Warraq');
   const bytes = await out.save({ useObjectStreams: true });
   return { bytes, warnings };
 }

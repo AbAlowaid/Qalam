@@ -22,7 +22,7 @@ const res = await page.evaluate(async () => {
   for (const f of fams) {
     for (const [b, i] of [[false, false], [true, false], [false, true], [true, true]]) {
       const ar = ['plexar','notosansar','cairo','tajawal','almarai','harmattan','kufi','naskh','amiri','lateef','scheherazade'].includes(f);
-      const text = ar ? 'بِسْمِ اللَّهِ الرَّحْمَنِ ٢٠٢٦ Qalam' : 'Hamburgefonstiv 0123 fi ffl';
+      const text = ar ? 'بِسْمِ اللَّهِ الرَّحْمَنِ ٢٠٢٦ Warraq' : 'Hamburgefonstiv 0123 fi ffl';
       list.push(q.makeText({ x: 20 + (b ? 280 : 0) + (i ? 0 : 0), y, family: f, bold: b, italic: i, size: 12, text, dir: ar ? 'rtl' : 'ltr', autoWidth: true }));
       rows.push([f, b, i]);
       if (i) y += 16;

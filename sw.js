@@ -1,8 +1,8 @@
-// Qalam service worker: makes the app installable and usable offline.
+// Warraq service worker: makes the app installable and usable offline.
 // Code, styles and pages: network first (so a new deploy shows up on the next open), cache when offline.
 // Fonts, libraries and icons rarely change: cache first.
 // PRECACHE lists the app shell; tests/pwa.mjs checks that it matches the files on disk.
-const VERSION = 'qalam-v1';
+const VERSION = 'warraq-v1';
 const PRECACHE = [
   "./",
   "index.html",

@@ -1,6 +1,6 @@
 {
-  "name": "Qalam: PDF editor for Arabic and English",
-  "short_name": "Qalam",
+  "name": "Warraq: PDF editor for Arabic and English",
+  "short_name": "Warraq",
   "description": "Edit text, draw, sign and fill PDF files in Arabic or English. Files stay on your device.",
   "id": "./",
   "start_url": "./?source=pwa",

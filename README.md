@@ -1,4 +1,4 @@
-# Qalam
+# Warraq
 
 A PDF editor for Arabic and English that runs entirely in the browser. Files are never uploaded.
 
