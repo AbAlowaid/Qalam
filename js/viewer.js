@@ -7,11 +7,11 @@ import { state, on, commit, uid, objectsOf, findObject, undo, redo, addAsset } f
 import { removeBackground } from './bgremove.js';
 import { t } from './i18n.js';
 import {
-  makeText, makePath, makeShape, makeMarkup, makeCover, makeMark, makeImage, DEFAULTS,
-  createObjectEl, updateObjectEl, scaleGeometry, fitPathBounds, corners, aabb, rotPoint, syncTextSize,
+  makeText, makePath, makeShape, makeMarkup, makeLink, makeMark, makeImage, DEFAULTS, isSymbolKind,
+  createObjectEl, updateObjectEl, scaleGeometry, fitPathBounds, corners, aabb, rotPoint, syncTextSize, shapeInner, shapeTextObj,
 } from './objects.js';
 import { layoutTextSync, effectiveDir, physicalAlign } from './textlayout.js';
-import { ensureStyleReady } from './fonts.js';
+import { ensureStyleReady, normalizeExtracted } from './fonts.js';
 import { buildBlocks } from './textblocks.js';
 import { analyzePage } from './pdfops.js';
 
@@ -23,10 +23,10 @@ export const viewer = {
   tool: 'select',
   opts: {
     draw: { ...DEFAULTS.draw },
-    shape: { kind: 'rect', stroke: '#BF3B24', fill: null, width: 2, opacity: 1 },
+    shape: { kind: 'rect', ...DEFAULTS.shape },
     markup: { ...DEFAULTS.markup },
-    cover: { ...DEFAULTS.cover },
-    mark: { kind: 'check', color: '#17262E' },
+    mark: { color: '#17262E' },
+    link: { url: '' },
   },
   textStyle: { ...DEFAULTS.text },
   sel: null,             // primary item: { pageId, id } or { pageId, block }
@@ -154,13 +154,14 @@ function createPageView(p) {
   const objLayer = document.createElement('div');
   const hoverLayer = document.createElement('div');
   const uiLayer = document.createElement('div');
-  for (const l of [coverLayer, objLayer, hoverLayer, uiLayer]) { l.style.cssText = 'position:absolute;inset:0;pointer-events:none;'; }
+  const findLayer = document.createElement('div');
+  for (const l of [coverLayer, objLayer, hoverLayer, findLayer, uiLayer]) { l.style.cssText = 'position:absolute;inset:0;pointer-events:none;'; }
   objLayer.style.pointerEvents = 'none';
-  overlay.append(coverLayer, objLayer, hoverLayer, uiLayer);
+  overlay.append(coverLayer, objLayer, hoverLayer, findLayer, uiLayer);
   rotEl.append(canvas, overlay);
   frame.append(rotEl);
   slot.append(frame);
-  const pv = { id: p.id, page: p, slot, frame, rotEl, canvas, overlay, coverLayer, objLayer, hoverLayer, uiLayer, rendered: false, renderKey: '', blocks: null, an: null, loadingText: null, objEls: new Map(), index: 0 };
+  const pv = { id: p.id, page: p, slot, frame, rotEl, canvas, overlay, coverLayer, objLayer, hoverLayer, findLayer, uiLayer, rendered: false, renderKey: '', blocks: null, an: null, loadingText: null, objEls: new Map(), index: 0 };
   overlay.addEventListener('pointerdown', e => onPointerDown(e, pv));
   overlay.addEventListener('pointermove', e => onHover(e, pv));
   overlay.addEventListener('pointerleave', () => clearHover(pv));
@@ -193,8 +194,11 @@ export function layoutPage(pv) {
   pv.overlay.style.setProperty('--z', z);
   pv.canvas.style.width = p.w + 'px';
   pv.canvas.style.height = p.h + 'px';
-  pv.overlay.className = `page-overlay tool-${viewer.tool}`;
+  pv.overlay.className = `page-overlay tool-${overlayTool()}`;
 }
+
+// Dropping a symbol is a tap, so the page can still be scrolled with a finger.
+function overlayTool() { return viewer.tool === 'shape' && isSymbolKind(viewer.opts.shape.kind) ? 'mark' : viewer.tool; }
 
 async function getPdfPage(pv) {
   const p = pv.page;
@@ -214,7 +218,7 @@ async function renderPage(pv) {
   pv.renderKey = key;
   if (pv.renderTask) { try { pv.renderTask.cancel(); } catch { /* ignore */ } pv.renderTask = null; }
   const pg = await getPdfPage(pv);
-  if (!pg) { pv.rendered = true; return; }
+  if (!pg) { pv.rendered = true; pv.canvas.classList.add('ready'); return; }
   if (pv.renderKey !== key) return;
   const vp = pg.getViewport({ scale });
   // Draw to an offscreen canvas first so zooming never flashes an empty page.
@@ -227,6 +231,7 @@ async function renderPage(pv) {
   pv.canvas.width = buf.width; pv.canvas.height = buf.height;
   pv.canvas.getContext('2d', { willReadFrequently: true }).drawImage(buf, 0, 0);
   pv.canvasScale = scale;
+  pv.canvas.classList.add('ready');
   pv.rendered = true;
   pv.renderTask = null;
   if (objectsOf(pv.id).some(o => o.replaces && o.replaces.uniform === false)) renderObjects(pv);
@@ -242,6 +247,47 @@ function releasePage(pv) {
 }
 
 // Text blocks and operator info are loaded once per page.
+// Chrome's PDF writer draws a right-to-left line left to right, one run of glyphs at a time, with joined
+// letter forms. The reader then (a) joins neighbouring runs into one item in drawing order and (b) turns
+// a joined ligature glyph into its letters backwards, so a word such as "حبر" comes back as "حرب".
+// The page's operators list the glyphs that went into each item, so the item is rebuilt in reading
+// order. Only documents made by that writer are touched, and only items whose letters are exactly
+// those of their runs (the fix reorders, it never adds or drops a letter).
+async function isSkiaDoc(pv) {
+  const doc = state.docs.get(pv.page.docId);
+  if (!doc) return false;
+  if (doc.skia === undefined) {
+    try { const m = await doc.pdf.getMetadata(); doc.skia = /skia/i.test(((m.info && m.info.Producer) || '') + ' ' + ((m.info && m.info.Creator) || '')); }
+    catch { doc.skia = false; }
+  }
+  return doc.skia;
+}
+async function repairRuns(pv, pg, tc, an) {
+  const runs = an.shows.filter(s => s.vis);
+  if (!runs.length || !(await isSkiaDoc(pv))) return;
+  const vt = pg.getViewport({ scale: 1 }).transform;
+  // Reading order of text drawn left to right: letters run backwards, but a number keeps its digit order.
+  const NUM = /([\u0660-\u0669\u06F0-\u06F9]+(?:[\u066B\u066C.,][\u0660-\u0669\u06F0-\u06F9]+)*)/;
+  const reading = drawn => normalizeExtracted(drawn.split(NUM).filter(Boolean).reverse()
+    .map(part => (NUM.test(part) && part.replace(NUM, '') === '' ? part : [...part].reverse().join(''))).join(''));
+  const sortKey = str => [...str.replace(/\s/g, '')].sort().join('');
+  for (const it of tc.items) {
+    if (!it.str || it.str.length < 2 || !/[\u0600-\u06FF\uFB50-\uFEFF]/.test(it.str)) continue;
+    const ox = vt[0] * it.transform[4] + vt[2] * it.transform[5] + vt[4], oy = vt[1] * it.transform[4] + vt[3] * it.transform[5] + vt[5];
+    const w = Math.abs(it.width * Math.hypot(vt[0], vt[1]));
+    const x0 = Math.min(ox, ox + (vt[0] * it.transform[0] >= 0 ? w : -w)), x1 = Math.max(ox, ox + (vt[0] * it.transform[0] >= 0 ? w : -w));
+    const inside = runs.filter(s => Math.abs(s.origin.y - oy) < 2 && s.bbox.x0 >= x0 - 1.5 && s.bbox.x1 <= x1 + 1.5);
+    if (!inside.length) continue;
+    inside.sort((a, b) => a.index - b.index);
+    // the runs are drawn left to right, so a run that sits further left was drawn earlier
+    if (!inside.every((s, i) => i === 0 || s.bbox.x0 >= inside[i - 1].bbox.x0 - 0.5)) continue;
+    const fixed = reading(inside.map(s => s.vis.join('')).join(''));
+    const now = normalizeExtracted(it.str);
+    if (fixed === now || sortKey(fixed) !== sortKey(now)) continue;
+    it.str = fixed;
+  }
+}
+
 export function loadPageText(pv) {
   if (pv.loadingText) return pv.loadingText;
   pv.loadingText = (async () => {
@@ -249,6 +295,7 @@ export function loadPageText(pv) {
     if (!pg) { pv.blocks = []; return; }
     try {
       const [tc, an] = await Promise.all([pg.getTextContent(), analyzePage(pg, pdfjs)]);
+      await repairRuns(pv, pg, tc, an);
       const vt = pg.getViewport({ scale: 1 }).transform;
       const fonts = {};
       for (const k of Object.keys(tc.styles)) {
@@ -263,6 +310,18 @@ export function loadPageText(pv) {
         const r = b.regions[0];
         const hit = an.shows.find(s => s.color && (s.bbox.x0 + s.bbox.x1) / 2 >= r.x - 1 && (s.bbox.x0 + s.bbox.x1) / 2 <= r.x + r.w + 1 && (s.bbox.y0 + s.bbox.y1) / 2 >= r.y - 1 && (s.bbox.y0 + s.bbox.y1) / 2 <= r.y + r.h + 1);
         b.color = hit ? hit.color : null;
+        // Letters the file draws but cannot name: more glyphs on the line than characters we got back.
+        // Editing such a block would silently drop them, so it is treated like unreadable text.
+        if (!b.corrupt) {
+          let glyphs = 0;
+          for (const s of an.shows) {
+            if (!s.letters) continue;
+            const cx = (s.bbox.x0 + s.bbox.x1) / 2, cy = (s.bbox.y0 + s.bbox.y1) / 2;
+            if (b.regions.some(g => cx >= g.x - 1 && cx <= g.x + g.w + 1 && cy >= g.y - 1 && cy <= g.y + g.h + 1)) glyphs += s.letters;
+          }
+          const chars = [...b.text.replace(/\s/g, '')].length;
+          if (glyphs - chars >= 2 && glyphs - chars >= 0.08 * glyphs) b.corrupt = true;
+        }
       }
     } catch (e) { console.error('text extraction failed', e); pv.blocks = []; }
   })();
@@ -435,13 +494,16 @@ function updateCurrentPage() {
 export function setTool(name) {
   if (viewer.editing) endEdit();
   viewer.tool = name;
-  for (const pv of viewer.pageViews.values()) pv.overlay.className = `page-overlay tool-${name}`;
+  for (const pv of viewer.pageViews.values()) pv.overlay.className = `page-overlay tool-${overlayTool()}`;
   if (name !== 'select') select(null);
   hook('onTool', name);
   hook('onStatus', t('hint.' + name) || '');
 }
 
-export function setToolOpts(tool, patch) { Object.assign(viewer.opts[tool], patch); }
+export function setToolOpts(tool, patch) {
+  Object.assign(viewer.opts[tool], patch);
+  if (tool === 'shape') for (const pv of viewer.pageViews.values()) pv.overlay.className = `page-overlay tool-${overlayTool()}`;
+}
 
 // ---------------------------------------------------------------------------
 // Selection
@@ -613,6 +675,7 @@ function clearHover(pv) { pv.hoverLayer.replaceChildren(); pv.hoverBlock = null;
 
 function blockKey(b) { return `${Math.round(b.x)}:${Math.round(b.baseline)}:${b.text.length}`; }
 
+export function isBlockReplaced(pv, b) { return isReplaced(pv, b); }
 function isReplaced(pv, b) {
   const k = blockKey(b);
   return objectsOf(pv.id).some(o => o.replaces && o.replaces.key === k);
@@ -712,7 +775,7 @@ function deferTap(e, pv) {
 function onPointerDown(e, pv, fromTap = false) {
   if (e.pointerType === 'mouse' && e.button !== 0) return;
   if (viewer.editing && viewer.editing.el.contains(e.target)) return; // caret placement
-  if (e.pointerType === 'touch' && !fromTap && !e.target.closest('.h, .obj') && ['select', 'text', 'mark'].includes(viewer.tool)) { deferTap(e, pv); return; }
+  if (e.pointerType === 'touch' && !fromTap && !e.target.closest('.h, .obj') && ['select', 'text'].includes(overlayTool())) { deferTap(e, pv); return; }
   const pt = clientToBase(pv, e.clientX, e.clientY);
   const handle = e.target.closest('.h');
   if (handle) { startHandleDrag(e, pv, handle); return; }
@@ -729,9 +792,9 @@ function onPointerDown(e, pv, fromTap = false) {
         if (additive(e)) { toggleInSelection(raw); return; }
         if (viewer.multi.length >= 2 && selectionItems().some(i => i.obj === obj)) { startGroupDrag(e, pv); return; }
         // On touch screens a second tap on the selected text starts editing it.
-        const again = e.pointerType === 'touch' && obj.type === 'text' && viewer.multi.length < 2 && viewer.sel && viewer.sel.id === obj.id;
+        const again = e.pointerType === 'touch' && (obj.type === 'text' || obj.type === 'shape') && viewer.multi.length < 2 && viewer.sel && viewer.sel.id === obj.id;
         select(raw);
-        startMove(e, pv, obj, null, again ? () => startEdit(pv, obj) : null);
+        startMove(e, pv, obj, null, again ? () => (obj.type === 'shape' ? startShapeEdit(pv, obj) : startEdit(pv, obj)) : null);
         return;
       }
     }
@@ -768,9 +831,8 @@ function onPointerDown(e, pv, fromTap = false) {
   e.preventDefault();
   if (tool === 'draw') return startDraw(e, pv, pt);
   if (tool === 'shape') return startShape(e, pv, pt);
-  if (tool === 'cover') return startRectTool(e, pv, pt, 'cover');
   if (tool === 'markup') return startRectTool(e, pv, pt, 'markup');
-  if (tool === 'mark') return placeMark(pv, pt);
+  if (tool === 'link') return startRectTool(e, pv, pt, 'link');
 }
 
 function onDblClick(e, pv) {
@@ -779,6 +841,7 @@ function onDblClick(e, pv) {
   if (objEl) {
     const obj = objectsOf(pv.id).find(o => o.id === objEl.dataset.id);
     if (obj && obj.type === 'text') { select({ pageId: pv.id, id: obj.id }); startEdit(pv, obj); }
+    else if (obj && obj.type === 'shape' && obj.kind !== 'line') { select({ pageId: pv.id, id: obj.id }); startShapeEdit(pv, obj); }
     return;
   }
   const b = blockAt(pv, clientToBase(pv, e.clientX, e.clientY));
@@ -990,7 +1053,7 @@ function startHandleDrag(e, pv, handle) {
   const hx = h.includes('e') ? 1 : h.includes('w') ? -1 : 0;
   const hy = h.includes('s') ? 1 : h.includes('n') ? -1 : 0;
   const isText = obj.type === 'text';
-  const keep = obj.type === 'image' || isText;
+  const keep = obj.type === 'image' || obj.type === 'qr' || isText;
   const startPt = clientToBase(pv, e.clientX, e.clientY);
 
   drag(e, ev => {
@@ -1098,6 +1161,7 @@ function startDraw(e, pv, pt) {
 
 function startShape(e, pv, pt) {
   const kind = viewer.opts.shape.kind;
+  if (isSymbolKind(kind)) return placeMark(pv, pt);
   const isLine = kind === 'line' || kind === 'arrow';
   const base = { ...viewer.opts.shape };
   const o = isLine
@@ -1142,7 +1206,15 @@ function startShape(e, pv, pt) {
   });
 }
 
-// Drag-a-rectangle tools: cover and markup.
+// A web address as people type it: add https:// when no scheme is given.
+export function normalizeUrl(u) {
+  u = String(u || '').trim();
+  if (!u) return '';
+  if (/^(https?:|mailto:|tel:)/i.test(u)) return u;
+  return 'https://' + u.replace(/^\/+/, '');
+}
+
+// Drag-a-rectangle tools: highlight/underline/strike, and link areas.
 function startRectTool(e, pv, pt, kind) {
   const prev = document.createElement('div');
   prev.className = 'marquee';
@@ -1155,15 +1227,7 @@ function startRectTool(e, pv, pt, kind) {
   drag(e, ev => upd(clientToBase(pv, ev.clientX, ev.clientY)), () => {
     prev.remove();
     if (!rect || rect.w < 3 || rect.h < 3) return;
-    if (kind === 'cover') {
-      const o = makeCover({ ...viewer.opts.cover, x: rect.x, y: rect.y, w: rect.w, h: rect.h });
-      objectsOf(pv.id).push(o);
-      commit({ pageIds: [pv.id] });
-      setTool('select');
-      select({ pageId: pv.id, id: o.id });
-      return;
-    }
-    // markup: snap to the text lines the drag crossed
+    // markup and link: snap to the text lines the drag crossed
     const rects = [];
     for (const b of pv.blocks || []) {
       for (const l of b.lines) {
@@ -1177,6 +1241,15 @@ function startRectTool(e, pv, pt, kind) {
     const use = rects.length ? rects : [rect];
     const x0 = Math.min(...use.map(r => r.x)), y0 = Math.min(...use.map(r => r.y));
     const x1 = Math.max(...use.map(r => r.x + r.w)), y1 = Math.max(...use.map(r => r.y + r.h));
+    if (kind === 'link') {
+      const url = (viewer.opts.link.url || '').trim();
+      if (!url) { hook('onToast', t('link.needUrl')); hook('onLinkNeedUrl'); return; }
+      const o = makeLink({ url: normalizeUrl(url), x: x0 - 1, y: y0 - 1, w: x1 - x0 + 2, h: y1 - y0 + 2 });
+      objectsOf(pv.id).push(o);
+      commit({ pageIds: [pv.id] });
+      select({ pageId: pv.id, id: o.id });
+      return;
+    }
     const o = makeMarkup({ ...viewer.opts.markup, x: x0, y: y0, w: x1 - x0, h: y1 - y0, rects: use.map(r => ({ x: r.x - x0, y: r.y - y0, w: r.w, h: r.h })) });
     objectsOf(pv.id).push(o);
     commit({ pageIds: [pv.id] });
@@ -1184,7 +1257,7 @@ function startRectTool(e, pv, pt, kind) {
 }
 
 function placeMark(pv, pt) {
-  const { kind, color } = viewer.opts.mark;
+  const kind = viewer.opts.shape.kind, color = viewer.opts.mark.color;
   if (kind === 'date') {
     placeText(pv, pt, new Date().toLocaleDateString(document.documentElement.lang === 'ar' ? 'ar' : 'en-GB', { year: 'numeric', month: '2-digit', day: '2-digit' }), { latin: true });
     return;
@@ -1482,6 +1555,61 @@ export async function startEdit(pv, obj, { created = false, fromNative = false }
   hook('onStatus', t('hint.editing'));
 }
 
+// Text inside a shape: double-click (or Enter, or a second tap) on the shape to type in it.
+function growShapeToText(o) {
+  if (!o.text) return;
+  const r = layoutTextSync(shapeTextObj(o));
+  const inner = shapeInner(o);
+  if (r.h > inner.h + 0.5) o.h += (r.h - inner.h) * (o.kind === 'ellipse' ? 1.5 : 1);
+}
+
+export function editShapeText() {
+  const items = selectionItems();
+  if (items.length !== 1 || !items[0].obj || items[0].obj.type !== 'shape') return;
+  startShapeEdit(viewer.pageViews.get(items[0].pageId), items[0].obj);
+}
+
+export async function startShapeEdit(pv, obj) {
+  if (viewer.editing) { if (viewer.editing.obj === obj) return; endEdit(); }
+  await ensureStyleReady(obj.family, obj.bold, obj.italic);
+  const el = pv.objEls.get(obj.id) || (renderObjects(pv), pv.objEls.get(obj.id));
+  if (!el) return;
+  const sess = { pv, obj, el, shape: true, before: obj.text, created: false, fromNative: false };
+  viewer.editing = sess;
+  updateObjectEl(el, obj, { editing: true });
+  const txt = el.querySelector(':scope > .shape-text > .txt');
+  sess.txt = txt;
+  txt.textContent = obj.text;
+  try { txt.contentEditable = 'plaintext-only'; } catch { /* fallback below */ }
+  if (txt.contentEditable !== 'plaintext-only') txt.contentEditable = 'true';
+  txt.spellcheck = false;
+  txt.focus({ preventScroll: true });
+  const range = document.createRange();
+  range.selectNodeContents(txt); range.collapse(false);
+  const domSel = window.getSelection();
+  domSel.removeAllRanges(); domSel.addRange(range);
+  sess.onInput = () => {
+    obj.text = readText(txt);
+    growShapeToText(obj);
+    updateObjectEl(el, obj, { editing: true });
+    updateSelBox();
+  };
+  sess.onKey = ev => {
+    if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); endEdit(); }
+    else if (ev.key === 'Enter' && !(txt.contentEditable === 'plaintext-only')) { ev.preventDefault(); document.execCommand('insertText', false, '\n'); }
+  };
+  sess.onPaste = ev => {
+    ev.preventDefault();
+    document.execCommand('insertText', false, (ev.clipboardData || window.clipboardData).getData('text/plain').replace(/\r\n?/g, '\n'));
+  };
+  txt.addEventListener('input', sess.onInput);
+  txt.addEventListener('keydown', sess.onKey);
+  txt.addEventListener('paste', sess.onPaste);
+  updateSelBox();
+  hook('onEditing', true);
+  hook('onStatus', t('hint.editing'));
+}
+
 function syncAfterTyping(sess) {
   const { obj, el, pv } = sess;
   // The direction and alignment follow the first strong letter until the user sets them.
@@ -1514,6 +1642,17 @@ export function endEdit() {
   txt.removeAttribute('contenteditable');
   window.getSelection().removeAllRanges();
   obj.text = readText(txt).replace(/\n+$/, '');
+  if (s.shape) {
+    if (!obj.text.trim()) obj.text = '';
+    if (obj.text !== s.before) commit({ pageIds: [pv.id] });
+    updateObjectEl(el, obj);
+    updateSelBox();
+    if (el.isConnected && (!document.activeElement || document.activeElement === document.body || el.contains(document.activeElement))) el.focus({ preventScroll: true });
+    hook('onEditing', false);
+    hook('onSelect', getSelection(), null);
+    hook('onStatus', t('hint.' + viewer.tool) || '');
+    return;
+  }
   const empty = !obj.text.trim();
   const list = objectsOf(pv.id);
   if (empty && !obj.replaces) {
@@ -1567,9 +1706,10 @@ function applyPatch(patch, commitIt) {
   for (const { obj: o, pageId } of items) {
     const pv = viewer.pageViews.get(pageId);
     for (const [k, v] of Object.entries(patch)) {
-      if (!several || k in o || (o.type === 'text' && TEXT_KEYS.has(k)) || (k === 'opacity' && o.type !== 'cover')) o[k] = v;
+      if (!several || k in o || (o.type === 'text' && TEXT_KEYS.has(k)) || k === 'opacity') o[k] = v;
     }
     if (o.type === 'text') ensureStyleReady(o.family, o.bold, o.italic).then(() => reflowText(pv, o));
+    else if (o.type === 'shape' && o.text) ensureStyleReady(o.family, o.bold, o.italic).then(() => { growShapeToText(o); refreshObject(pv, o); });
     refreshObject(pv, o);
     if (o.type === 'text') reflowText(pv, o);
     pages.add(pageId);
@@ -1759,6 +1899,19 @@ export function placeImageObject(assetId, w, h) {
   select({ pageId: pv.id, id: o.id });
 }
 
+// Add a ready-made object (QR code) centered in the visible part of the current page.
+export function placeObjectCentered(make, w, h) {
+  const p = state.pages[viewer.currentPage] || state.pages[0];
+  const pv = viewer.pageViews.get(p.id);
+  const c = viewCenter(pv);
+  const o = make({ w, h, x: c.x - w / 2, y: c.y - h / 2 });
+  objectsOf(pv.id).push(o);
+  commit({ pageIds: [pv.id] });
+  setTool('select');
+  select({ pageId: pv.id, id: o.id });
+  return o;
+}
+
 // ---- Picture background ---------------------------------------------------------
 
 // Make the backdrop of the picture transparent. The original stays available, so the
@@ -1882,6 +2035,7 @@ function onKeyDown(e) {
       // Ctrl+P duplicates: pastes what was copied, or copies the selection when nothing was.
       if (clipboard) { e.preventDefault(); pasteClipboard(); return; }
       if (selectionItems().length) { e.preventDefault(); duplicateSelection(); return; }
+      e.preventDefault(); window.dispatchEvent(new Event('qalam:print')); // nothing to duplicate: print the document
       return;
     }
     if (key === '=' || key === '+') { e.preventDefault(); setZoom(viewer.zoom * 1.15); return; }
@@ -1903,6 +2057,7 @@ function onKeyDown(e) {
   if (key === 'Escape') { select(null); setTool('select'); setMultiMode(false); return; }
   if (onButton) return;   // Enter, Space, arrows and letters act on the focused button
   if (key === 'Enter' && items.length === 1 && items[0].obj && items[0].obj.type === 'text') { e.preventDefault(); startEdit(viewer.pageViews.get(items[0].pageId), items[0].obj); return; }
+  if (key === 'Enter' && items.length === 1 && items[0].obj && items[0].obj.type === 'shape' && items[0].obj.kind !== 'line') { e.preventDefault(); startShapeEdit(viewer.pageViews.get(items[0].pageId), items[0].obj); return; }
   if (key === 'Enter' && items.length === 1 && items[0].block) { e.preventDefault(); editNative(viewer.pageViews.get(items[0].pageId), items[0].block); return; }
   if (key.startsWith('Arrow') && items.some(i => i.obj)) {
     e.preventDefault();
@@ -1921,7 +2076,7 @@ function onKeyDown(e) {
   }
   if (key === '+' || key === '=') { setZoom(viewer.zoom * 1.15); return; }
   if (key === '-') { setZoom(viewer.zoom / 1.15); return; }
-  const map = { v: 'select', t: 'text', p: 'draw', h: 'markup', r: 'shape', i: 'image', s: 'sign', w: 'cover', m: 'mark' };
+  const map = { v: 'select', t: 'text', p: 'draw', h: 'markup', r: 'shape', i: 'image', s: 'sign', l: 'link' };
   const tool = map[key && key.toLowerCase()];
   if (tool && !e.altKey) { hook('onToolKey', tool); }
 }

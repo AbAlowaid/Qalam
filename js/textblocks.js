@@ -26,6 +26,13 @@ export function buildBlocks(textContent, vt, getFontInfo) {
     if (!(size > 0.5)) continue;
     const width = Math.abs(it.width * Math.hypot(vt[0], vt[1]));
     const lost = nul && width > 0.35 * size; // a narrow NUL is just a space
+    // Some producers (Chrome, Skia) emit vowel signs and other combining marks as items of their own.
+    // They are kept and put back after their base letter below, so editing a line does not strip them.
+    if (str.trim() && /^[\p{M}\s]+$/u.test(str) && Math.abs(m[1]) <= 0.02 * Math.abs(m[0])) {
+      pieces.marks = pieces.marks || [];
+      pieces.marks.push({ str: str.trim(), x: m[0] >= 0 ? m[4] + width / 2 : m[4] - width / 2, y: m[5], size, at: pieces.length });
+      continue;
+    }
     // Whitespace-only items only mark gaps; gaps are measured from the real pieces.
     if (!str.trim() || /^[\p{M}\s]+$/u.test(str)) {
       if (lost && Math.abs(m[1]) <= 0.02 * Math.abs(m[0])) {
@@ -50,6 +57,8 @@ export function buildBlocks(textContent, vt, getFontInfo) {
       lost,
     });
   }
+
+  if (pieces.marks) attachMarks(pieces, pieces.marks);
 
   // 2. lines
   pieces.sort((a, b) => a.y - b.y || a.x - b.x);
@@ -156,6 +165,51 @@ export function buildBlocks(textContent, vt, getFontInfo) {
   }
 
   return blocks.map(b => finishBlock(b, getFontInfo));
+}
+
+// Put each detached mark back on its base letter. The content stream draws a mark just before the
+// glyph it belongs to (producers write right-to-left lines in visual order), so the next real piece
+// is the base; it is the piece's last letter in reading order, which is its left-most glyph.
+// For left-to-right bases the mark follows its letter instead. Position is only the fallback.
+function attachMarks(pieces, marks) {
+  const real = p => !p.blank && !p.lost && p.str;
+  for (const mk of marks) {
+    const near = p => Math.abs(p.y - mk.y) <= 0.6 * Math.max(p.size, mk.size);
+    let target = null;
+    for (let i = mk.at; i < pieces.length && i < mk.at + 4; i++) {
+      const p = pieces[i];
+      if (!real(p)) continue;
+      if (near(p) && p.dir === 'rtl') target = p;
+      break;
+    }
+    if (!target) {
+      for (let i = Math.min(mk.at, pieces.length) - 1; i >= 0 && i >= mk.at - 4; i--) {
+        const p = pieces[i];
+        if (!real(p)) continue;
+        if (near(p)) target = p;
+        break;
+      }
+    }
+    if (target) {
+      const d = mk.x < target.x ? target.x - mk.x : mk.x > target.x + target.w ? mk.x - (target.x + target.w) : 0;
+      if (d > 1.6 * mk.size) target = null;
+    }
+    if (!target) {
+      // fall back on position: the piece whose span holds the mark, else the closest one
+      let bd = Infinity;
+      for (const p of pieces) {
+        if (!real(p) || !near(p)) continue;
+        const d = mk.x < p.x ? p.x - mk.x : mk.x > p.x + p.w ? mk.x - (p.x + p.w) : 0;
+        if (d < bd) { bd = d; target = p; }
+      }
+      if (!target || bd > 0.9 * mk.size) continue;
+    }
+    const chars = [...target.str];
+    let at = chars.length;
+    // after the last base letter and any marks already on it
+    chars.splice(at, 0, ...mk.str);
+    target.str = chars.join('');
+  }
 }
 
 function fontKey(name, getFontInfo) {

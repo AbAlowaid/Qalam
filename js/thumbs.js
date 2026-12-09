@@ -84,6 +84,13 @@ function btn(name, label, action) {
   return b;
 }
 
+function sketchSig(p) {
+  const objs = state.objects[p.id] || [];
+  let h = objs.length;
+  for (const o of objs) h = (h * 31 + Math.round(o.x * 3) + Math.round(o.y * 7) + Math.round(o.w) + (o.text ? o.text.length : 0)) | 0;
+  return h;
+}
+
 export function renderThumbs() {
   const old = new Map([...listEl.children].map(li => [li.dataset.id, li]));
   const frag = document.createDocumentFragment();
@@ -149,7 +156,7 @@ export function renderThumbs() {
     const d = p.rot % 180 === 0 ? { w: p.w, h: p.h } : { w: p.h, h: p.w };
     const tw = 120, th = Math.round(tw * d.h / d.w);
     cv.style.width = tw + 'px'; cv.style.height = th + 'px';
-    cv.dataset.key = `${p.docId}:${p.src}:${p.rot}`;
+    cv.dataset.key = `${p.docId}:${p.src}:${p.rot}` + (p.docId ? '' : ':' + sketchSig(p));
     li.dataset.pageid = p.id;
     frag.appendChild(li);
   });
@@ -164,6 +171,44 @@ export function renderThumbs() {
 
 function clearDrop() { listEl.querySelectorAll('.drag-over-before, .drag-over-after').forEach(n => n.classList.remove('drag-over-before', 'drag-over-after')); }
 
+// A small stand-in for pages built from objects only (blank or converted pages): fills, outlines,
+// pictures, and a bar per line of text.
+function drawSketch(g, p, k) {
+  const objs = state.objects[p.id] || [];
+  g.save();
+  g.scale(k, k);
+  for (const o of objs) {
+    g.save();
+    if (o.rot) { g.translate(o.x + o.w / 2, o.y + o.h / 2); g.rotate(o.rot * Math.PI / 180); g.translate(-o.w / 2 - o.x, -o.h / 2 - o.y); }
+    if (o.type === 'shape') {
+      if (o.fill) { g.fillStyle = o.fill; g.fillRect(o.x, o.y, o.w, o.h); }
+      if (o.stroke && o.width) { g.strokeStyle = o.stroke; g.lineWidth = Math.max(o.width, 1 / k); g.strokeRect(o.x, o.y, o.w, o.h); }
+    } else if (o.type === 'image') {
+      const a = state.assets.get(o.asset);
+      g.fillStyle = '#d9d6cc'; g.fillRect(o.x, o.y, o.w, o.h);
+      if (a && a.thumb) g.drawImage(a.thumb, o.x, o.y, o.w, o.h);
+    } else if (o.type === 'text' && o.text) {
+      const pitch = o.size * (o.lineHeight || 1.2);
+      const rows = Math.max(1, Math.round((o.h || pitch) / pitch));
+      const lines = o.text.split('\n');
+      g.fillStyle = o.color || '#000'; g.globalAlpha = 0.55;
+      const th = Math.max(o.size * 0.42, 1.2 / k);
+      for (let i = 0; i < rows; i++) {
+        const last = i === rows - 1;
+        const len = (lines.length > 1 ? (lines[i] || '').length : o.text.length) || 1;
+        const w = Math.min(o.w, last && rows > 1 ? o.w * 0.6 : (rows === 1 ? Math.min(o.w, len * o.size * 0.5) : o.w));
+        const x = o.dir === 'rtl' || o.align === 'right' ? o.x + o.w - w : o.align === 'center' ? o.x + (o.w - w) / 2 : o.x;
+        g.fillRect(x, o.y + i * pitch + (pitch - th) / 2, w, th);
+      }
+    } else if (o.type === 'path' && o.pts && o.pts.length > 1) {
+      g.strokeStyle = o.stroke || '#000'; g.lineWidth = Math.max(o.width || 1, 1 / k); g.beginPath();
+      o.pts.forEach((q, i) => (i ? g.lineTo(o.x + q[0], o.y + q[1]) : g.moveTo(o.x + q[0], o.y + q[1]))); g.stroke();
+    }
+    g.restore();
+  }
+  g.restore();
+}
+
 async function drawThumb(li) {
   const p = state.pages.find(x => x.id === li.dataset.id);
   if (!p) return;
@@ -177,6 +222,7 @@ async function drawThumb(li) {
   if (!p.docId) {
     cv.width = Math.round(d.w * scale); cv.height = Math.round(d.h * scale);
     const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
+    drawSketch(g, p, scale);
     return;
   }
   const doc = state.docs.get(p.docId);

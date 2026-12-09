@@ -152,8 +152,15 @@ export async function analyzePage(page, pdfjs) {
       const x0 = Math.min(...pts.map(p => p[0])), x1 = Math.max(...pts.map(p => p[0]));
       const y0 = Math.min(...pts.map(p => p[1])), y1 = Math.max(...pts.map(p => p[1]));
       const origin = apply(full, 0, rise);
+      // The glyph characters of an Arabic-only run (or spaces), in drawing order (see repairRuns in viewer.js).
+      let vis = null;
+      if (count >= 1 && count <= 40) {
+        const u = glyphs.filter(g => g && typeof g !== 'number').map(g => g.unicode || '');
+        if (u.every(x => /^[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF ]+$/.test(x))) vis = u;
+      }
       shows.push({
         index: shows.length,
+        vis,
         bbox: { x0, y0, x1, y1 },
         origin: { x: origin[0], y: origin[1] },
         size: fs * Math.hypot(full[2], full[3]),
@@ -161,6 +168,7 @@ export async function analyzePage(page, pdfjs) {
         fontName,
         vertical,
         glyphCount: count,
+        letters: glyphs.reduce((n, g) => n + (g && typeof g !== 'number' && !g.isSpace && g.unicode !== ' ' && g.unicode !== '\u00a0' ? 1 : 0), 0),
         // number for a TJ array that moves the pen by the same distance
         skip: fs !== 0 ? -adv * 1000 / fs : null,
       });

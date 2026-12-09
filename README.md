@@ -16,7 +16,14 @@ Then open http://localhost:8000. Any static host works (Vercel, Netlify, GitHub 
 
 - Edit the document's own text: double-click it (or use the Text tool). The matching bundled font, size, color and line spacing are picked up automatically, and the original text is removed from the page content, not just covered.
 - Add text: click empty space. Near existing text it continues that line or paragraph in the same font, size and baseline. Arabic and mixed Arabic/English text is shaped and ordered correctly, on screen and in the saved file.
-- Draw, highlight / underline / strike through, shapes, arrows, images, signatures (draw, type or upload), cover boxes, marks (check, cross, dot, date).
+- Draw, highlight / underline / strike through, shapes and symbols (rectangle, ellipse, line, arrow, check, cross, dot, dash), images, signatures (draw, type or upload). A filled rectangle also covers old content, so there is no separate Cover tool.
+- Text inside shapes: double-click a shape (or press Enter, or tap it twice on a touch screen) and type. The text takes the same font, size, color and alignment controls as any text.
+- Signatures typed with a choice of 12 handwriting fonts: six Latin and six Arabic, switched by a Latin / Arabic selector in the dialog.
+- Links and QR codes: the Link tool draws a clickable area that becomes a real link in the saved PDF (addresses without `https://` get it). The same bar makes a QR code for the address, placed on the page as a picture-like object that stays sharp at any size.
+- Find (`Ctrl+F`): matches in the document's text and your own text, highlighted on the page, with next and previous. Arabic matches ignore vowel signs, tatweel and alef / hamza / yeh / teh marbuta variants, and Arabic-Indic digits match ordinary digits.
+- Print (`Ctrl+P` when nothing is selected to duplicate, or the printer button): prints the edited file; on phones it opens the PDF so the browser's own viewer can print it.
+- Page numbers: the "Page numbers" button in the pages panel adds a number to the bottom of every page as ordinary text; pressing it again replaces them, and Undo removes them.
+- Open other files: Word (.docx), PowerPoint (.pptx), Excel (.xlsx), CSV, plain text, Markdown and pictures open as editable pages, and are saved back as PDF. Paragraphs, lists, tables, pictures, headers and footers (Word), slide shapes and placeholders (PowerPoint) and cell values and fills (Excel) are carried over, right-to-left included. Layout is approximate: see the limits below.
 - Select several things: hold Ctrl (or Cmd, or Shift) and click, or drag a rectangle on empty page space. On a phone use the "Several" switch in the bar. The bar then changes font, size, color, alignment and so on for all of them at once, and they move, duplicate and delete together.
 - `Ctrl+A` selects every text box you made; press it again to select all the text in the document. Changing the font or color then restyles the whole document's text. Text whose letters the PDF does not store (shown as unreadable) is left alone.
 - Pictures: select one and choose "Remove background" in the bar. It works in the browser, has a strength slider, can also clear enclosed areas, and "Restore original" brings the picture back. Pasting a picture or text from another program places it on the page.
@@ -28,7 +35,7 @@ Then open http://localhost:8000. Any static host works (Vercel, Netlify, GitHub 
 
 ## Keyboard
 
-`V` select, `T` text, `P` draw, `H` highlight, `R` shapes, `I` image, `S` sign, `W` cover, `M` marks.
+`V` select, `T` text, `P` draw, `H` highlight, `R` shapes, `I` image, `S` sign, `L` link, `Ctrl+F` find.
 `Ctrl+Z` / `Ctrl+Y` undo and redo, `Ctrl+D` duplicate, `Ctrl+C` / `Ctrl+V` copy and paste, `Ctrl+P` paste the copied object again (duplicates the selection when nothing was copied), `Ctrl+A` select your text, again for all text, `Ctrl+S` download, `Ctrl+O` open,
 `Enter` edit the selected text, `Esc` finish, `Delete` or `Backspace` remove, arrow keys nudge (Shift for 10), `Ctrl` + click add to the selection.
 
@@ -41,12 +48,14 @@ On touch screens: tap to select, tap selected text again to edit, drag a selecte
 - Only TrueType fonts (.ttf) can be added; OpenType files with CFF outlines are refused with a message.
 - Fonts added from files last until the tab is closed.
 - Background removal assumes a fairly plain backdrop; photos with busy backgrounds need a high strength or will keep parts of it.
-- Rotated text on the page cannot be edited in place; cover it and type over it.
+- Rotated text on the page cannot be edited in place; draw a filled rectangle over it and type over that.
+- Converted Word and PowerPoint files are approximate: each paragraph keeps one style (the one used most), so a bold word inside a sentence becomes plain; fonts that are not bundled are replaced by the closest family, so line breaks can move. Old binary formats (.doc, .ppt, .xls), OpenDocument and RTF are not read; save them as .docx, .pptx, .xlsx or PDF first. Charts, SmartArt and equations in Office files are skipped.
+- Arabic PDFs made by Chrome / Skia store some letters in an unusual order or without names; the editor repairs joined letter pairs, vowel signs and numbers on read. Lines whose letters the file does not name are flagged as unreadable instead of being edited into a damaged copy.
 - Edited paragraphs do not push the content below them down.
 - A PDF font that is not bundled or added is mapped to the closest family by name and flags (serif, mono, bold, italic, Arabic style).
 
 ## Tests
 
-`tests/` holds Playwright scripts (`gate.mjs` clicks every control, `feat1.mjs` / `feat2.mjs` cover selection, clipboard, delete, undo, background removal, fonts; `mobile1.mjs` and `tap.mjs` cover touch; `fonts1.mjs` exports every font; `e2e*.mjs` cover editing and export) and a tiny static server. They expect Playwright and Chromium to be installed.
+`tests/` holds Playwright scripts (`gate.mjs` clicks every control, `feat1.mjs` / `feat2.mjs` cover selection, clipboard, delete, undo, background removal, fonts; `mobile1.mjs` and `tap.mjs` cover touch; `fonts1.mjs` exports every font; `feat3.mjs` shapes, links, QR and signature fonts; `feat4.mjs` find and print; `feat5.mjs` page numbers; `conv1.mjs` / `conv2.mjs` open Word, PowerPoint, Excel, CSV and Markdown; `arabic1.mjs` Arabic text read-back and editing; `e2e*.mjs` cover editing and export) and a tiny static server. They expect Playwright and Chromium to be installed.
 
-Bundled libraries live in `vendor/` (pdf.js, pdf-lib, fontkit, bidi-js); fonts in `fonts/` are open-licensed (SIL OFL or Apache).
+Bundled libraries live in `vendor/` (pdf.js, pdf-lib, fontkit, bidi-js, JSZip, qrcode-generator); fonts in `fonts/` are open-licensed (SIL OFL or Apache).

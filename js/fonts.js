@@ -42,9 +42,18 @@ export const PICKER_ORDER = ['arimo', 'lato', 'tinos', 'ptserif', 'cousine', 'pl
 
 // Used only to render typed signatures into an image.
 export const SIGNATURE_FONTS = [
-  { id: 'dancing', css: 'Dancing Script', file: 'dancing-400', script: 'latin' },
-  { id: 'caveat',  css: 'Caveat',         file: 'caveat-400',  script: 'latin' },
-  { id: 'aref',    css: 'Aref Ruqaa',     file: 'aref-400',    script: 'arabic' },
+  { id: 'dancing',    css: 'Dancing Script',  file: 'dancing-400',       script: 'latin' },
+  { id: 'greatvibes', css: 'Great Vibes',     file: 'sig-greatvibes',    script: 'latin' },
+  { id: 'allura',     css: 'Allura',          file: 'sig-allura',        script: 'latin' },
+  { id: 'sacramento', css: 'Sacramento',      file: 'sig-sacramento',    script: 'latin' },
+  { id: 'mrdafoe',    css: 'Mr Dafoe',        file: 'sig-mrdafoe',       script: 'latin' },
+  { id: 'caveat',     css: 'Caveat',          file: 'caveat-400',        script: 'latin' },
+  { id: 'aref',       css: 'Aref Ruqaa',      file: 'aref-400',          script: 'arabic' },
+  { id: 'gulzar',     css: 'Gulzar',          file: 'sig-gulzar',        script: 'arabic' },
+  { id: 'katibeh',    css: 'Katibeh',         file: 'sig-katibeh',       script: 'arabic' },
+  { id: 'mirza',      css: 'Mirza',           file: 'sig-mirza',         script: 'arabic' },
+  { id: 'rakkas',     css: 'Rakkas',          file: 'sig-rakkas',        script: 'arabic' },
+  { id: 'reemkufi',   css: 'Reem Kufi Ink',   file: 'sig-reemkufi',      script: 'arabic' },
 ];
 
 const SIGNATURE_BY_ID = Object.fromEntries(SIGNATURE_FONTS.map(f => [f.id, f]));

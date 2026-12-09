@@ -40,11 +40,10 @@ await page.click('[data-tool=shape]'); await page.click('button[aria-label="Elli
 await drag([230, 330], [330, 400]);              // ellipse
 await page.click('[data-tool=shape]'); await page.click('button[aria-label="Arrow"]');
 await drag([360, 400], [480, 340]);              // arrow
-// cover
-await page.click('[data-tool=cover]');
-await drag([56, 222], [80, 234]);                // cover "Item"
-// marks
-await page.click('[data-tool=mark]');
+// a filled box over the word "Item" (the old Cover), and a check symbol (the old Marks)
+await page.click('[data-tool=shape]'); await page.click('button[aria-label="Rectangle"]');
+await drag([56, 222], [80, 234]);
+await page.click('[data-tool=shape]'); await page.click('button[aria-label="Check"]');
 let p = await pt(0, 100, 450); await page.mouse.click(p.x, p.y);
 await page.waitForTimeout(200);
 // image

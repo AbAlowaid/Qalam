@@ -77,9 +77,9 @@ await page.screenshot({ path: SP + 'm_multi.png' });
 await page.locator('#contextbar .swatch[aria-label="#1F4E9C"]').tap(); await page.waitForTimeout(200);
 const cols = await page.evaluate(() => Object.values(window.__qalam.state.objects).flat().filter(o => o.type === 'text' && !o.replaces).slice(-2).map(o => o.color));
 ok('color changes both on a phone', cols.every(c => c === '#1F4E9C'), cols.join());
-await page.tap('#contextbar .para-btn').catch(() => {});
-const small = await page.evaluate(() => [...document.querySelectorAll('#paraPop button')].map(b => b.getBoundingClientRect()).filter(r => r.width && (r.width < 44 || r.height < 44)).length);
-ok('paragraph popover buttons are 44px or larger', small === 0, String(small));
+await page.tap('#contextbar .para-btn').catch(() => {}); await page.waitForTimeout(450);
+const small = await page.evaluate(() => [...document.querySelectorAll('#paraPop button')].map(b => ({ n: b.getAttribute('aria-label') || b.textContent.trim(), r: b.getBoundingClientRect() })).filter(x => x.r.width && (x.r.width < 44 || x.r.height < 44)).map(x => x.n + ' ' + Math.round(x.r.width) + 'x' + Math.round(x.r.height)).join(', ') || '0');
+ok('paragraph popover buttons are 44px or larger', small === '0', small);
 await page.tap('[data-tool=select]');
 // undo button works with the keyboard closed
 await page.tap('#undoBtn'); await page.waitForTimeout(200);

@@ -133,23 +133,35 @@ export function initSignDialog(onPlace, toast) {
   }
   async function renderStyles() {
     const text = textIn.value.trim() || t('sign.namePh');
-    const ids = ARABIC_RE.test(textIn.value) ? ['aref'] : SIGNATURE_FONTS.map(f => f.id);
+    const script = sigScript();
+    document.querySelectorAll('#sigScript button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.script === script)));
+    const ids = SIGNATURE_FONTS.filter(f => f.script === script).map(f => f.id);
     if (!ids.includes(typedStyle)) typedStyle = ids[0];
+    await Promise.all(ids.map(ensureSignatureFont));
     stylesEl.replaceChildren();
     for (const id of ids) {
       const f = SIGNATURE_FONTS.find(x => x.id === id);
-      await ensureSignatureFont(id);
       const b = document.createElement('button');
       b.type = 'button'; b.className = 'sign-style'; b.setAttribute('role', 'radio');
       b.setAttribute('aria-checked', String(id === typedStyle));
       b.style.fontFamily = `"${f.css}", cursive`;
       b.textContent = text;
       if (ARABIC_RE.test(text)) b.dir = 'rtl';
+      b.setAttribute('aria-label', f.css);
       b.addEventListener('click', () => { typedStyle = id; renderStyles(); });
       stylesEl.appendChild(b);
     }
   }
-  textIn.addEventListener('input', () => renderStyles());
+  // Latin or Arabic letterforms: follows what is typed, and the person can switch.
+  let scriptPick = null;
+  const sigScript = () => {
+    if (scriptPick) return scriptPick;
+    const v = textIn.value.trim();
+    if (v) return ARABIC_RE.test(v) ? 'arabic' : 'latin';
+    return getLang() === 'ar' ? 'arabic' : 'latin';
+  };
+  document.querySelectorAll('#sigScript button').forEach(b => b.addEventListener('click', () => { scriptPick = b.dataset.script; renderStyles(); }));
+  textIn.addEventListener('input', () => { scriptPick = null; renderStyles(); });
 
   // ---- upload ----
   $('signPick').addEventListener('click', () => $('signInput').click());

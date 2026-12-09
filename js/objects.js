@@ -8,16 +8,18 @@
 import { uid } from './store.js';
 import { applyTextStyle, layoutTextSync } from './textlayout.js';
 import { t } from './i18n.js';
+import { qrRuns } from './qr.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
 export const DEFAULTS = {
   text: { family: 'arimo', size: 14, bold: false, italic: false, underline: false, color: '#000000', align: 'auto', dir: 'auto', lineHeight: 1.25, opacity: 1 },
   draw: { stroke: '#17262E', width: 2.5, opacity: 1 },
-  shape: { stroke: '#BF3B24', fill: null, width: 2, opacity: 1 },
+  // A shape can hold text: the same style fields as a text box, centered by default.
+  shape: { stroke: '#BF3B24', fill: null, width: 2, opacity: 1, text: '', family: 'arimo', size: 16, bold: false, italic: false, underline: false, color: '#17262E', align: 'center', dir: 'auto', lineHeight: 1.25 },
   markup: { color: '#FFE45C', mode: 'highlight' },
-  cover: { color: '#FFFFFF' },
   mark: { color: '#17262E' },
+  link: { url: '' },
 };
 
 export function makeText(o = {}) {
@@ -35,8 +37,11 @@ export function makeShape(o = {}) {
 export function makeMarkup(o = {}) {
   return { id: uid(), type: 'markup', x: 0, y: 0, w: 0, h: 0, rot: 0, rects: [], ...DEFAULTS.markup, ...o };
 }
-export function makeCover(o = {}) {
-  return { id: uid(), type: 'cover', x: 0, y: 0, w: 100, h: 30, rot: 0, ...DEFAULTS.cover, ...o };
+export function makeQr(o = {}) {
+  return { id: uid(), type: 'qr', url: '', n: 0, bits: '', color: '#000000', x: 0, y: 0, w: 110, h: 110, rot: 0, ...o };
+}
+export function makeLink(o = {}) {
+  return { id: uid(), type: 'link', x: 0, y: 0, w: 100, h: 20, rot: 0, ...DEFAULTS.link, ...o };
 }
 export function makeImage(o = {}) {
   return { id: uid(), type: 'image', x: 0, y: 0, w: 100, h: 100, rot: 0, opacity: 1, asset: null, ...o };
@@ -44,6 +49,10 @@ export function makeImage(o = {}) {
 export function makeMark(o = {}) {
   return { id: uid(), type: 'mark', kind: 'check', x: 0, y: 0, w: 22, h: 22, rot: 0, ...DEFAULTS.mark, ...o };
 }
+
+// Symbols that sit in the Shapes tool beside the drawn shapes (circle is kept for older marks).
+export const SYMBOL_KINDS = ['check', 'cross', 'dot', 'dash', 'date'];
+export const isSymbolKind = k => SYMBOL_KINDS.includes(k);
 
 export const MARK_PRIMS = {
   check: [{ t: 'poly', pts: [[0.14, 0.55], [0.4, 0.82], [0.88, 0.18]] }],
@@ -191,10 +200,11 @@ export function updateObjectEl(el, obj, { editing = false } = {}) {
       if (url && img.getAttribute('src') !== url) img.src = url;
       break;
     }
-    case 'cover':
-      s.width = obj.w + 'px'; s.height = obj.h + 'px'; s.background = obj.color;
+    case 'link':
+      s.width = obj.w + 'px'; s.height = obj.h + 'px';
+      el.title = obj.url;
       break;
-    case 'path': case 'shape': case 'markup': case 'mark': {
+    case 'path': case 'shape': case 'markup': case 'mark': case 'qr': {
       s.width = Math.max(obj.w, 0) + 'px'; s.height = Math.max(obj.h, 0) + 'px';
       s.opacity = String(obj.opacity ?? 1);
       s.minWidth = obj.type === 'path' ? '10px' : ''; s.minHeight = obj.type === 'path' ? '10px' : '';
@@ -203,13 +213,61 @@ export function updateObjectEl(el, obj, { editing = false } = {}) {
       svg.setAttribute('width', Math.max(obj.w, 1)); svg.setAttribute('height', Math.max(obj.h, 1));
       svg.replaceChildren();
       drawSvg(svg, obj);
+      if (obj.type === 'shape') updateShapeText(el, obj, editing);
       break;
     }
     default: break;
   }
 }
 
+// ---- Text inside a shape ---------------------------------------------------------
+
+// The box the text lives in: the shape's inner area (an ellipse's inscribed rectangle).
+export function shapeInner(o) {
+  if (o.kind === 'ellipse') {
+    const ix = o.w * 0.146 + o.width * 0.6, iy = o.h * 0.146 + o.width * 0.6;
+    return { x: ix, y: iy, w: Math.max(8, o.w - ix * 2), h: Math.max(8, o.h - iy * 2) };
+  }
+  const pad = (o.width || 0) + 4;
+  return { x: pad, y: pad, w: Math.max(8, o.w - pad * 2), h: Math.max(8, o.h - pad * 2) };
+}
+
+// A text-box description of the shape's text, so layout and export reuse the text engine.
+export function shapeTextObj(o) {
+  const inner = shapeInner(o);
+  return {
+    text: o.text || '', family: o.family, size: o.size, bold: o.bold, italic: o.italic, underline: o.underline,
+    color: o.color, align: o.align, dir: o.dir, lineHeight: o.lineHeight, opacity: 1, autoWidth: false, w: inner.w,
+  };
+}
+
+function updateShapeText(el, o, editing) {
+  let wrap = el.querySelector(':scope > .shape-text');
+  if (!o.text && !editing) { if (wrap) wrap.remove(); return; }
+  const inner = shapeInner(o);
+  if (!wrap) {
+    wrap = document.createElement('div');
+    wrap.className = 'shape-text';
+    const box = document.createElement('div');
+    box.className = 'txt';
+    wrap.appendChild(box);
+    el.appendChild(wrap);
+  }
+  wrap.style.cssText = `left:${inner.x}px;top:${inner.y}px;width:${inner.w}px;height:${inner.h}px;`;
+  const box = wrap.firstChild;
+  applyTextStyle(box, shapeTextObj(o));
+  box.style.opacity = '1';
+  if (!editing && box.textContent !== o.text) box.textContent = o.text;
+}
+
 function drawSvg(svg, o) {
+  if (o.type === 'qr') {
+    svg.setAttribute('viewBox', `0 0 ${o.n} ${o.n}`);
+    svg.setAttribute('preserveAspectRatio', 'none');
+    svg.appendChild(svgEl('rect', { x: 0, y: 0, width: o.n, height: o.n, fill: '#FFFFFF' }));
+    svg.appendChild(svgEl('path', { d: qrRuns(o).map(([x, y, l]) => `M${x} ${y}h${l}v1h-${l}z`).join(''), fill: o.color, 'shape-rendering': 'crispEdges' }));
+    return;
+  }
   if (o.type === 'path') {
     const d = pathData(o);
     svg.appendChild(svgEl('path', { d, fill: 'none', stroke: o.stroke, 'stroke-width': o.width, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
@@ -255,4 +313,3 @@ export function syncTextSize(obj) {
   return r;
 }
 
-export const isSolidTool = o => o.type === 'cover' || o.type === 'image';

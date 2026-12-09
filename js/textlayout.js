@@ -158,13 +158,36 @@ function measure(obj) {
   h.removeChild(el2);
 
   const first = bases[0] ?? size * 0.9;
+  // A marker that fits at the end of the previous line (right before a word that wraps) reports that
+  // line's baseline, so a marker is only trusted when it sits a whole line below the one before it.
+  // Otherwise the baseline follows from the line's measured position, offset like the first line's.
+  const delta = lines.length ? first - lines[0].mid : 0;
   lines.forEach((ln, k) => {
     let b = bases[k];
-    if (b === undefined || (k > 0 && !(b > bases[k - 1] + 0.1))) b = first + k * L;
+    if (b === undefined || (k > 0 && !(b > lines[k - 1].baseline + 0.5 * L))) b = k === 0 ? first : (ln.mid !== undefined && !ln.empty ? ln.mid + delta : lines[k - 1].baseline + L);
     ln.baseline = b;
   });
 
   return { lines, w, h: hh, firstBaseline: first };
+}
+
+// Height of a text box for a style, from one layout pass (no per-character work).
+// Used to flow many paragraphs quickly, for example when a Word file is converted.
+const hcache = new Map();
+export function measureHeight(obj) {
+  const key = keyOf(obj);
+  if (hcache.has(key)) return hcache.get(key);
+  const h = getHost();
+  const el = document.createElement('div');
+  applyTextStyle(el, { ...obj, opacity: 1 });
+  el.style.position = 'absolute'; el.style.left = '0'; el.style.top = '0';
+  el.textContent = obj.text || '';
+  h.appendChild(el);
+  const r = el.getBoundingClientRect().height;
+  h.removeChild(el);
+  if (hcache.size > 3000) hcache.clear();
+  hcache.set(key, r);
+  return r;
 }
 
 // Distance from the top of a text box to its first baseline for a style.

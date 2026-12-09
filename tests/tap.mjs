@@ -11,7 +11,7 @@ for (const [name, vp] of [['phone 390x780', { width: 390, height: 780 }], ['phon
   await page.setInputFiles('#fileInput', 'tests/samples/sample1.pdf');
   await page.waitForSelector('.page-slot canvas'); await page.waitForTimeout(1200);
   const small = [];
-  for (const tool of ['select', 'text', 'draw', 'shape', 'mark']) {
+  for (const tool of ['select', 'text', 'draw', 'shape', 'link']) {
     await page.tap(`[data-tool=${tool}]`);
     const r = await page.evaluate(() => [...document.querySelectorAll('button, select, input:not([type=file]):not([hidden]), [role=tab]')].filter(e => e.offsetParent !== null || e.getClientRects().length).map(e => { const b = e.getBoundingClientRect(); return { id: e.id || e.getAttribute('aria-label') || e.textContent.trim().slice(0, 18), w: Math.round(b.width), h: Math.round(b.height), vis: b.width > 0 && b.height > 0 }; }).filter(x => x.vis && (x.w < 44 || x.h < 44)));
     r.forEach(x => small.push(`${tool}: ${x.id} ${x.w}x${x.h}`));
@@ -28,10 +28,10 @@ for (const [name, vp] of [['phone 390x780', { width: 390, height: 780 }], ['phon
   const th = await page.evaluate(() => [...document.querySelectorAll('.thumbs button')].map(e => { const b = e.getBoundingClientRect(); return { id: e.getAttribute('aria-label') || e.textContent.trim(), w: Math.round(b.width), h: Math.round(b.height) }; }).filter(x => x.w < 44 || x.h < 44));
   th.forEach(x => small.push(`thumbs: ${x.id} ${x.w}x${x.h}`));
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-  const u = [...new Set(small)].filter(x => !/: (#[0-9A-Fa-f]{6}|No fill) 32x32/.test(x)); console.log(name, "overflow px:", overflow, "| controls under 44px:", u.length ? u.length + " e.g. " + u.slice(0, 6).join("; ") : "none");
+  const u = [...new Set(small)].filter(x => !/: (#[0-9A-Fa-f]{6}|No fill|Pick a color) 32x32/.test(x)); console.log(name, "overflow px:", overflow, "| controls under 44px:", u.length ? u.length + " e.g. " + u.slice(0, 6).join("; ") : "none");
   await page.tap('#thumbsClose').catch(() => {}); await page.waitForTimeout(250);
-  await page.tap('[data-tool=text]');
-  const hit = await page.evaluate(() => { const sw = document.querySelector('#contextbar .swatch'); sw.scrollIntoView({ inline: 'center', block: 'nearest' }); const b = sw.getBoundingClientRect(); const pts = [[b.left - 5, b.top + b.height / 2], [b.right + 5, b.top + b.height / 2], [b.left + b.width / 2, b.top - 5], [b.left + b.width / 2, b.bottom + 5]]; return pts.map(([x, y]) => document.elementFromPoint(x, y) === sw); });
+  await page.tap('[data-tool=text]'); await page.waitForTimeout(500);
+  const hit = await page.evaluate(() => { const sw = document.querySelector('#contextbar .swatch'); sw.scrollIntoView({ inline: 'center', block: 'nearest' }); const b = sw.getBoundingClientRect(); const pts = [[b.left - 5, b.top + b.height / 2], [b.right + 5, b.top + b.height / 2], [b.left + b.width / 2, b.top - 5], [b.left + b.width / 2, b.bottom + 5]]; return pts.map(([x, y]) => { const e = document.elementFromPoint(x, y); return !!(e && e.closest('.swatch')); }); });
   console.log('   swatch hit area reaches 42px+ on all four sides:', hit.every(Boolean));
   await ctx.close();
 }

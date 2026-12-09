@@ -30,13 +30,13 @@ ok('shape drawn', (await count('shape')) === 1);
 await page.keyboard.press('Backspace'); await page.waitForTimeout(100);
 ok('Backspace deletes a just-drawn shape (focus on toolbar)', (await count('shape')) === 0);
 
-await page.click('[data-tool=mark]');
+await page.click('[data-tool=shape]'); await page.click('.seg button[aria-label="Check"]');
 [x, y] = await pt(0.7, 0.6); await page.mouse.click(x, y); await page.waitForTimeout(150);
 ok('mark placed', (await count('mark')) === 1);
 await page.keyboard.press('Backspace'); await page.waitForTimeout(100);
 ok('Backspace deletes a mark', (await count('mark')) === 0);
 // click it again later: select by click then Delete
-await page.click('[data-tool=mark]'); await page.mouse.click(x, y); await page.waitForTimeout(100);
+await page.click('[data-tool=shape]'); await page.click('.seg button[aria-label="Check"]'); await page.mouse.click(x, y); await page.waitForTimeout(100);
 await page.click('[data-tool=select]'); await page.mouse.click(x + 8, y + 8); await page.keyboard.press('Delete'); await page.waitForTimeout(100);
 ok('Delete deletes a selected mark (clicked)', (await count('mark')) === 0);
 

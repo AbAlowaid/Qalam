@@ -8,8 +8,9 @@ import { PICKER_ORDER, FAMILIES, describeFamily, customFamilies, addFontFiles } 
 import {
   viewer, setTool, setToolOpts, select, getSelection, patchSelection, commitNow, deleteSelection,
   duplicateSelection, reorderSelection, rotateSelection, setZoom, fitWidth, fitPage, endEdit, flushNudge,
-  selectionItems, blockStyle, setMultiMode, selectAll, removeImageBackground, restoreImageBackground,
+  selectionItems, blockStyle, setMultiMode, selectAll, removeImageBackground, restoreImageBackground, normalizeUrl, editShapeText,
 } from './viewer.js';
+import { SYMBOL_KINDS, isSymbolKind } from './objects.js';
 import { markCurrent, scrollThumbIntoView } from './thumbs.js';
 
 const $ = id => document.getElementById(id);
@@ -25,7 +26,11 @@ export function toast(text, { error = false, ms } = {}) {
   el.textContent = text;
   box.appendChild(el);
   while (box.children.length > 3) box.firstChild.remove();
-  setTimeout(() => el.remove(), ms || (error ? 8000 : 4500));
+  let gone = false;
+  const dismiss = () => { if (gone) return; gone = true; el.classList.add('leaving'); setTimeout(() => el.remove(), 220); };
+  setTimeout(dismiss, ms || (error ? 8000 : 4500));
+  el.addEventListener('click', dismiss); // a tap puts it away
+  return dismiss;
 }
 window.addEventListener('qalam:toast', e => toast(e.detail.text, e.detail));
 
@@ -190,15 +195,22 @@ function swatches(colors, get, set, label, { allowNone = false } = {}) {
     wrap.appendChild(b);
     return { b, c };
   });
-  const input = el('input', 'color-input', { type: 'color', 'aria-label': t('colorPicker'), title: t('colorPicker') });
+  // "Any color": a rainbow chip that only shows a color once the chosen one is not in the row.
+  const custom = el('label', 'swatch custom', { title: t('colorPicker') });
+  const input = el('input', 'color-input', { type: 'color', 'aria-label': t('colorPicker') });
+  custom.appendChild(input);
   input.addEventListener('input', () => { set(input.value.toUpperCase()); sync(); });
   input.addEventListener('change', () => { sync(); refocus(); });
-  wrap.appendChild(input);
+  wrap.appendChild(custom);
   const sync = () => {
     const cur = get();
     const curU = cur ? String(cur).toUpperCase() : null;
+    const inRow = items.some(c => (c ? c.toUpperCase() : null) === curU);
     btns.forEach(({ b, c }) => b.setAttribute('aria-pressed', String((c ? c.toUpperCase() : null) === curU)));
-    if (curU && /^#[0-9A-F]{6}$/.test(curU)) input.value = curU.toLowerCase();
+    const own = !!curU && !inRow && /^#[0-9A-F]{6}$/.test(curU);
+    custom.dataset.on = String(own);
+    if (own) { custom.style.setProperty('--sw', curU); input.value = curU.toLowerCase(); }
+    else custom.style.removeProperty('--sw');
   };
   syncers.push(sync); sync();
   return wrap;
@@ -278,24 +290,24 @@ function objectActions() {
   );
 }
 
-// Alignment, direction and line spacing sit in a small popover so the bar stays on one row.
+// Less used controls sit in a small popover so the bar stays on one row.
 function closePara() {
   const pop = $('paraPop');
   if (pop.hidden) return;
   pop.hidden = true;
   document.removeEventListener('pointerdown', paraOutside, true);
-  const b = bar().querySelector('.para-btn');
+  const b = bar().querySelector('.pop-btn');
   if (b) b.setAttribute('aria-expanded', 'false');
 }
-function paraOutside(e) { if (!$('paraPop').contains(e.target) && !e.target.closest('.para-btn')) closePara(); }
+function paraOutside(e) { if (!$('paraPop').contains(e.target) && !e.target.closest('.pop-btn')) closePara(); }
 
-function paragraphMenu(...parts) {
+function popoverMenu({ label, iconName, title, cls = '' }, parts) {
   const pop = $('paraPop');
   pop.hidden = true;
   pop.replaceChildren(...parts);
-  const btn = el('button', 'btn para-btn', { type: 'button', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', title: t('paragraphTitle') });
-  btn.innerHTML = icon('alignLeft');
-  const span = el('span'); span.textContent = t('paragraph'); btn.appendChild(span);
+  const btn = el('button', `btn pop-btn ${cls}`.trim(), { type: 'button', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', title });
+  btn.innerHTML = icon(iconName);
+  const span = el('span'); span.textContent = label; btn.appendChild(span);
   btn.addEventListener('click', () => {
     if (!pop.hidden) { closePara(); return; }
     const r = btn.getBoundingClientRect();
@@ -310,6 +322,7 @@ function paragraphMenu(...parts) {
   pop.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); closePara(); btn.focus(); } };
   return group(btn);
 }
+const paragraphMenu = (...parts) => popoverMenu({ label: t('paragraph'), iconName: 'alignLeft', title: t('paragraphTitle'), cls: 'para-btn' }, parts);
 
 // ---- Fonts: bundled, grouped by script, plus the ones the user adds ----------------
 const ADD_FONT = '__add';
@@ -348,7 +361,7 @@ function pickFontFiles() {
   fontInput.click();
 }
 
-function textControls() {
+function textControls({ flat = false } = {}) {
   const src = () => (source() || {}).obj || viewer.textStyle;
   const lang = getLang();
   const fam = selectCtl(t('font'), fontOptions(lang), () => src().family, v => { if (v === ADD_FONT) pickFontFiles(); else applyPatch({ family: v }); }, 'font-select');
@@ -370,6 +383,7 @@ function textControls() {
     { id: 'rtl', icon: 'rtl', label: t('dirRtl') },
   ], () => src().dir, v => applyPatch({ dir: src().dir === v ? 'auto' : v }), t('dirLtr'));
   const lh = rangeCtl(t('lineHeight'), 1, 2.4, 0.05, () => src().lineHeight, (v, c) => applyPatch({ lineHeight: v }, c), v => v.toFixed(2));
+  if (flat) return [group(fam, size, styles), group(colors), group(align, dir), group(lh)];
   return [group(fam, size, styles), group(colors), paragraphMenu(group(align), group(dir), group(lh))];
 }
 
@@ -422,6 +436,10 @@ function imageControls(o) {
   return parts;
 }
 
+let linkInput = null;
+let uiActions = {};
+const hint = key => { const h = el('span', 'ctx-hint'); h.textContent = hintText(key); return group(h); };
+
 function opacityCtl(get, set) {
   return group(rangeCtl(t('opacity'), 0.1, 1, 0.05, get, set, v => Math.round(v * 100) + '%'));
 }
@@ -435,10 +453,8 @@ function build() {
   const tool = viewer.tool;
   const parts = [];
 
-  const hint = key => { const h = el('span', 'ctx-hint'); h.textContent = hintText(key); return group(h); };
-
   if (items.length) {
-    const textual = items.some(i => i.block || i.obj.type === 'text');
+    const textual = isTextual(items);
     const single = items.length === 1 ? items[0] : null;
     const o = single && single.obj;
     if (items.length > 1) {
@@ -461,13 +477,24 @@ function build() {
       parts.push(group(labelOf(t('fill')), swatches(PALETTE, () => o.fill, c => applyPatch({ fill: c }), t('fill'), { allowNone: true })));
       parts.push(group(rangeCtl(t('width'), 0, 24, 0.5, () => o.width, (v, c) => applyPatch({ width: v }, c), v => v + 'pt')));
       parts.push(opacityCtl(() => o.opacity ?? 1, (v, c) => applyPatch({ opacity: v }, c)));
+      if (o.kind !== 'line') {
+        const tb = el('button', 'btn small', { type: 'button', title: t('textInShapeTitle') });
+        tb.innerHTML = icon('text');
+        const ts = el('span'); ts.textContent = t('textInShape'); tb.appendChild(ts);
+        tb.addEventListener('click', () => editShapeText());
+        parts.push(group(tb));
+      }
+    } else if (o && o.type === 'link') {
+      parts.push(...linkControls(o));
     } else if (o && o.type === 'markup') {
       parts.push(group(segment(markupModes(), () => o.mode, v => applyPatch({ mode: v }), t('mode'))));
       parts.push(group(swatches(MARK_COLORS.concat(['#BF3B24', '#17262E']), () => o.color, c => applyPatch({ color: c }), t('color'))));
-    } else if (o && o.type === 'cover') {
-      parts.push(group(swatches(['#FFFFFF', '#000000', '#F1ECE0'], () => o.color, c => applyPatch({ color: c }), t('color'))));
+    } else if (o && o.type === 'qr') {
+      parts.push(group(swatches(['#000000', '#17262E', '#1F4E9C', '#1E7B4F', '#BF3B24'], () => o.color, c => applyPatch({ color: c }), t('color'))));
+      const u = el('span', 'ctx-hint qr-url'); u.textContent = o.url; u.dir = 'ltr';
+      parts.push(group(u));
     } else if (o && o.type === 'mark') {
-      parts.push(group(segment(markKinds(), () => o.kind, v => applyPatch({ kind: v }), t('tool.mark'))));
+      parts.push(group(segment(markKinds(), () => o.kind, v => applyPatch({ kind: v }), t('shape.symbols'))));
       parts.push(group(swatches(PALETTE, () => o.color, c => applyPatch({ color: c }), t('color'))));
     } else if (o && o.type === 'image') {
       parts.push(...imageControls(o));
@@ -490,31 +517,28 @@ function build() {
     parts.push(group(segment(markupModes(), () => viewer.opts.markup.mode, v => applyPatch({ mode: v }), t('mode'))));
     parts.push(group(swatches(MARK_COLORS.concat(['#BF3B24', '#17262E']), () => viewer.opts.markup.color, c => applyPatch({ color: c }), t('color'))));
   } else if (tool === 'shape') {
-    parts.push(group(segment([
-      { id: 'rect', icon: 'rect', label: t('shape.rect') },
-      { id: 'ellipse', icon: 'ellipse', label: t('shape.ellipse') },
-      { id: 'line', icon: 'line', label: t('shape.line') },
-      { id: 'arrow', icon: 'arrow', label: t('shape.arrow') },
-    ], () => viewer.opts.shape.kind, v => applyPatch({ kind: v }), t('tool.shape'))));
-    parts.push(group(labelOf(t('stroke')), swatches(PALETTE, () => viewer.opts.shape.stroke, c => applyPatch({ stroke: c }), t('stroke'))));
-    parts.push(group(labelOf(t('fill')), swatches(PALETTE, () => viewer.opts.shape.fill, c => applyPatch({ fill: c }), t('fill'), { allowNone: true })));
-    parts.push(group(rangeCtl(t('width'), 1, 24, 0.5, () => viewer.opts.shape.width, v => applyPatch({ width: v }), v => v + 'pt')));
-  } else if (tool === 'cover') {
-    parts.push(group(swatches(['#FFFFFF', '#000000', '#F1ECE0'], () => viewer.opts.cover.color, c => applyPatch({ color: c }), t('color'))));
-    parts.push(hint('hint.cover'));
-  } else if (tool === 'mark') {
-    parts.push(group(segment(markKinds(), () => viewer.opts.mark.kind, v => applyPatch({ kind: v }), t('tool.mark'))));
-    parts.push(group(swatches(PALETTE, () => viewer.opts.mark.color, c => applyPatch({ color: c }), t('color'))));
+    parts.push(group(segment(shapeKinds(), () => viewer.opts.shape.kind, v => applyPatch({ kind: v }), t('shape.shapes')), segment(symbolKinds(), () => viewer.opts.shape.kind, v => applyPatch({ kind: v }), t('shape.symbols'))));
+    if (isSymbolKind(viewer.opts.shape.kind)) {
+      if (viewer.opts.shape.kind !== 'date') parts.push(group(swatches(PALETTE, () => viewer.opts.mark.color, c => setToolOpts('mark', { color: c }), t('color'))));
+      else parts.push(hint('hint.shape'));
+    } else {
+      parts.push(group(labelOf(t('stroke')), swatches(PALETTE, () => viewer.opts.shape.stroke, c => applyPatch({ stroke: c }), t('stroke'))));
+      parts.push(group(labelOf(t('fill')), swatches(PALETTE, () => viewer.opts.shape.fill, c => applyPatch({ fill: c }), t('fill'), { allowNone: true })));
+      parts.push(group(rangeCtl(t('width'), 1, 24, 0.5, () => viewer.opts.shape.width, v => applyPatch({ width: v }), v => v + 'pt')));
+    }
+  } else if (tool === 'link') {
+    parts.push(...linkControls(null));
   } else {
     parts.push(hint(state.pages.length ? 'hint.select' : 'privacyNote'));
   }
   root.append(...parts.filter(Boolean));
+  [...root.children].forEach((c, i) => c.style.setProperty('--i', Math.min(i, 7)));
 }
 
 // Guidance wording follows the device: touch screens tap, others click.
 const touchUI = () => matchMedia('(pointer: coarse)').matches;
 function hintText(key) {
-  if (touchUI() && (key === 'hint.select' || key === 'hint.text')) return t(key + '.touch');
+  if (touchUI() && (key === 'hint.select' || key === 'hint.text' || key === 'hint.shapeText')) return t(key + '.touch');
   return t(key);
 }
 
@@ -537,7 +561,47 @@ function markupModes() {
   ];
 }
 function markKinds() {
-  return ['check', 'cross', 'dot', 'circle', 'dash', 'date'].map(k => ({ id: k, icon: k === 'date' ? 'calendar' : k, label: t('mark.' + k) }));
+  return ['check', 'cross', 'dot', 'circle', 'dash'].map(k => ({ id: k, icon: k, label: t('mark.' + k) }));
+}
+function shapeKinds() {
+  return ['rect', 'ellipse', 'line', 'arrow'].map(k => ({ id: k, icon: k, label: t('shape.' + k) }));
+}
+function symbolKinds() {
+  return SYMBOL_KINDS.map(k => ({ id: k, icon: k === 'date' ? 'calendar' : k, label: t('mark.' + k) }));
+}
+
+// A selected shape counts as text only while its text is being typed.
+const isTextual = items => items.some(i => i.block || i.obj.type === 'text') || !!(viewer.editing && viewer.editing.shape);
+
+// Web address controls: the Link tool's field, and the selected link area.
+function linkControls(o) {
+  const id = newId();
+  const input = el('input', 'input link-input', { type: 'url', id, inputmode: 'url', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: t('link.placeholder'), dir: 'ltr', 'aria-label': t('link.address') });
+  input.value = o ? o.url : viewer.opts.link.url;
+  const set = v => { if (o) o.url = normalizeUrl(v); else viewer.opts.link.url = v; };
+  input.addEventListener('input', () => { if (!o) set(input.value); });
+  input.addEventListener('change', () => { set(input.value); if (o) { patchSelection({ url: o.url }); input.value = o.url; } });
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); input.dispatchEvent(new Event('change')); input.blur(); } });
+  linkInput = input;
+  const qr = el('button', 'btn small', { type: 'button', title: t('link.qrTitle') });
+  qr.innerHTML = icon('qr');
+  const qs = el('span'); qs.textContent = t('link.qr'); qr.appendChild(qs);
+  qr.addEventListener('click', () => {
+    const url = normalizeUrl(input.value);
+    if (!url) { toast(t('link.needUrl')); input.focus(); return; }
+    uiActions.addQr(url);
+  });
+  const parts = [group(labelOf(t('link.address'), id, 'field'), input), group(qr)];
+  if (o) {
+    const open = el('button', 'btn small', { type: 'button', title: t('link.openTitle') });
+    open.textContent = t('link.open');
+    open.addEventListener('click', () => window.open(o.url, '_blank', 'noopener'));
+    parts.push(group(open));
+    parts.push(objectActions());
+  } else if (!matchMedia('(max-width: 860px)').matches) {
+    parts.push(hint('hint.link'));
+  }
+  return parts;
 }
 
 // Undo and redo replace objects with fresh copies; controls built around the old copy must be rebuilt.
@@ -549,10 +613,10 @@ function contextKey() {
   const items = selectionItems();
   let part = '0';
   if (items.length) {
-    const textual = items.some(i => i.block || i.obj.type === 'text');
+    const textual = isTextual(items);
     part = textual ? (items.length === 1 && items[0].block && items[0].block.corrupt ? 'X' : '') + `T${items.length}${items.length === 1 && (items[0].block || items[0].obj.replaces) ? 'n' : ''}` : (items.length === 1 ? items[0].obj.id + items[0].obj.type + identity(items[0].obj) : 'M' + items.length);
   }
-  return [viewer.tool, part, viewer.editing ? 'e' : '', getLang(), state.pages.length ? 1 : 0].join('|');
+  return [viewer.tool, part, viewer.tool === 'shape' ? (isSymbolKind(viewer.opts.shape.kind) ? (viewer.opts.shape.kind === 'date' ? 'D' : 'S') : 'F') : '', viewer.editing ? 'e' : '', getLang(), state.pages.length ? 1 : 0].join('|');
 }
 
 export function renderContext(force = false) {
@@ -570,7 +634,20 @@ export function renderContext(force = false) {
 export function initRail(actions) {
   const rail = $('rail');
   const buttons = [...rail.querySelectorAll('.tool')];
-  const setPressed = name => buttons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tool === name)));
+  const ind = el('span', 'rail-ind', { 'aria-hidden': 'true' });
+  rail.prepend(ind);
+  const place = (glide = true) => {
+    const on = buttons.find(b => b.getAttribute('aria-pressed') === 'true');
+    if (!on || !on.offsetWidth) { ind.classList.remove('on'); return; }
+    ind.classList.toggle('glide', glide);
+    ind.style.setProperty('--x', on.offsetLeft + 'px'); ind.style.setProperty('--y', on.offsetTop + 'px');
+    ind.style.setProperty('--w', on.offsetWidth + 'px'); ind.style.setProperty('--h', on.offsetHeight + 'px');
+    ind.classList.add('on');
+  };
+  const setPressed = name => { buttons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tool === name))); place(true); };
+  new ResizeObserver(() => place(false)).observe(rail);
+  document.fonts.ready.then(() => place(false));
+  onLang(() => requestAnimationFrame(() => place(false)));
   const activate = name => {
     if (!state.pages.length) return;
     if (name === 'image') { actions.pickImage(); return; }
@@ -599,7 +676,11 @@ function updateStatus() {
     const info = viewer.editing ? '' : fontInfoText();
     if (viewer.editing) text = t('hint.editing');
     else if (info) text = info;
-    else if (!contextShowsHint && !selectionItems().length) text = hintText('hint.' + viewer.tool);
+    else {
+      const sel = selectionItems();
+      if (sel.length === 1 && sel[0].obj && sel[0].obj.type === 'shape' && sel[0].obj.kind !== 'line') text = hintText('hint.shapeText');
+      else if (!contextShowsHint && !sel.length) text = hintText('hint.' + viewer.tool);
+    }
   }
   node.textContent = text;
 }
@@ -627,6 +708,7 @@ export function updateShell() {
   const has = state.pages.length > 0;
   $('app').dataset.state = has ? 'ready' : 'empty';
   $('downloadBtn').disabled = !has;
+  $('findBtn').disabled = $('printBtn').disabled = $('pageNumsBtn').disabled = !has;
   updateHistoryButtons();
   renderContext(true);
 }
@@ -656,6 +738,8 @@ function initMoreMenu(actions) {
     const has = state.pages.length > 0;
     box.replaceChildren(
       item('open', t('open'), () => actions.pickFile()),
+      item('search', t('find'), () => actions.find(), { disabled: !has }),
+      item('print', t('print'), () => actions.print(), { disabled: !has }),
       item('zoomIn', t('zoomIn'), () => setZoom(viewer.zoom * 1.25), { disabled: !has }),
       item('zoomOut', t('zoomOut'), () => setZoom(viewer.zoom / 1.25), { disabled: !has }),
       item('fitWidth', t('fitWidth'), () => fitWidth(), { disabled: !has }),
@@ -695,6 +779,8 @@ function watchOverflow(node) {
 }
 
 export function initUI(actions) {
+  uiActions = actions;
+  viewer.hooks.onLinkNeedUrl = () => { if (linkInput) linkInput.focus(); };
   initTheme();
   initZoom();
   initStatus();
@@ -706,12 +792,17 @@ export function initUI(actions) {
   $('emptyOpen').addEventListener('click', actions.pickFile);
   $('emptyBlank').addEventListener('click', actions.newBlank);
   $('downloadBtn').addEventListener('click', actions.download);
+  $('findBtn').addEventListener('click', actions.find);
+  $('printBtn').addEventListener('click', actions.print);
   $('addBlankBtn').addEventListener('click', actions.addBlank);
   $('mergeBtn').addEventListener('click', actions.pickMerge);
+  $('pageNumsBtn').addEventListener('click', actions.pageNumbers);
   $('langBtn').addEventListener('click', () => setLang(getLang() === 'ar' ? 'en' : 'ar'));
 
   const thumbs = $('thumbs'), toggle = $('pagesToggle');
-  const setOpen = open => { thumbs.classList.toggle('open', open); toggle.setAttribute('aria-expanded', String(open)); };
+  const scrim = $('scrim');
+  const setOpen = open => { thumbs.classList.toggle('open', open); scrim.classList.toggle('on', open); toggle.setAttribute('aria-expanded', String(open)); };
+  scrim.addEventListener('click', () => setOpen(false));
   toggle.addEventListener('click', () => setOpen(!thumbs.classList.contains('open')));
   $('thumbsClose').addEventListener('click', () => setOpen(false));
   thumbs.addEventListener('click', e => { if (e.target.closest('.thumb-btn') && matchMedia('(max-width: 860px)').matches) setOpen(false); });

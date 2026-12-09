@@ -20,6 +20,8 @@
   </script>
   <script src="vendor/pdf-lib.min.js" defer></script>
   <script src="vendor/fontkit.umd.min.js" defer></script>
+  <script src="vendor/qrcode.js" defer></script>
+  <script src="vendor/jszip.min.js" defer></script>
   <script type="module" src="js/main.js"></script>
 </head>
 <body>
@@ -41,6 +43,11 @@
     <div class="topbar-group" role="group" aria-label="History" data-i18n-aria="history">
       <button class="btn icon-btn" id="undoBtn" type="button" data-icon="undo" data-i18n-aria="undo" data-i18n-title="undo" disabled></button>
       <button class="btn icon-btn" id="redoBtn" type="button" data-icon="redo" data-i18n-aria="redo" data-i18n-title="redo" disabled></button>
+    </div>
+
+    <div class="topbar-group wide-only" role="group">
+      <button class="btn icon-btn" id="findBtn" type="button" data-icon="search" data-i18n-aria="find" data-i18n-title="find" disabled></button>
+      <button class="btn icon-btn" id="printBtn" type="button" data-icon="print" data-i18n-aria="print" data-i18n-title="print" disabled></button>
     </div>
 
     <div class="topbar-group zoom-group" role="group" data-i18n-aria="zoom">
@@ -75,10 +82,10 @@
     <button class="tool" type="button" data-tool="shape" data-icon="shape" aria-pressed="false"><span data-i18n="tool.shape">Shapes</span></button>
     <button class="tool" type="button" data-tool="image" data-icon="image" aria-pressed="false"><span data-i18n="tool.image">Image</span></button>
     <button class="tool" type="button" data-tool="sign" data-icon="sign" aria-pressed="false"><span data-i18n="tool.sign">Sign</span></button>
-    <button class="tool" type="button" data-tool="cover" data-icon="cover" aria-pressed="false"><span data-i18n="tool.cover">Cover</span></button>
-    <button class="tool" type="button" data-tool="mark" data-icon="mark" aria-pressed="false"><span data-i18n="tool.mark">Marks</span></button>
+    <button class="tool" type="button" data-tool="link" data-icon="link" aria-pressed="false"><span data-i18n="tool.link">Link</span></button>
   </nav>
 
+  <div class="scrim" id="scrim" aria-hidden="true"></div>
   <aside class="thumbs" id="thumbs" aria-label="Pages" data-i18n-aria="pages">
     <div class="thumbs-head">
       <h2 data-i18n="pages">Pages</h2>
@@ -88,6 +95,7 @@
     <div class="thumbs-foot">
       <button class="btn small" id="addBlankBtn" type="button" data-icon="blank"><span data-i18n="addBlank">Blank page</span></button>
       <button class="btn small" id="mergeBtn" type="button" data-icon="merge"><span data-i18n="addFromPdf">Pages from PDF</span></button>
+      <button class="btn small" id="pageNumsBtn" type="button" data-icon="hash" disabled><span data-i18n="pageNumbers">Page numbers</span></button>
     </div>
   </aside>
 
@@ -110,6 +118,15 @@
     <div class="drop-veil" id="dropVeil" hidden><span data-i18n="dropHere">Drop the PDF to open it</span></div>
   </main>
 
+  <div class="findbar" id="findBar" role="search" hidden>
+    <span class="find-icon" id="findIcon" aria-hidden="true"></span>
+    <input type="search" id="findInput" class="find-input" autocomplete="off" spellcheck="false" enterkeyhint="search" data-i18n-ph="find.placeholder" data-i18n-aria="find.label" placeholder="Find in document" aria-label="Find in document">
+    <span class="find-count" id="findCount" aria-live="polite"></span>
+    <button class="btn icon-btn" id="findPrev" type="button" data-i18n-aria="find.prev" data-i18n-title="find.prev" disabled></button>
+    <button class="btn icon-btn" id="findNext" type="button" data-i18n-aria="find.next" data-i18n-title="find.next" disabled></button>
+    <button class="btn icon-btn" id="findClose" type="button" data-i18n-aria="close" data-i18n-title="close"></button>
+  </div>
+
   <div class="statusbar" id="statusbar" aria-live="polite"></div>
 </div>
 
@@ -129,6 +146,10 @@
       <label class="field"><span data-i18n="sign.yourName">Your name</span>
         <input type="text" id="signText" class="input" autocomplete="off" data-i18n-ph="sign.namePh" placeholder="Type your name">
       </label>
+      <div class="seg sign-script" id="sigScript" role="group" aria-label="Letters" data-i18n-aria="sign.letters">
+        <button type="button" class="btn toggle" data-script="latin" aria-pressed="true" data-i18n="sign.latin">Latin letters</button>
+        <button type="button" class="btn toggle" data-script="arabic" aria-pressed="false" lang="ar" data-i18n="sign.arabicLetters">Arabic letters</button>
+      </div>
       <div class="sign-styles" id="signStyles" role="radiogroup" aria-label="Style" data-i18n-aria="sign.style"></div>
     </div>
     <div class="tab-panel" id="panelUpload" role="tabpanel" aria-labelledby="tabUpload" hidden>
@@ -159,7 +180,7 @@
 
 <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
 
-<input type="file" id="fileInput" accept="application/pdf,.pdf" hidden>
+<input type="file" id="fileInput" accept="application/pdf,.pdf,.docx,.pptx,.xlsx,.csv,.tsv,.txt,.md,image/*" hidden>
 <input type="file" id="mergeInput" accept="application/pdf,.pdf" hidden>
 <input type="file" id="imageInput" accept="image/*" hidden>
 <input type="file" id="signInput" accept="image/*" hidden>

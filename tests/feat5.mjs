@@ -1,0 +1,35 @@
+// Page numbers (add, replace, undo) and the toast dismiss; export check.
+import { createRequire } from 'module';
+const require = createRequire('/tmp/claude-1000/s/943202106052/scratchpad/deps/');
+const { chromium } = require('playwright');
+import { serve } from './server.mjs';
+const { server, port } = await serve();
+const browser = await chromium.launch({ executablePath: '/home/dxgam/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome', args: ['--no-sandbox'] });
+const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+const errs = [], log = [];
+page.on('console', m => { if (m.type() === 'error') errs.push(m.text()); }); page.on('pageerror', e => errs.push(e.message));
+const ok = (n, c, x = '') => log.push(`${c ? 'PASS' : 'FAIL'}  ${n} ${x}`);
+await page.goto(`http://localhost:${port}/index.html`);
+ok('page numbers button disabled with no document', await page.$eval('#pageNumsBtn', b => b.disabled));
+await page.setInputFiles('#fileInput', 'tests/samples/sample1.pdf'); await page.waitForSelector('.page-slot canvas'); await page.waitForTimeout(1200);
+const nums = () => page.evaluate(() => Object.values(window.__qalam.state.objects).flat().filter(o => o.pageNum).map(o => o.text));
+await page.click('#pageNumsBtn'); await page.waitForTimeout(400);
+const n = await page.evaluate(() => window.__qalam.state.pages.length);
+ok('one number per page', (await nums()).length === n, (await nums()).join());
+await page.click('#pageNumsBtn'); await page.waitForTimeout(300);
+ok('running again replaces, not stacks', (await nums()).length === n);
+await page.keyboard.press('Control+z'); await page.waitForTimeout(300);
+ok('undo removes the second run only (back to one set)', (await nums()).length === n);
+await page.keyboard.press('Control+z'); await page.waitForTimeout(300);
+ok('second undo removes the numbers', (await nums()).length === 0);
+await page.keyboard.press('Control+y'); await page.waitForTimeout(300);
+const r = await page.evaluate(async () => { const r = await window.__qalam.exportPdf(); return Array.from(r.bytes); });
+ok('export works with numbers', r.length > 1000);
+// toast tap dismisses
+await page.evaluate(() => window.dispatchEvent(new CustomEvent('qalam:toast', { detail: { text: 'x tap me' } })));
+await page.waitForTimeout(100);
+const before = (await page.$$('.toast')).length;
+await page.locator('.toast', { hasText: 'x tap me' }).click(); await page.waitForTimeout(450);
+ok('tapping a toast puts it away', (await page.$$('.toast')).length === before - 1);
+console.log(log.join('\n')); console.log('ERRS', errs.slice(0, 4));
+await browser.close(); server.close();

@@ -45,7 +45,7 @@ for (const v of ['0.5', '1', '2', 'fitp', 'fitw']) { await page.selectOption('#z
 ok('zoom presets and fit modes run', true, `(zoom now ${(await z()).toFixed(2)})`);
 
 // every tool: press, check pressed state, interact with every context control
-const toolNames = ['select', 'text', 'draw', 'markup', 'shape', 'cover', 'mark'];
+const toolNames = ['select', 'text', 'draw', 'markup', 'shape', 'link'];
 for (const tool of toolNames) {
   await page.click(`[data-tool=${tool}]`);
   const pressed = await attr(`[data-tool=${tool}]`, 'aria-pressed');

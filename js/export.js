@@ -10,9 +10,10 @@ import { state } from './store.js';
 import { FontEmbedder, shapeLine, lineOps } from './textengine.js';
 import { layoutText, effectiveDir, physicalAlign } from './textlayout.js';
 import { showOps, analyzePage, rewriteStream } from './pdfops.js';
-import { smoothSegments, arrowHead, MARK_PRIMS, markWidth } from './objects.js';
+import { smoothSegments, arrowHead, MARK_PRIMS, markWidth, shapeInner, shapeTextObj, corners } from './objects.js';
+import { qrRuns } from './qr.js';
 
-const { PDFDocument, PDFName, PDFArray, PDFRawStream, decodePDFRawStream, degrees } = PDFLib;
+const { PDFDocument, PDFName, PDFArray, PDFRawStream, decodePDFRawStream, degrees, PDFString } = PDFLib;
 
 const f = n => {
   if (!isFinite(n)) return '0';
@@ -216,8 +217,6 @@ export async function exportPdf() {
       if (o.type === 'text') {
         const body = await textBody(o, emb, page, gsName, warnings);
         if (body.length) withLocal(o, body);
-      } else if (o.type === 'cover') {
-        withLocal(o, [`${rgb(o.color)} rg`, `0 0 ${f(o.w)} ${f(o.h)} re f`]);
       } else if (o.type === 'image') {
         const name = await imageName(out, page, o);
         if (!name) continue;
@@ -228,7 +227,11 @@ export async function exportPdf() {
       } else if (o.type === 'path') {
         withLocal(o, pathBody(o, gsName));
       } else if (o.type === 'shape') {
-        withLocal(o, shapeBody(o, gsName));
+        withLocal(o, [...shapeBody(o, gsName), ...(await shapeTextBody(o, emb, page, gsName, warnings))]);
+      } else if (o.type === 'qr') {
+        withLocal(o, qrBody(o));
+      } else if (o.type === 'link') {
+        if (o.url) addLinkAnnot(out, page, o, base2pdf);
       } else if (o.type === 'markup') {
         withLocal(o, markupBody(o, gsName));
       } else if (o.type === 'mark') {
@@ -249,7 +252,32 @@ export async function exportPdf() {
   return { bytes, warnings };
 }
 
+// A clickable area: a PDF link annotation over the object's box.
+function addLinkAnnot(out, page, o, base2pdf) {
+  const pts = corners(o).map(([x, y]) => [base2pdf[0] * x + base2pdf[2] * y + base2pdf[4], base2pdf[1] * x + base2pdf[3] * y + base2pdf[5]]);
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const annot = out.context.obj({
+    Type: 'Annot', Subtype: 'Link',
+    Rect: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)],
+    Border: [0, 0, 0], F: 4,
+    A: { Type: 'Action', S: 'URI', URI: PDFString.of(o.url) },
+  });
+  page.node.addAnnot(out.context.register(annot));
+}
+
 // ---- Per object bodies (local space, y down, origin at the object's top-left) ----
+
+// Text typed inside a shape: laid out like a text box, centered in the shape's inner area.
+async function shapeTextBody(o, emb, page, gsName, warnings) {
+  if (!o.text || !o.text.trim()) return [];
+  const proxy = { ...shapeTextObj(o), opacity: o.opacity ?? 1 };
+  const layout = await layoutText(proxy);
+  const inner = shapeInner(o);
+  const body = await textBody(proxy, emb, page, gsName, warnings);
+  if (!body.length) return [];
+  const top = inner.y + (inner.h - layout.h) / 2;
+  return ['q', `1 0 0 1 ${f(inner.x)} ${f(top)} cm`, ...body, 'Q'];
+}
 
 async function textBody(o, emb, page, gsName, warnings) {
   if (!o.text || !o.text.trim()) return [];
@@ -327,6 +355,14 @@ function shapeBody(o, gsName) {
   if (o.kind === 'ellipse') body.push(...ellipseOps(o.w / 2, o.h / 2, Math.max(0.5, o.w / 2 - hw), Math.max(0.5, o.h / 2 - hw)));
   else body.push(`${f(hw)} ${f(hw)} ${f(Math.max(0.5, o.w - hw * 2))} ${f(Math.max(0.5, o.h - hw * 2))} re`);
   body.push(hasFill && hasStroke ? 'B' : hasFill ? 'f' : 'S');
+  return body;
+}
+
+function qrBody(o) {
+  const sx = o.w / o.n, sy = o.h / o.n;
+  const body = ['1 1 1 rg', `0 0 ${f(o.w)} ${f(o.h)} re f`, `${rgb(o.color)} rg`];
+  for (const [x, y, l] of qrRuns(o)) body.push(`${f(x * sx)} ${f(y * sy)} ${f(l * sx)} ${f(sy)} re`);
+  body.push('f');
   return body;
 }
 

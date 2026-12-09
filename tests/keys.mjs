@@ -11,7 +11,7 @@ await page.setInputFiles('#fileInput', 'tests/samples/sample1.pdf');
 await page.waitForSelector('.page-slot canvas'); await page.waitForTimeout(1200);
 await page.click('#workspace', { position: { x: 5, y: 5 } });
 const res = {};
-for (const [k, tool] of [['t', 'text'], ['p', 'draw'], ['h', 'markup'], ['r', 'shape'], ['w', 'cover'], ['m', 'mark'], ['v', 'select']]) {
+for (const [k, tool] of [['t', 'text'], ['p', 'draw'], ['h', 'markup'], ['r', 'shape'], ['l', 'link'], ['v', 'select']]) {
   await page.keyboard.press(k); await page.waitForTimeout(80);
   res[k] = await page.evaluate(() => window.__qalam.viewer.tool) === tool;
 }
