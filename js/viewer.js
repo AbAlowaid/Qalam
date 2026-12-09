@@ -2,6 +2,7 @@
 // Coordinates: pointer positions are converted into each page's base space
 // (points, origin top left of the page as displayed at its natural rotation).
 
+import { formatStamp, stampDir, todayISO } from './datefmt.js';
 import * as pdfjs from '../vendor/pdf.min.mjs';
 import { state, on, commit, uid, objectsOf, findObject, undo, redo, addAsset } from './store.js';
 import { removeBackground } from './bgremove.js';
@@ -26,6 +27,7 @@ export const viewer = {
     shape: { kind: 'rect', ...DEFAULTS.shape },
     markup: { ...DEFAULTS.markup },
     mark: { color: '#17262E' },
+    date: { iso: null, cal: 'gregory', fmt: 'dmy', lang: null, digits: 'latn' },
     link: { url: '' },
   },
   textStyle: { ...DEFAULTS.text },
@@ -1259,7 +1261,9 @@ function startRectTool(e, pv, pt, kind) {
 function placeMark(pv, pt) {
   const kind = viewer.opts.shape.kind, color = viewer.opts.mark.color;
   if (kind === 'date') {
-    placeText(pv, pt, new Date().toLocaleDateString(document.documentElement.lang === 'ar' ? 'ar' : 'en-GB', { year: 'numeric', month: '2-digit', day: '2-digit' }), { latin: true });
+    const ui = document.documentElement.lang === 'ar' ? 'ar' : 'en';
+    const st = { ...viewer.opts.date, iso: viewer.opts.date.iso || todayISO(), lang: viewer.opts.date.lang || ui };
+    placeText(pv, pt, formatStamp(st, ui), { dir: stampDir(st, ui), extra: { stamp: st, autoWidth: true } });
     return;
   }
   const size = kind === 'dash' ? 28 : 22;
@@ -1477,10 +1481,10 @@ async function placeNewText(pv, pt) {
   startEdit(pv, obj, { created: true });
 }
 
-export async function placeText(pv, pt, text, { latin } = {}) {
+export async function placeText(pv, pt, text, { latin, dir, extra } = {}) {
   const style = { ...viewer.textStyle };
   await ensureStyleReady(style.family, style.bold, style.italic);
-  const obj = makeText({ ...style, text, dir: latin ? 'ltr' : 'auto', x: pt.x, y: pt.y });
+  const obj = makeText({ ...style, text, dir: dir || (latin ? 'ltr' : 'auto'), x: pt.x, y: pt.y, ...extra });
   const lay = layoutTextSync(obj);
   obj.y = pt.y - lay.firstBaseline * 0.8;
   syncTextSize(obj);
@@ -1664,6 +1668,7 @@ export function endEdit() {
   } else {
     if (empty) obj.text = '';
     const changed = obj.text !== s.before || s.created;
+    if (obj.stamp && obj.text !== s.before) delete obj.stamp; // typed over: no longer a date stamp
     syncTextSize(obj);
     if (changed) commit({ pageIds: [pv.id] });
     // keep the box tidy for next time
@@ -1958,8 +1963,10 @@ export async function selectAll() {
   if (!again && mine.length) {
     selectMany(mine);
     viewer.selAll = { stage: 1, sig: sigOf() };
-    hook('onStatus', t('selectedTexts', { n: mine.length }));
-    hook('onToast', t('selectedTexts', { n: mine.length }));
+    // Touch screens have no Ctrl key: the same step is a second tap on the Select all button.
+    const msg = t(matchMedia('(pointer: coarse)').matches ? 'selectedTexts.touch' : 'selectedTexts', { n: mine.length });
+    hook('onStatus', msg);
+    hook('onToast', msg);
     return;
   }
   const pvs = state.pages.map(p => viewer.pageViews.get(p.id)).filter(Boolean);

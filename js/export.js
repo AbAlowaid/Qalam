@@ -73,9 +73,10 @@ const overlapArea = (b, r) => {
   return w > 0 && h > 0 ? w * h : 0;
 };
 
+// A name the user typed is used as is; otherwise the original name gets "-edited" so it never overwrites the source.
 export function pdfFileName() {
   const base = (state.name || 'document').replace(/\.pdf$/i, '');
-  return `${base}-edited.pdf`;
+  return state.nameCustom ? `${base}.pdf` : `${base}-edited.pdf`;
 }
 
 export async function exportPdf() {

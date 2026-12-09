@@ -10,7 +10,7 @@ The app uses ES modules and loads fonts, so it must be served over http (double-
 python3 -m http.server 8000
 ```
 
-Then open http://localhost:8000. Any static host works (Vercel, Netlify, GitHub Pages, nginx).
+Then open http://localhost:8000. Any static host works (Vercel, Netlify, GitHub Pages, nginx); it must be served from the site root and over https for installing and offline use (localhost counts). On localhost the offline worker is off unless you add `?sw` to the address, so development never serves stale files.
 
 ## What it does
 
@@ -22,6 +22,9 @@ Then open http://localhost:8000. Any static host works (Vercel, Netlify, GitHub 
 - Links and QR codes: the Link tool draws a clickable area that becomes a real link in the saved PDF (addresses without `https://` get it). The same bar makes a QR code for the address, placed on the page as a picture-like object that stays sharp at any size.
 - Find (`Ctrl+F`): matches in the document's text and your own text, highlighted on the page, with next and previous. Arabic matches ignore vowel signs, tatweel and alef / hamza / yeh / teh marbuta variants, and Arabic-Indic digits match ordinary digits.
 - Print (`Ctrl+P` when nothing is selected to duplicate, or the printer button): prints the edited file; on phones it opens the PDF so the browser's own viewer can print it.
+- Date stamps (Shapes, the calendar symbol): pick the day, the calendar (Gregorian or Hijri, Umm al-Qura), the format, the language (English or Arabic) and the digits (123 or ١٢٣). In Hijri mode the day is chosen with day, month and year fields, so a Hijri date can be turned into its Gregorian twin and back. The stamp is ordinary text; select it later to change any of these, or type over it to make it plain text.
+- File name: click the name at the top to rename it. Until you do, the download is called `<name>-edited.pdf` (shown in muted type); once you type a name it is used as is and marked with an underline.
+- Install it like an app: on iPhone or iPad open the site in Safari, tap Share, then Add to Home Screen; on Android and desktop Chrome or Edge use the Install app item (phone menu) or the address bar icon. Installed, it opens full screen, respects the notch and home bar, works offline after the first visit, and can be chosen to open PDF, Word, PowerPoint and Excel files where the system allows it. Browser pinch zoom is switched off for the app itself (the document has its own pinch zoom), so the bars never slip out of view.
 - Page numbers: the "Page numbers" button in the pages panel adds a number to the bottom of every page as ordinary text; pressing it again replaces them, and Undo removes them.
 - Open other files: Word (.docx), PowerPoint (.pptx), Excel (.xlsx), CSV, plain text, Markdown and pictures open as editable pages, and are saved back as PDF. Paragraphs, lists, tables, pictures, headers and footers (Word), slide shapes and placeholders (PowerPoint) and cell values and fills (Excel) are carried over, right-to-left included. Layout is approximate: see the limits below.
 - Select several things: hold Ctrl (or Cmd, or Shift) and click, or drag a rectangle on empty page space. On a phone use the "Several" switch in the bar. The bar then changes font, size, color, alignment and so on for all of them at once, and they move, duplicate and delete together.
@@ -57,5 +60,7 @@ On touch screens: tap to select, tap selected text again to edit, drag a selecte
 ## Tests
 
 `tests/` holds Playwright scripts (`gate.mjs` clicks every control, `feat1.mjs` / `feat2.mjs` cover selection, clipboard, delete, undo, background removal, fonts; `mobile1.mjs` and `tap.mjs` cover touch; `fonts1.mjs` exports every font; `feat3.mjs` shapes, links, QR and signature fonts; `feat4.mjs` find and print; `feat5.mjs` page numbers; `conv1.mjs` / `conv2.mjs` open Word, PowerPoint, Excel, CSV and Markdown; `arabic1.mjs` Arabic text read-back and editing; `e2e*.mjs` cover editing and export) and a tiny static server. They expect Playwright and Chromium to be installed.
+
+`feat6.mjs` covers the opening theme, date stamps, renaming, phone wording, the install files and offline start.
 
 Bundled libraries live in `vendor/` (pdf.js, pdf-lib, fontkit, bidi-js, JSZip, qrcode-generator); fonts in `fonts/` are open-licensed (SIL OFL or Apache).

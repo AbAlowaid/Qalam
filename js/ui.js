@@ -11,6 +11,8 @@ import {
   selectionItems, blockStyle, setMultiMode, selectAll, removeImageBackground, restoreImageBackground, normalizeUrl, editShapeText,
 } from './viewer.js';
 import { SYMBOL_KINDS, isSymbolKind } from './objects.js';
+import { canInstall, install, isIOS, onInstallChange } from './pwa.js';
+import { todayISO, isValidISO, hijriOf, hijriToISO, hijriMonthDays, monthName, formatStamp, formatsFor, stampDir } from './datefmt.js';
 import { markCurrent, scrollThumbIntoView } from './thumbs.js';
 
 const $ = id => document.getElementById(id);
@@ -65,6 +67,8 @@ export function confirmDialog(title, body, okLabel) {
 
 function applyTheme(theme) {
   document.documentElement.dataset.theme = theme;
+  const tc = document.querySelector('meta[name=theme-color]');
+  if (tc) tc.setAttribute('content', theme === 'dark' ? '#172226' : '#FBF8F1');
   try { localStorage.setItem('qalam.theme', theme); } catch { /* ignore */ }
   const btn = $('themeBtn');
   btn.innerHTML = icon(theme === 'dark' ? 'sun' : 'moon');
@@ -275,7 +279,7 @@ function applyPatch(patch, commit = true) {
   if (selectionItems().length) { patchSelection(patch, { commitNow: commit }); return; }
   const tool = viewer.tool;
   if (tool === 'text') Object.assign(viewer.textStyle, patch);
-  else if (viewer.opts[tool]) setToolOpts(tool, patch);
+  else if (viewer.opts[tool]) { setToolOpts(tool, patch); if ('kind' in patch) renderContext(); } // another shape or symbol brings its own options
 }
 function finishPatch() { commitNow(); }
 
@@ -436,6 +440,109 @@ function imageControls(o) {
   return parts;
 }
 
+
+// ---- Date stamps: pick a day, calendar, format, language and digits ----------------------------
+// Used by the Shapes tool (what the next stamp will say) and by a selected stamp (what it says now).
+function dateControls(get, setRaw, { showHint = false } = {}) {
+  const ui = getLang();
+  const set = p => { setRaw(p); refresh(); };
+  const refresh = () => { buildField(); fmtSync(); prevSync(); };
+  const cur = () => ({ ...get(), iso: get().iso || todayISO(), lang: get().lang || ui });
+  const field = el('div', 'ctx-group date-field');
+  let built = '';
+  const pad2 = n => String(n).padStart(2, '0');
+  const buildField = () => {
+    const st = cur();
+    const key = st.cal;
+    if (built === key) return syncField();
+    built = key;
+    field.replaceChildren();
+    const lab = labelOf(t('date.label'), null, 'field'); lab.removeAttribute('for');
+    if (st.cal === 'hijri') {
+      const dayId = newId(), monId = newId(), yearId = newId();
+      const day = el('select', 'select date-day', { id: dayId, 'aria-label': t('date.day') });
+      const mon = el('select', 'select date-month', { id: monId, 'aria-label': t('date.month') });
+      const year = el('input', 'input num date-year', { id: yearId, type: 'number', min: '1300', max: '1600', step: '1', inputmode: 'numeric', 'aria-label': t('date.year'), dir: 'ltr' });
+      const fill = () => {
+        const s = cur(), h = hijriOf(s.iso);
+        mon.replaceChildren();
+        for (let m = 1; m <= 12; m++) { const o = el('option', '', { value: m }); o.textContent = monthName('hijri', m, s.lang, h.y); mon.appendChild(o); }
+        const n = hijriMonthDays(h.y, h.m);
+        day.replaceChildren();
+        for (let d = 1; d <= n; d++) { const o = el('option', '', { value: d }); o.textContent = String(d); day.appendChild(o); }
+        mon.value = String(h.m); day.value = String(Math.min(h.d, n)); if (document.activeElement !== year) year.value = String(h.y);
+      };
+      const commit = () => {
+        const y = parseInt(year.value, 10);
+        if (!(y >= 1300 && y <= 1600)) return;
+        set({ iso: hijriToISO(y, Number(mon.value), Number(day.value)) });
+        fill();
+      };
+      day.addEventListener('change', commit); mon.addEventListener('change', commit);
+      year.addEventListener('change', commit);
+      year.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); commit(); year.blur(); } });
+      field._fill = fill; fill();
+      field.append(lab, day, mon, year);
+    } else {
+      const id = newId();
+      const inp = el('input', 'input date-input', { id, type: 'date', 'aria-label': t('date.label'), dir: 'ltr' });
+      inp.value = st.iso;
+      inp.addEventListener('change', () => { if (isValidISO(inp.value)) set({ iso: inp.value }); });
+      field._fill = () => { if (document.activeElement !== inp) inp.value = cur().iso; };
+      lab.htmlFor = id;
+      field.append(lab, inp);
+    }
+    const today = el('button', 'btn small', { type: 'button', title: t('date.today') });
+    today.textContent = t('date.today');
+    today.addEventListener('click', () => { built = ''; set({ iso: todayISO() }); });
+    field.append(today);
+  };
+  const syncField = () => { if (field._fill) field._fill(); };
+  buildField();
+  syncers.push(buildField);
+
+  const cal = segment([
+    { id: 'gregory', text: t('date.gregorian'), label: t('date.gregorian') },
+    { id: 'hijri', text: t('date.hijri'), label: t('date.hijri') },
+  ], () => cur().cal, v => set({ cal: v }), t('date.cal'));
+  cal.classList.add('seg-text');
+
+  const fmtId = newId();
+  const fmt = el('select', 'select date-format', { id: fmtId });
+  const fmtSync = () => {
+    const s = cur();
+    const list = formatsFor(s.lang);
+    const sig = list.join() + s.cal + s.lang + s.digits + s.iso;
+    if (fmt.dataset.sig !== sig) {
+      fmt.dataset.sig = sig; fmt.replaceChildren();
+      for (const f of list) { const o = el('option', '', { value: f }); o.textContent = formatStamp({ ...s, fmt: f }, ui); o.lang = s.lang; fmt.appendChild(o); }
+    }
+    fmt.value = list.includes(s.fmt) ? s.fmt : list[0];
+    if (!list.includes(s.fmt)) setRaw({ fmt: list[0] });
+  };
+  fmt.addEventListener('change', () => set({ fmt: fmt.value }));
+  syncers.push(fmtSync); fmtSync();
+
+  const lang = segment([
+    { id: 'en', text: 'English', label: 'English' },
+    { id: 'ar', text: 'العربية', label: 'العربية' },
+  ], () => cur().lang, v => { built = ''; set({ lang: v }); }, t('date.lang'));
+  lang.classList.add('seg-text');
+  const digits = segment([
+    { id: 'latn', text: '123', label: t('date.digitsLatin') },
+    { id: 'arab', text: '١٢٣', label: t('date.digitsArabic') },
+  ], () => cur().digits, v => set({ digits: v }), t('date.digits'));
+  digits.classList.add('seg-text');
+
+  const prev = el('span', 'date-preview');
+  const prevSync = () => { const s = cur(); prev.textContent = formatStamp(s, ui); prev.lang = s.lang; prev.dir = s.lang === 'ar' ? 'rtl' : 'ltr'; };
+  syncers.push(prevSync); prevSync();
+
+  const out = [field, group(labelOf(t('date.cal'), null, 'field'), cal), group(labelOf(t('date.format'), fmtId, 'field'), fmt), group(labelOf(t('date.lang'), null, 'field'), lang, digits), group(prev)];
+  if (showHint && !matchMedia('(max-width: 860px)').matches) out.push(hint('hint.date'));
+  return out;
+}
+
 let linkInput = null;
 let uiActions = {};
 const hint = key => { const h = el('span', 'ctx-hint'); h.textContent = hintText(key); return group(h); };
@@ -467,6 +574,7 @@ function build() {
       note.textContent = t('textLost');
       parts.push(group(note));
     } else if (textual) {
+      if (o && o.type === 'text' && o.stamp) parts.push(...dateControls(() => o.stamp, p => { const st = { ...o.stamp, ...p }; st.iso = st.iso || todayISO(); st.lang = st.lang || getLang(); patchSelection({ stamp: st, text: formatStamp(st, getLang()), dir: stampDir(st, getLang()) }); }));
       parts.push(...textControls());
     } else if (o && o.type === 'path') {
       parts.push(group(swatches(PALETTE, () => o.stroke, c => applyPatch({ stroke: c }), t('color'))));
@@ -520,7 +628,7 @@ function build() {
     parts.push(group(segment(shapeKinds(), () => viewer.opts.shape.kind, v => applyPatch({ kind: v }), t('shape.shapes')), segment(symbolKinds(), () => viewer.opts.shape.kind, v => applyPatch({ kind: v }), t('shape.symbols'))));
     if (isSymbolKind(viewer.opts.shape.kind)) {
       if (viewer.opts.shape.kind !== 'date') parts.push(group(swatches(PALETTE, () => viewer.opts.mark.color, c => setToolOpts('mark', { color: c }), t('color'))));
-      else parts.push(hint('hint.shape'));
+      else parts.push(...dateControls(() => viewer.opts.date, p => setToolOpts('date', p), { showHint: true }));
     } else {
       parts.push(group(labelOf(t('stroke')), swatches(PALETTE, () => viewer.opts.shape.stroke, c => applyPatch({ stroke: c }), t('stroke'))));
       parts.push(group(labelOf(t('fill')), swatches(PALETTE, () => viewer.opts.shape.fill, c => applyPatch({ fill: c }), t('fill'), { allowNone: true })));
@@ -614,7 +722,7 @@ function contextKey() {
   let part = '0';
   if (items.length) {
     const textual = isTextual(items);
-    part = textual ? (items.length === 1 && items[0].block && items[0].block.corrupt ? 'X' : '') + `T${items.length}${items.length === 1 && (items[0].block || items[0].obj.replaces) ? 'n' : ''}` : (items.length === 1 ? items[0].obj.id + items[0].obj.type + identity(items[0].obj) : 'M' + items.length);
+    part = textual ? (items.length === 1 && items[0].block && items[0].block.corrupt ? 'X' : '') + (items.length === 1 && items[0].obj && items[0].obj.stamp ? 'D' + identity(items[0].obj) : '') + `T${items.length}${items.length === 1 && (items[0].block || items[0].obj.replaces) ? 'n' : ''}` : (items.length === 1 ? items[0].obj.id + items[0].obj.type + identity(items[0].obj) : 'M' + items.length);
   }
   return [viewer.tool, part, viewer.tool === 'shape' ? (isSymbolKind(viewer.opts.shape.kind) ? (viewer.opts.shape.kind === 'date' ? 'D' : 'S') : 'F') : '', viewer.editing ? 'e' : '', getLang(), state.pages.length ? 1 : 0].join('|');
 }
@@ -698,10 +806,59 @@ function initStatus() {
 function updateHistoryButtons() {
   $('undoBtn').disabled = !canUndo();
   $('redoBtn').disabled = !canRedo();
+  renderFileName();
+}
+
+// ---- File name: shown as it will be saved, and renamed in place -------------------------------
+// Until the user types a name, the saved file is "<name>-edited.pdf" (the muted tail says so);
+// once they do, it is exactly what they typed and the name is marked as chosen.
+function renderFileName() {
   const fn = $('fileName');
-  fn.textContent = state.name || '';
+  if (fn.querySelector('input')) return;
+  const has = !!state.name;
+  const base = (state.name || '').replace(/\.pdf$/i, '');
+  fn.disabled = !has;
   fn.dataset.dirty = String(isDirty());
-  fn.title = isDirty() ? t('leaveWarn') : '';
+  fn.dataset.renamed = String(!!state.nameCustom);
+  fn.replaceChildren();
+  if (!has) return;
+  const b = el('span', 'fn-base', { dir: 'auto' }); b.textContent = base;
+  const x = el('span', 'fn-ext'); x.textContent = state.nameCustom ? '.pdf' : '-edited.pdf';
+  const pen = el('span', 'fn-pen'); pen.innerHTML = icon('pen');
+  fn.append(b, x, pen);
+  fn.title = state.nameCustom ? t('renameSet', { name: base + '.pdf' }) : t('renameHint', { name: base + '-edited.pdf' });
+  fn.setAttribute('aria-label', t('renameFile') + ': ' + base + (state.nameCustom ? '.pdf' : '-edited.pdf'));
+}
+
+function initFileName() {
+  const fn = $('fileName');
+  fn.addEventListener('click', () => {
+    if (fn.querySelector('input') || !state.name) return;
+    const base = state.name.replace(/\.pdf$/i, '');
+    const input = el('input', 'fn-input', { type: 'text', value: base, maxlength: '120', 'aria-label': t('renameFile'), enterkeyhint: 'done', autocomplete: 'off', spellcheck: 'false' });
+    const suffix = el('span', 'fn-ext'); suffix.textContent = '.pdf';
+    fn.replaceChildren(input, suffix);
+    let closed = false;
+    const finish = save => {
+      if (closed) return;
+      closed = true;
+      const raw = input.value.trim().replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '').replace(/\.pdf$/i, '').trim();
+      let msg = null;
+      if (save && raw && raw !== base) { state.name = raw + '.pdf'; state.nameCustom = true; msg = t('renameDone', { name: raw + '.pdf' }); }
+      else if (save && !raw) msg = t('renameEmpty');
+      input.replaceWith(); // leave the DOM tidy before the name is redrawn
+      renderFileName();
+      if (msg) toast(msg, { ms: 3500 });
+      fn.focus({ preventScroll: true });
+    };
+    input.addEventListener('keydown', e => {
+      e.stopPropagation();
+      if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+      else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+    });
+    input.addEventListener('blur', () => finish(true));
+    input.focus(); input.select();
+  });
 }
 
 export function updateShell() {
@@ -745,6 +902,7 @@ function initMoreMenu(actions) {
       item('fitWidth', t('fitWidth'), () => fitWidth(), { disabled: !has }),
       item(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon', $('themeBtn').getAttribute('aria-label') || t('theme'), () => $('themeBtn').click()),
       item('lang', t('langName'), () => $('langBtn').click()),
+      ...(canInstall() ? [item('download', t('install'), async () => { const r = await install(); if (r === 'manual') showMessage(t(isIOS() ? 'installIosTitle' : 'installManualTitle'), t(isIOS() ? 'installIosBody' : 'installManualBody')); else if (r === 'accepted') toast(t('installed')); })] : []),
     );
     const r = btn.getBoundingClientRect();
     box.style.top = `${r.bottom + 4}px`;
@@ -782,6 +940,7 @@ export function initUI(actions) {
   uiActions = actions;
   viewer.hooks.onLinkNeedUrl = () => { if (linkInput) linkInput.focus(); };
   initTheme();
+  initFileName();
   initZoom();
   initStatus();
   const rail = initRail(actions);

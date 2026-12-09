@@ -35,6 +35,10 @@
   --rail-w: 76px;
   --thumbs-w: 176px;
   --top-h: 56px;
+  --sat: env(safe-area-inset-top, 0px);    /* notch and home bar on phones */
+  --sab: env(safe-area-inset-bottom, 0px);
+  --sal: env(safe-area-inset-left, 0px);
+  --sar: env(safe-area-inset-right, 0px);
   --ctx-h: 52px;
   --font: "Qalam UI", "IBM Plex Sans Arabic", system-ui, sans-serif;
   color-scheme: light;
@@ -90,7 +94,8 @@ button:focus:not(:focus-visible) { outline: none; }
   display: grid;
   height: 100dvh;
   grid-template-columns: var(--rail-w) var(--thumbs-w) minmax(0, 1fr);
-  grid-template-rows: var(--top-h) minmax(var(--ctx-h), auto) minmax(0, 1fr) 28px;
+  grid-template-rows: calc(var(--top-h) + var(--sat)) minmax(var(--ctx-h), auto) minmax(0, 1fr) calc(28px + var(--sab));
+  padding-inline: var(--sal) var(--sar);
   grid-template-areas:
     "top top top"
     "rail ctx ctx"
@@ -102,7 +107,7 @@ button:focus:not(:focus-visible) { outline: none; }
 
 .topbar {
   grid-area: top; display: flex; align-items: center; gap: 10px;
-  padding-inline: 12px; background: var(--paper); border-bottom: 1px solid var(--line);
+  padding-inline: 12px; padding-top: var(--sat); background: var(--paper); border-bottom: 1px solid var(--line);
   min-width: 0;
 }
 .brand { display: flex; align-items: center; gap: 10px; padding-inline-end: 8px; }
@@ -110,9 +115,25 @@ button:focus:not(:focus-visible) { outline: none; }
 .brand-mark .bm-caret { fill: none; stroke: var(--accent); stroke-width: 4; stroke-linejoin: miter; stroke-linecap: butt; }
 .brand-name { font-weight: 600; font-size: 17px; letter-spacing: 0.01em; }
 .file-name {
-  flex: 1; min-width: 0; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  padding-inline: 8px;
+  flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-start; gap: 0;
+  color: var(--ink); white-space: nowrap; overflow: hidden; text-align: start; font: inherit;
+  padding: 0 8px; min-height: 34px; background: none; border: 1px solid transparent; border-radius: var(--radius); cursor: text;
 }
+.file-name:disabled { cursor: default; }
+/* a file name reads left to right whatever the interface language; Arabic names still shape correctly inside */
+.file-name { direction: ltr; }
+[dir="rtl"] .file-name { justify-content: flex-end; text-align: end; }
+.fn-base { unicode-bidi: isolate; }
+.file-name:not(:disabled):hover { background: var(--paper-2); border-color: var(--line); }
+.fn-base { overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
+/* when space runs out the "-edited.pdf" tail gives way first */
+.fn-ext { color: var(--ink-2); opacity: 0.75; flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.fn-pen { display: inline-flex; flex: none; width: 14px; height: 14px; margin-inline-start: 8px; color: var(--ink-2); opacity: 0; transition: opacity var(--t2) var(--ease); }
+.fn-pen svg { width: 100%; height: 100%; }
+.file-name:hover .fn-pen, .file-name:focus-visible .fn-pen { opacity: 0.8; }
+/* a name the user chose is marked, so it is clear the saved file will not be called "-edited" */
+.file-name[data-renamed="true"] .fn-base { text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 5px; }
+.fn-input { flex: 1; min-width: 60px; width: 100%; font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--focus); border-radius: 3px; padding: 4px 6px; outline: none; box-shadow: 0 0 0 2px var(--accent-soft); }
 .topbar-group { display: flex; align-items: center; gap: 4px; }
 .topbar-group + .topbar-group { padding-inline-start: 10px; border-inline-start: 1px solid var(--line); margin-inline-start: 4px; }
 
@@ -411,22 +432,25 @@ button:focus:not(:focus-visible) { outline: none; }
   :root { --rail-h: 64px; }
   .app, .app[data-state="empty"] {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 52px auto minmax(0, 1fr) var(--rail-h);
+    grid-template-rows: calc(52px + var(--sat)) auto minmax(0, 1fr) calc(var(--rail-h) + var(--sab));
     grid-template-areas: "top" "ctx" "work" "rail";
   }
   /* One slim row: pages, name, undo and redo, download, menu. */
-  .topbar { flex-wrap: nowrap; height: 52px; padding-inline: 6px; gap: 2px; }
+  .topbar { flex-wrap: nowrap; height: calc(52px + var(--sat)); padding-inline: 6px; gap: 2px; }
   .brand { padding-inline-end: 2px; padding-inline-start: 6px; }
   .brand-name, .wide-only, .zoom-group { display: none !important; }
   .only-narrow { display: inline-flex; }
-  .file-name { flex: 1 1 40px; padding: 0 6px; font-size: 13.5px; font-weight: 500; color: var(--ink); }
+  .file-name { flex: 1 1 40px; padding: 0 6px; font-size: 13.5px; font-weight: 500; }
+  .fn-pen { display: none; }
+  .app[data-state="ready"] .brand { display: none; } /* the name needs the room more than the logo does */
+  .fn-input { font-size: 16px; }
   .topbar-group + .topbar-group { padding-inline-start: 0; margin-inline-start: 0; border-inline-start: 0; }
   .topbar-group { gap: 2px; }
   #downloadBtn { width: 44px; padding: 0; }
   #downloadBtn span { display: none; }
   .rail {
     flex-direction: row; gap: 2px; overflow-x: auto; overflow-y: hidden; border-inline-end: 0;
-    border-top: 1px solid var(--line); padding: 4px 6px; height: var(--rail-h); scrollbar-width: none;
+    border-top: 1px solid var(--line); padding: 4px 6px var(--sab); height: calc(var(--rail-h) + var(--sab)); scrollbar-width: none;
   }
   .rail::-webkit-scrollbar, .contextbar::-webkit-scrollbar { display: none; }
   .tool { flex: 1 0 62px; min-height: 52px; padding: 4px 2px; gap: 3px; font-size: 11.5px; }
@@ -451,14 +475,14 @@ button:focus:not(:focus-visible) { outline: none; }
   /* The page number floats over the document instead of taking a bar. */
   .statusbar { display: none; }
   .statusbar:has(#statusPage:not(:empty)) {
-    display: block; position: fixed; inset-inline-end: 10px; bottom: calc(var(--rail-h) + 10px); z-index: 20;
+    display: block; position: fixed; inset-inline-end: 10px; bottom: calc(var(--rail-h) + var(--sab) + 10px); z-index: 20;
     padding: 5px 12px; border: 1px solid var(--line); border-radius: 999px; pointer-events: none;
     background: color-mix(in srgb, var(--paper) 92%, transparent); box-shadow: 0 2px 8px rgba(23, 38, 46, 0.18);
   }
   #statusHint, .statusbar .spacer { display: none; }
   .findbar { justify-self: stretch; margin: 8px; padding-inline-start: 12px; }
   .find-input { flex: 1; width: auto; min-width: 0; }
-  .toasts { bottom: calc(var(--rail-h) + 52px); }
+  .toasts { bottom: calc(var(--rail-h) + var(--sab) + 52px); }
 }
 @media (pointer: coarse) {
   /* Every control reaches the 44px touch minimum; small visuals grow their hit area instead. */
@@ -470,6 +494,7 @@ button:focus:not(:focus-visible) { outline: none; }
   .swatch::before { content: ""; position: absolute; inset: -7px; }
   .range { height: 44px; width: 120px; }
   .fmt-btn { width: 44px; }
+  .file-name { min-height: 44px; }
 }
 @media (pointer: coarse) {
   .fmt-btn.multi-btn, .fmt-btn.wide { width: auto; min-width: 44px; padding-inline: 12px; white-space: nowrap; }
@@ -530,4 +555,33 @@ button:focus:not(:focus-visible) { outline: none; }
   .thumbs { transition: transform var(--t3) var(--ease); }
   .scrim { display: block; position: fixed; inset: 0; z-index: 35; background: rgba(14, 21, 23, 0.5); opacity: 0; visibility: hidden; transition: opacity var(--t3) ease-out, visibility 0s linear var(--t3); }
   .scrim.on { opacity: 1; visibility: visible; transition-delay: 0s; }
+}
+
+
+/* ---------- Date stamps ---------- */
+.date-field { gap: 6px; }
+.date-input { width: 150px; }
+.date-day { width: 64px; }
+.date-month { width: 138px; }
+.date-year { width: 82px; }
+.date-format { width: 190px; max-width: 46vw; }
+.seg-text .btn { padding: 0 11px; font-size: 13px; }
+.date-preview {
+  display: inline-block; padding: 5px 10px; border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--paper-2); color: var(--ink); font-weight: 500; white-space: nowrap;
+}
+
+/* ---------- App feel: no accidental zoom, bounce, selection or flashes ---------- */
+html { overscroll-behavior: none; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+body { overscroll-behavior: none; -webkit-touch-callout: none; }
+.topbar, .rail, .contextbar, .thumbs, .statusbar, .toasts, .btn, .tool, .seg, .tabs, label { -webkit-user-select: none; user-select: none; }
+input, textarea, [contenteditable], .file-name .fn-input { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+/* Until the saved theme and language are applied the app stays hidden, so nothing flashes or animates in. */
+html.boot .app { opacity: 0; }
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  body { background: var(--paper); }
+}
+@media (pointer: coarse) {
+  /* 16px stops iOS from zooming into a field when it is focused */
+  input.input, input.num, input.fn-input, select.select, input:not([type="range"]):not([type="color"]):not([type="checkbox"]):not([type="radio"]), select, textarea { font-size: 16px; }
 }

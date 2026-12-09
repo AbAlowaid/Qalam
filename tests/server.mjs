@@ -1,7 +1,7 @@
 // Tiny static server for tests: node tests/server.mjs [port]
 import http from 'http'; import fs from 'fs'; import path from 'path'; import { fileURLToPath } from 'url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const types = { '.html':'text/html', '.js':'text/javascript', '.mjs':'text/javascript', '.css':'text/css', '.ttf':'font/ttf', '.json':'application/json', '.pdf':'application/pdf', '.svg':'image/svg+xml', '.png':'image/png' };
+const types = { '.html':'text/html', '.js':'text/javascript', '.mjs':'text/javascript', '.css':'text/css', '.ttf':'font/ttf', '.json':'application/json', '.pdf':'application/pdf', '.svg':'image/svg+xml', '.png':'image/png', '.webmanifest':'application/manifest+json' };
 export function serve(port = 0) {
   return new Promise(res => {
     const s = http.createServer((req, rsp) => {

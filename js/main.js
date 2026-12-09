@@ -9,6 +9,7 @@ import { initThumbs, renderThumbs, addBlankAfter } from './thumbs.js';
 import { initFind, openFind } from './find.js';
 import { convertFile, kindOf } from './convert/index.js';
 import { initUI, updateShell, toast, showMessage, confirmDialog } from './ui.js';
+import { registerWorker, onLaunchFiles, lockPageZoom } from './pwa.js';
 import { initSignDialog } from './sign.js';
 import { exportPdf, pdfFileName } from './export.js';
 import { ensureStyleReady } from './fonts.js';
@@ -378,6 +379,12 @@ window.addEventListener('beforeunload', e => {
 
 // Re-render page content when the language changes (placeholder text, labels)
 import('./i18n.js').then(m => m.onLang(() => { syncPages(); renderThumbs(); }));
+
+// Installed-app behavior
+lockPageZoom();
+registerWorker();
+onLaunchFiles(f => openAny(f));
+document.documentElement.classList.remove('boot');
 
 // Test hook: lets automated checks open a PDF without the file dialog.
 window.__qalam = { printDoc, openFile, openAny, state, viewer, exportPdf, newBlank, commit, makeText, fitWidth, fitPage, select };

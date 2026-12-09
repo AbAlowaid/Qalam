@@ -41,6 +41,7 @@ function snapshot() {
 
 export function resetDocument(name) {
   state.name = name || '';
+  state.nameCustom = false; // true once the user renames the file
   state.docs.clear();
   state.assets.clear();
   state.pages = [];

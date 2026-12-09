@@ -50,20 +50,24 @@ for (const tool of toolNames) {
   await page.click(`[data-tool=${tool}]`);
   const pressed = await attr(`[data-tool=${tool}]`, 'aria-pressed');
   const controls = await page.evaluate(() => [...document.querySelectorAll('#contextbar button, #contextbar select, #contextbar input')].length);
-  let n = 0;
-  const handles = await page.locator('#contextbar button, #contextbar select, #contextbar input').elementHandles();
-  for (const h of handles) {
+  let n = 0, i = 0;
+  // Re-query on every step: choosing another shape or symbol rebuilds the options bar.
+  for (;; i++) {
+    const handles = await page.locator('#contextbar button, #contextbar select, #contextbar input').elementHandles();
+    const h = handles[i];
+    if (!h) break;
     const tag = await h.evaluate(e => e.tagName + ':' + (e.type || ''));
     try {
       if (tag.startsWith('BUTTON')) await h.click({ timeout: 1500 });
       else if (tag.startsWith('SELECT')) { const opts = await h.evaluate(e => [...e.options].map(o => o.value)); for (const o of opts) await h.selectOption(o); }
       else if (tag.endsWith('range')) await h.evaluate(e => { e.value = e.max; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); });
-      else if (tag.endsWith('number')) { await h.fill('18'); await h.press('Enter'); await h.dispatchEvent('change'); }
+      else if (tag.endsWith('number')) { await h.fill(tag.includes('date') ? '1448' : '18'); await h.press('Enter'); await h.dispatchEvent('change'); }
       else if (tag.endsWith('color')) await h.evaluate(e => { e.value = '#336699'; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); });
+      else if (tag.endsWith('date')) await h.fill('2026-03-04');
       n++;
     } catch (e) { log.push(`FAIL  ${tool}: control ${tag} threw ${e.message.split('\n')[0]}`); }
   }
-  ok(`tool "${tool}": pressed=${pressed}, ${n}/${controls} context controls exercised`, pressed === 'true' && n === controls);
+  ok(`tool "${tool}": pressed=${pressed}, ${n}/${Math.max(controls, i)} context controls exercised`, pressed === 'true' && n === i && (i > 0 || controls === 0));
 }
 await page.click('[data-tool=select]');
 
