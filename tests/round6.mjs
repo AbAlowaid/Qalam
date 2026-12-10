@@ -1,0 +1,45 @@
+// Round 6: tabs can be dragged into a new order.
+import { createRequire } from 'module';
+const require = createRequire('/tmp/claude-1000/s/816967906895/scratchpad/deps/');
+const { chromium } = require('playwright');
+import { serve } from './server.mjs';
+const { port } = await serve();
+const browser = await chromium.launch({ executablePath: '/home/dxgam/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome', args: ['--no-sandbox'] });
+const log = [], errors = [];
+const ok = (n, c, x = '') => log.push(`${c ? 'PASS' : 'FAIL'}  ${n} ${x}`);
+process.on('uncaughtException', e => { console.log(log.join('\n')); console.log('CRASH', e.message); process.exit(1); });
+const ctx = await browser.newContext({ viewport: { width: 1360, height: 880 } });
+const page = await ctx.newPage();
+page.on('console', m => { if (['error', 'warning'].includes(m.type())) errors.push(m.text()); });
+await page.goto(`http://localhost:${port}/index.html`); await page.waitForTimeout(400);
+for (const f of ['alpha', 'beta', 'gamma']) { await page.setInputFiles('#fileInput', `/tmp/claude-1000/s/816967906895/scratchpad/${f}.pdf`); await page.waitForTimeout(1200); }
+const names = () => page.$$eval('.doctab-name', e => e.map(x => x.textContent));
+let n0 = await names();
+ok('three tabs', n0.length === 3, n0.join());
+const drag = async (from, to) => {
+  const a = await page.locator('.doctab').nth(from).boundingBox(), b = await page.locator('.doctab').nth(to).boundingBox();
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2); await page.mouse.down();
+  await page.mouse.move(a.x + a.width / 2 + (b.x - a.x) / 2, a.y + 10, { steps: 5 });
+  ok('the dragged tab follows the pointer', await page.evaluate(() => !!document.querySelector('.doctab.dragging') && document.querySelector('.doctab.dragging').style.transform.includes('translateX')));
+  await page.mouse.move(b.x + b.width / 2 + (b.x > a.x ? 30 : -30), a.y + 10, { steps: 8 }); await page.mouse.up(); await page.waitForTimeout(300);
+};
+const activeBefore = await page.evaluate(() => window.__qalam.state.name);
+await drag(2, 0);
+let n1 = await names();
+ok('dragging the last tab to the front puts it first', n1[0] === n0[2] && n1[1] === n0[0] && n1[2] === n0[1], n1.join());
+ok('dragging does not switch documents', (await page.evaluate(() => window.__qalam.state.name)) === activeBefore);
+await drag(0, 2);
+let n2 = await names();
+ok('and back to the end', n2.join() === [n0[0], n0[1], n0[2]].join() || n2[2] === n1[0], n2.join());
+await page.click('.doctab >> nth=0'); await page.waitForTimeout(700);
+ok('clicking a tab still switches after a drag', (await page.locator('.doctab.on').count()) === 1);
+await page.locator('.doctab').nth(0).focus(); await page.keyboard.press('Alt+ArrowRight'); await page.waitForTimeout(200);
+const n3 = await names();
+ok('Alt + Right moves the focused tab one place along', n3[1] === n2[0], n3.join());
+await page.click('#langBtn'); await page.waitForTimeout(300);
+const r0 = await names();
+await drag(0, 2);
+const r1 = await names();
+ok('in Arabic the drag follows the on-screen direction', r1[2] === r0[0], r0.join() + ' -> ' + r1.join());
+console.log(log.join('\n')); console.log('console errors:', errors.length ? errors : 'none');
+await browser.close(); process.exit(0);

@@ -11,6 +11,8 @@ let entries = [];        // { id, snap, view }  snap is null for the live docume
 let activeId = null;
 let seq = 0;
 let env = null;
+let drag = null;          // a tab being dragged to a new place
+let suppressClick = false;
 
 export const tabsEnabled = () => matchMedia('(min-width: 861px) and (any-pointer: fine)').matches;
 
@@ -74,7 +76,7 @@ export async function closeTab(id) {
 
 export function render() {
   const bar = $('docTabs');
-  if (!bar) return;
+  if (!bar || drag) return;
   const on_ = tabsEnabled() && entries.length > 0;
   bar.hidden = !on_;
   document.getElementById('app').classList.toggle('has-tabs', on_);
@@ -97,7 +99,8 @@ export function render() {
     x.setAttribute('aria-label', t('tab.close', { name })); x.title = t('tab.close', { name });
     x.addEventListener('click', ev => { ev.stopPropagation(); closeTab(e.id); });
     tab.append(label, dot, x);
-    tab.addEventListener('click', () => activate(e.id));
+    tab.addEventListener('click', () => { if (suppressClick) { suppressClick = false; return; } activate(e.id); });
+    tab.addEventListener('pointerdown', ev => startDrag(ev, tab, e.id));
     tab.addEventListener('auxclick', ev => { if (ev.button === 1) { ev.preventDefault(); closeTab(e.id); } });
     frag.appendChild(tab);
   }
@@ -111,6 +114,63 @@ export function render() {
   if (cur) cur.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
+// Move a tab by dragging it along the strip; the others make way as it passes their middles.
+function startDrag(ev, tab, id) {
+  if (ev.button !== 0 || ev.target.closest('.doctab-x') || entries.length < 2) return;
+  const bar = $('docTabs');
+  const r0 = tab.getBoundingClientRect();
+  const grab = ev.clientX - r0.left;
+  let tx = 0, active = false;
+  const move = e => {
+    if (!active) {
+      if (Math.abs(e.clientX - ev.clientX) < 5) return;
+      active = true; drag = { id };
+      tab.classList.add('dragging');
+    }
+    tab.style.transform = '';
+    const natural = tab.getBoundingClientRect().left; // where the strip would put it with no offset
+    tx = e.clientX - grab - natural;
+    tab.style.transform = `translateX(${tx}px)`;
+    // where does it belong now: after every other tab whose middle is to its left
+    const mid = tab.getBoundingClientRect().left + tab.offsetWidth / 2;
+    const others = [...bar.querySelectorAll('.doctab')].filter(x => x !== tab);
+    const rtl = document.documentElement.dir === 'rtl';
+    const to = others.filter(x => { const r = x.getBoundingClientRect(); const m = r.left + r.width / 2; return rtl ? m > mid : m < mid; }).length;
+    const from = [...bar.querySelectorAll('.doctab')].indexOf(tab);
+    if (to !== from) {
+      const ref = others[to] || bar.querySelector('.doctab-add');
+      bar.insertBefore(tab, ref);
+      const [moved] = entries.splice(entries.findIndex(x => x.id === id), 1);
+      entries.splice(to, 0, moved);
+    }
+  };
+  const up = () => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', up);
+    if (active) {
+      suppressClick = true;
+      setTimeout(() => { suppressClick = false; }, 0);
+      tab.classList.remove('dragging'); tab.style.transform = '';
+      drag = null;
+      render();
+    }
+  };
+  // on the window: moving the tab in the strip releases any pointer capture it held
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', up);
+}
+
+// Alt + Left/Right moves the focused tab, for keyboard users.
+function nudgeTab(id, dir) {
+  const i = entries.findIndex(e => e.id === id), j = i + dir;
+  if (i < 0 || j < 0 || j >= entries.length) return;
+  const [m] = entries.splice(i, 1); entries.splice(j, 0, m);
+  render();
+  $('docTabs').querySelector(`.doctab[data-id="${id}"]`)?.focus();
+}
+
 export function initTabs(environment) {
   env = environment;
   const bar = $('docTabs');
@@ -119,6 +179,7 @@ export function initTabs(environment) {
     const i = tabs.indexOf(document.activeElement.closest && document.activeElement.closest('.doctab'));
     if (i < 0) return;
     const rtl = document.documentElement.dir === 'rtl';
+    if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); nudgeTab(tabs[i].dataset.id, (e.key === 'ArrowRight') === !rtl ? 1 : -1); return; }
     let j = null;
     if (e.key === (rtl ? 'ArrowLeft' : 'ArrowRight')) j = (i + 1) % tabs.length;
     else if (e.key === (rtl ? 'ArrowRight' : 'ArrowLeft')) j = (i + tabs.length - 1) % tabs.length;

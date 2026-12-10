@@ -850,3 +850,6 @@ kbd { min-width: 26px; padding: 4px 8px; text-align: center; font: 600 12px/1.1 
 }
 
 .swatch-docs { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+
+.doctab { touch-action: none; }
+.doctab.dragging { z-index: 2; cursor: grabbing; transition: none; background: var(--paper); border-color: var(--line-strong); box-shadow: 0 6px 18px rgba(14, 21, 23, 0.22); }
