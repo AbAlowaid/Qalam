@@ -612,13 +612,14 @@ html.boot .app { opacity: 0; }
   .thumb-list::-webkit-scrollbar, .sign-styles::-webkit-scrollbar, .dialog::-webkit-scrollbar { width: 12px; }
 }
 
-/* The last page melts into the desk instead of being cut by the window edge. */
-.work-fade {
-  grid-area: work; align-self: end; height: 64px; margin-inline: 14px; z-index: 6; pointer-events: none;
-  background: linear-gradient(to top, color-mix(in srgb, var(--desk) 94%, transparent), color-mix(in srgb, var(--desk) 50%, transparent) 55%, transparent);
-  -webkit-backdrop-filter: blur(7px); backdrop-filter: blur(7px);
-  -webkit-mask-image: linear-gradient(to top, #000 30%, transparent); mask-image: linear-gradient(to top, #000 30%, transparent);
-}
+/* Scrolling content softens as it leaves through the bottom edge: a progressive blur only, with no tint,
+   so the page itself keeps its colors. Four stacked layers, each blurrier and each nearer the edge. */
+.work-fade { grid-area: work; align-self: end; height: 56px; margin-inline-end: 14px; position: relative; z-index: 6; pointer-events: none; }
+.work-fade i { position: absolute; inset: 0; }
+.work-fade i:nth-child(1) { -webkit-backdrop-filter: blur(0.5px); backdrop-filter: blur(0.5px); -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 25%, #000 50%, transparent 62%); mask-image: linear-gradient(to bottom, transparent 0%, #000 25%, #000 50%, transparent 62%); }
+.work-fade i:nth-child(2) { -webkit-backdrop-filter: blur(1px); backdrop-filter: blur(1px); -webkit-mask-image: linear-gradient(to bottom, transparent 25%, #000 50%, #000 62%, transparent 75%); mask-image: linear-gradient(to bottom, transparent 25%, #000 50%, #000 62%, transparent 75%); }
+.work-fade i:nth-child(3) { -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); -webkit-mask-image: linear-gradient(to bottom, transparent 50%, #000 75%, #000 87%, transparent 100%); mask-image: linear-gradient(to bottom, transparent 50%, #000 75%, #000 87%, transparent 100%); }
+.work-fade i:nth-child(4) { -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); -webkit-mask-image: linear-gradient(to bottom, transparent 75%, #000 100%); mask-image: linear-gradient(to bottom, transparent 75%, #000 100%); }
 .app[data-state="empty"] .work-fade { display: none; }
 
 /* Moving around: Space or Shift while dragging, middle button, or dragging the desk. */
@@ -740,7 +741,7 @@ kbd { min-width: 26px; padding: 4px 8px; text-align: center; font: 600 12px/1.1 
   .pn-layout { grid-template-columns: minmax(0, 1fr); }
   .keys-grid { columns: 1; }
   .pn-preview { padding: 10px; }
-  .work-fade { height: 44px; margin-inline: 10px; }
+  .work-fade { height: 40px; margin-inline-end: 0; }
   .drop-card { padding: 22px 22px; }
 }
 
