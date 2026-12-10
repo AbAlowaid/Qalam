@@ -483,6 +483,7 @@ const ui = initUI({
 });
 
 initViewer($('workspace'), $('pages'));
+ensureStyleReady(viewer.textStyle.family, viewer.textStyle.bold, viewer.textStyle.italic); // warm the default text font, so the first text box is instant
 viewer.hooks.onPasteImage = placeImageFile;
 initThumbs($('thumbList'));
 const openCrop = initCrop();

@@ -287,9 +287,12 @@ button:focus:not(:focus-visible) { outline: none; }
 .page-rot { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .page-canvas { position: absolute; left: 0; top: 0; display: block; background: #fff; }
 .page-overlay { position: absolute; inset: 0; touch-action: none; user-select: none; -webkit-user-select: none; }
-.page-overlay.tool-select, .page-overlay.tool-text, .page-overlay.tool-mark { touch-action: pan-x pan-y; }
+.page-overlay.tool-select, .page-overlay.tool-text, .page-overlay.tool-mark, .page-overlay.tool-pan { touch-action: pan-x pan-y; }
 .page-overlay.tool-link { touch-action: none; } /* a finger can still scroll the page */
 .page-overlay.tool-select { cursor: default; }
+/* Move tool: a finger (or the mouse) only moves the view, so nothing can be hit by mistake. */
+.page-overlay.tool-pan { cursor: grab; }
+.page-overlay.tool-pan .obj, .page-overlay.tool-pan .sel, .page-overlay.tool-pan .h { pointer-events: none !important; }
 .page-overlay.tool-text { cursor: text; }
 .page-overlay.tool-draw, .page-overlay.tool-markup, .page-overlay.tool-shape, .page-overlay.tool-link, .page-overlay.tool-mark { cursor: crosshair; }
 .page-label { position: absolute; inset-inline-start: 0; top: 100%; margin-top: 3px; font-size: 11.5px; color: var(--ink-2); }
@@ -845,3 +848,5 @@ kbd { min-width: 26px; padding: 4px 8px; text-align: center; font: 600 12px/1.1 
 @media (pointer: coarse), (max-width: 860px) {
   .menu.cm .cm-item { min-height: 44px; }
 }
+
+.swatch-docs { display: inline-flex; align-items: center; gap: 4px; flex: none; }

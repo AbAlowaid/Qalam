@@ -192,6 +192,7 @@ function segment(items, get, set, label) {
 
 // A color row: the five basic colors, then up to three colors that stand out in the document being
 // edited (round chips), then "any color". allowNone adds a "no fill" chip first.
+const docChipRoom = new WeakMap(); // document -> most document-color chips shown so far
 function swatches(colors, get, set, label, { allowNone = false, docs = true } = {}) {
   const wrap = el('div', 'swatch-row', { role: 'group', 'aria-label': label });
   const items = [];
@@ -205,13 +206,25 @@ function swatches(colors, get, set, label, { allowNone = false, docs = true } = 
   };
   const btns = items.map(c => mk(c, 'swatch' + (c === null ? ' none' : ''), c === null ? t('noFill') : c));
   btns.forEach(x => wrap.appendChild(x.b));
-  const dc = docs ? documentColors(3).filter(c => !colors.some(x => x.toUpperCase() === c.toUpperCase())) : [];
-  const dbtns = dc.map(c => mk(c, 'swatch doc', t('color.doc') + ' ' + c));
-  if (dbtns.length) {
-    wrap.appendChild(el('span', 'swatch-sep', { 'aria-hidden': 'true' }));
-    dbtns.forEach(x => wrap.appendChild(x.b));
-  }
-  const all = [...btns, ...dbtns];
+  // The document's own colors live in a slot that is refreshed in place (never by rebuilding the bar), and
+  // that keeps the room of the widest set seen in this document, so moving between pages moves nothing.
+  let dbtns = [];
+  const slot = el('span', 'swatch-docs');
+  const fillDocs = () => {
+    const dc = docs ? documentColors(3).filter(c => !colors.some(x => x.toUpperCase() === c.toUpperCase())) : [];
+    const k = dc.join();
+    if (slot.dataset.k === k) return false;
+    slot.dataset.k = k;
+    dbtns = dc.map(c => mk(c, 'swatch doc', t('color.doc') + ' ' + c));
+    slot.replaceChildren(...(dbtns.length ? [el('span', 'swatch-sep', { 'aria-hidden': 'true' }), ...dbtns.map(x => x.b)] : []));
+    const room = Math.max(dbtns.length, docChipRoom.get(state.docs) || 0);
+    docChipRoom.set(state.docs, room);
+    const chip = matchMedia('(pointer: coarse)').matches ? 32 : 24;
+    slot.style.minWidth = room ? room * (chip + 4) + 11 + 'px' : '';
+    return true;
+  };
+  if (docs) { fillDocs(); wrap.appendChild(slot); }
+  const allBtns = () => [...btns, ...dbtns];
   // "Any color": a rainbow chip that only shows a color once the chosen one is not in the row.
   const custom = el('label', 'swatch custom', { title: t('colorPicker') });
   const input = el('input', 'color-input', { type: 'color', 'aria-label': t('colorPicker') });
@@ -222,6 +235,8 @@ function swatches(colors, get, set, label, { allowNone = false, docs = true } = 
   const sync = () => {
     const cur = get();
     const curU = cur ? String(cur).toUpperCase() : null;
+    if (docs && fillDocs()) { /* chips changed in place */ }
+    const all = allBtns();
     const inRow = all.some(({ c }) => (c ? c.toUpperCase() : null) === curU);
     all.forEach(({ b, c }) => b.setAttribute('aria-pressed', String((c ? c.toUpperCase() : null) === curU)));
     const own = !!curU && !inRow && /^#[0-9A-F]{6}$/.test(curU);
@@ -650,6 +665,8 @@ function build() {
   } else if (tool === 'select' && state.pages.length) {
     parts.push(hint('hint.select'));
     if (touchUI()) parts.push(multiControls());
+  } else if (tool === 'pan') {
+    parts.push(hint('hint.pan'));
   } else if (tool === 'text') {
     parts.push(...textControls());
   } else if (tool === 'draw') {
@@ -681,7 +698,7 @@ function build() {
 // Guidance wording follows the device: touch screens tap, others click.
 const touchUI = () => matchMedia('(pointer: coarse)').matches;
 function hintText(key) {
-  if (touchUI() && (key === 'hint.select' || key === 'hint.text' || key === 'hint.shapeText')) return t(key + '.touch');
+  if (touchUI() && (key === 'hint.select' || key === 'hint.text' || key === 'hint.shapeText' || key === 'hint.pan')) return t(key + '.touch');
   return t(key);
 }
 
@@ -759,7 +776,7 @@ function contextKey() {
     const textual = isTextual(items);
     part = textual ? (items.length === 1 && items[0].block && items[0].block.corrupt ? 'X' : '') + (items.length === 1 && items[0].obj && items[0].obj.stamp ? 'D' + identity(items[0].obj) : '') + `T${items.length}${items.length === 1 && (items[0].block || items[0].obj.replaces) ? 'n' : ''}` : (items.length === 1 ? items[0].obj.id + items[0].obj.type + identity(items[0].obj) : 'M' + items.length);
   }
-  return [viewer.tool, part, viewer.tool === 'shape' ? (isSymbolKind(viewer.opts.shape.kind) ? (viewer.opts.shape.kind === 'date' ? 'D' : 'S') : 'F') : '', viewer.editing ? 'e' : '', getLang(), state.pages.length ? 1 : 0, documentColors(3).join('')].join('|');
+  return [viewer.tool, part, viewer.tool === 'shape' ? (isSymbolKind(viewer.opts.shape.kind) ? (viewer.opts.shape.kind === 'date' ? 'D' : 'S') : 'F') : '', viewer.editing ? 'e' : '', getLang(), state.pages.length ? 1 : 0].join('|');
 }
 
 export function renderContext(force = false) {
@@ -904,7 +921,7 @@ export function updateShell() {
   $('dlMenuBtn').disabled = !has;
   $('findBtn').disabled = $('printBtn').disabled = $('pageNumsBtn').disabled = !has;
   updateHistoryButtons();
-  renderContext(true);
+  renderContext(); // the bar is rebuilt only when what it offers changes, never just because the file or page did
   window.dispatchEvent(new Event('qalam:shell')); // the tab strip follows the file name
 }
 

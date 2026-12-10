@@ -22,7 +22,7 @@ await page.waitForSelector('.page-slot canvas'); await page.waitForTimeout(1500)
 ok('brand shows only the logo', (await page.locator('.brand-name').count()) === 0 && (await page.locator('.brand svg').count()) === 1);
 ok('English title', (await page.title()) === 'Warraq Editor');
 await page.click('#langBtn'); await page.waitForTimeout(200);
-ok('Arabic title is المحرر وَرَّاق', (await page.title()) === 'المحرر وَرَّاق');
+ok('Arabic title is محرر وَرَّاق', (await page.title()) === 'محرر وَرَّاق');
 await page.click('#langBtn'); await page.waitForTimeout(200);
 
 // ---- zoom follows the pointer

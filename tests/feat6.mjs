@@ -123,7 +123,7 @@ const open = async p => { await p.setInputFiles('#fileInput', 'tests/samples/sam
   const p = await ctx.newPage(); watch(p);
   await p.goto(url + '?sw'); await p.waitForTimeout(500);
   await p.evaluate(() => navigator.serviceWorker.ready); await p.waitForTimeout(2500);
-  const cached = await p.evaluate(async () => (await (await caches.open('warraq-v3')).keys()).length);
+  const cached = await p.evaluate(async () => (await (await caches.open('warraq-v4')).keys()).length);
   ok('shell cached after first visit', cached >= 30, String(cached));
   await ctx.setOffline(true);
   await p.reload(); await p.waitForTimeout(1500);

@@ -8,7 +8,6 @@ import { cropDisplay } from './crop.js';
 
 let listEl;
 let io;
-const rendered = new Map(); // pageId -> key
 
 export function initThumbs(list) {
   listEl = list;
@@ -180,7 +179,7 @@ export function renderThumbs() {
   // anything whose key changed needs a redraw
   for (const li of listEl.children) {
     const cv = li.querySelector('canvas');
-    if (rendered.get(li.dataset.id) !== cv.dataset.key) { cv.width = 1; cv.height = 1; io.unobserve(li); io.observe(li); }
+    if (cv.dataset.drawn !== cv.dataset.key) { cv.width = 1; cv.height = 1; io.unobserve(li); io.observe(li); }
   }
   markCurrent(viewer.currentPage);
 }
@@ -230,8 +229,8 @@ async function drawThumb(li) {
   if (!p) return;
   const cv = li.querySelector('canvas');
   const key = cv.dataset.key;
-  if (rendered.get(p.id) === key) return;
-  rendered.set(p.id, key);
+  if (cv.dataset.drawn === key) return; // remembered on the canvas itself, so a rebuilt list (another tab) always redraws
+  cv.dataset.drawn = key;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const d = cropDisplay(p);
   const scale = Math.min((120 / d.w) * dpr, 4000 / Math.max(p.w, p.h));

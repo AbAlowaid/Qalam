@@ -533,7 +533,7 @@ function initPan(ws) {
     const x = e.clientX - r.left - ws.clientLeft, y = e.clientY - r.top - ws.clientTop;
     if (x < 0 || y < 0 || x >= ws.clientWidth || y >= ws.clientHeight) return;
     if (viewer.editing && viewer.editing.el.contains(e.target)) return;
-    let want = middle || (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.target.closest('.h, .rot-handle'));
+    let want = middle || viewer.tool === 'pan' || (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.target.closest('.h, .rot-handle'));
     if (!want && !e.target.closest('.page-frame')) want = true; // the desk around the pages
     if (!want) return;
     e.preventDefault(); e.stopPropagation();
@@ -668,6 +668,8 @@ export function select(sel) {
   if (viewer.editing && (!sel || sel.id !== viewer.editing.obj.id)) endEdit();
   const keepAll = viewer.pnAll && sel && sel.id && !!(objectsOf(sel.pageId).find(o => o.id === sel.id) || {}).pageNum;
   viewer.pnAll = keepAll;
+  // choosing a page number tells how to move all of them (once per choice, not on every re-select)
+  if (sel && sel.id && !keepAll && !(viewer.sel && viewer.sel.id === sel.id) && (objectsOf(sel.pageId).find(o => o.id === sel.id) || {}).pageNum) hook('onToast', t('pn.selectHint'));
   viewer.sel = sel;
   viewer.multi = [];
   viewer.selAll = null;
@@ -972,6 +974,7 @@ function deferTap(e, pv) {
 }
 
 function onPointerDown(e, pv, fromTap = false) {
+  if (viewer.tool === 'pan') return; // the Move tool only moves the view: nothing is selected, placed or dragged
   if (e.pointerType === 'mouse' && e.button !== 0) return;
   if (viewer.editing && viewer.editing.el.contains(e.target)) return; // caret placement
   if (e.pointerType === 'touch' && !fromTap && !e.target.closest('.h, .obj') && ['select', 'text'].includes(overlayTool())) { deferTap(e, pv); return; }
@@ -1272,7 +1275,7 @@ function startHandleDrag(e, pv, handle) {
   const hx = h.includes('e') ? 1 : h.includes('w') ? -1 : 0;
   const hy = h.includes('s') ? 1 : h.includes('n') ? -1 : 0;
   const isText = obj.type === 'text';
-  const keep = obj.type === 'image' || obj.type === 'qr' || isText;
+  const keep = obj.type === 'image' || obj.type === 'qr' || obj.type === 'mark' || isText; // marks keep their look: size only, never stretched
   const startPt = clientToBase(pv, e.clientX, e.clientY);
 
   drag(e, ev => {
@@ -1380,7 +1383,7 @@ function startDraw(e, pv, pt) {
 
 function startShape(e, pv, pt) {
   const kind = viewer.opts.shape.kind;
-  if (isSymbolKind(kind)) return placeMark(pv, pt);
+  if (isSymbolKind(kind)) return e.pointerType === 'touch' ? placeMark(pv, pt) : dragMark(e, pv, pt);
   const isLine = kind === 'line' || kind === 'arrow';
   const base = { ...viewer.opts.shape };
   const o = isLine
@@ -1474,6 +1477,89 @@ function startRectTool(e, pv, pt, kind) {
     const o = makeMarkup({ ...viewer.opts.markup, x: x0, y: y0, w: x1 - x0, h: y1 - y0, rects: use.map(r => ({ x: r.x - x0, y: r.y - y0, w: r.w, h: r.h })) });
     objectsOf(pv.id).push(o);
     commit({ pageIds: [pv.id] });
+  });
+}
+
+// Symbols (check, cross, dot, dash, date) are sized the way a rectangle is: press, drag, release. The size
+// follows the pointer but the shape's proportions never change, so the look is kept. A plain click still
+// drops the default size, and a finger drops it with a tap so the page can still be scrolled.
+function dragMark(e, pv, pt) {
+  const kind = viewer.opts.shape.kind;
+  if (kind === 'date') return dragDate(e, pv, pt);
+  const dash = kind === 'dash', aspect = dash ? 2.8 : 1;
+  const o = makeMark({ kind, color: viewer.opts.mark.color, w: aspect, h: 1, x: pt.x, y: pt.y });
+  objectsOf(pv.id).push(o);
+  const el = createObjectEl(o);
+  el.style.pointerEvents = 'none';
+  pv.objLayer.appendChild(el);
+  pv.objEls.set(o.id, el);
+  let moved = false;
+  drag(e, ev => {
+    const p = clientToBase(pv, ev.clientX, ev.clientY);
+    const dx = p.x - pt.x, dy = p.y - pt.y;
+    if (Math.hypot(dx, dy) * viewer.zoom > 4) moved = true;
+    if (!moved) return;
+    const w = Math.max(aspect, Math.abs(dx), Math.abs(dy) * aspect), h = w / aspect;
+    o.w = w; o.h = h;
+    o.x = dx < 0 ? pt.x - w : pt.x; o.y = dy < 0 ? pt.y - h : pt.y;
+    updateObjectEl(el, o);
+  }, () => {
+    if (!moved || o.w < 6) {
+      const size = dash ? 28 : 22;
+      o.w = size; o.h = dash ? 10 : size; o.x = pt.x - o.w / 2; o.y = pt.y - o.h / 2;
+      updateObjectEl(el, o);
+    }
+    el.style.pointerEvents = 'auto';
+    commit({ pageIds: [pv.id] });
+    setTool('select');
+    select({ pageId: pv.id, id: o.id });
+  });
+}
+
+// The date stamp is text, so dragging scales its font size: same idea, same untouched proportions.
+function dragDate(e, pv, pt) {
+  const ui = document.documentElement.lang === 'ar' ? 'ar' : 'en';
+  const st = { ...viewer.opts.date, iso: viewer.opts.date.iso || todayISO(), lang: viewer.opts.date.lang || ui };
+  const style = { ...viewer.textStyle };
+  let obj = null, el = null, base = null, last = null, moved = false;
+  const ready = ensureStyleReady(style.family, style.bold, style.italic).then(() => {
+    obj = makeText({ ...style, text: formatStamp(st, ui), dir: stampDir(st, ui), x: pt.x, y: pt.y, stamp: st, autoWidth: true });
+    layoutTextSync(obj); syncTextSize(obj);
+    base = { size: obj.size, w: obj.w, h: obj.h };
+    objectsOf(pv.id).push(obj);
+    el = createObjectEl(obj);
+    el.style.pointerEvents = 'none';
+    pv.objLayer.appendChild(el);
+    pv.objEls.set(obj.id, el);
+    if (last) apply(last);
+  });
+  function apply(p) {
+    if (!obj) return;
+    const dx = p.x - pt.x, dy = p.y - pt.y;
+    const k = Math.max(Math.abs(dx) / base.w, Math.abs(dy) / base.h);
+    obj.size = Math.max(6, Math.min(240, base.size * k));
+    syncTextSize(obj);
+    obj.x = dx < 0 ? pt.x - obj.w : pt.x; obj.y = dy < 0 ? pt.y - obj.h : pt.y;
+    updateObjectEl(el, obj);
+  }
+  drag(e, ev => {
+    const p = clientToBase(pv, ev.clientX, ev.clientY);
+    last = p;
+    if (Math.hypot(p.x - pt.x, p.y - pt.y) * viewer.zoom > 4) moved = true;
+    if (moved) apply(p);
+  }, async () => {
+    await ready;
+    if (!moved) {
+      // a click: the usual default size, with the text sitting on the clicked line
+      objectsOf(pv.id).splice(objectsOf(pv.id).indexOf(obj), 1);
+      el.remove(); pv.objEls.delete(obj.id);
+      placeText(pv, pt, formatStamp(st, ui), { dir: stampDir(st, ui), extra: { stamp: st, autoWidth: true } });
+      return;
+    }
+    el.style.pointerEvents = 'auto';
+    commit({ pageIds: [pv.id] });
+    setTool('select');
+    select({ pageId: pv.id, id: obj.id });
   });
 }
 
@@ -1633,7 +1719,26 @@ async function materializeSelection({ includeUnreadable = false } = {}) {
   return selectionItems();
 }
 
+// Phones only raise the on-screen keyboard for a field focused inside the touch itself. Placing or editing
+// text has to load page text and fonts first (the very first time that takes a moment), so the real field is
+// focused too late. A hidden field is focused right away, inside the tap; the real one then takes over and the
+// keyboard stays up.
+let kbProxy = null;
+function primeKeyboard() {
+  if (!matchMedia('(pointer: coarse)').matches) return;
+  if (!kbProxy) {
+    kbProxy = document.createElement('input');
+    kbProxy.type = 'text'; kbProxy.tabIndex = -1; kbProxy.setAttribute('aria-hidden', 'true'); kbProxy.autocomplete = 'off';
+    kbProxy.style.cssText = 'position:fixed;left:0;top:50%;width:1px;height:1px;opacity:0;border:0;padding:0;font-size:16px;pointer-events:none;';
+    document.body.appendChild(kbProxy);
+  }
+  try { kbProxy.focus({ preventScroll: true }); } catch { /* not focusable right now */ }
+  clearTimeout(primeKeyboard.t);
+  primeKeyboard.t = setTimeout(() => { if (document.activeElement === kbProxy) kbProxy.blur(); }, 2500);
+}
+
 async function editNative(pv, block) {
+  primeKeyboard();
   if (viewer.tool !== 'select') setTool('select');
   if (block.corrupt) hook('onToast', t('textLost'));
   await prepareBlock(block);
@@ -1645,6 +1750,7 @@ async function editNative(pv, block) {
 }
 
 async function placeNewText(pv, pt) {
+  primeKeyboard();
   setTool('select'); // one click, one text box: the next click selects instead of adding another
   const style = { ...viewer.textStyle };
   let x = pt.x, baseline = null, dir = 'auto', align = 'auto'; // direction follows the first letter typed
@@ -1732,6 +1838,7 @@ function readText(el) {
 }
 
 export async function startEdit(pv, obj, { created = false, fromNative = false } = {}) {
+  primeKeyboard();
   if (viewer.editing) { if (viewer.editing.obj === obj) return; endEdit(); }
   await ensureStyleReady(obj.family, obj.bold, obj.italic);
   const el = pv.objEls.get(obj.id) || (renderObjects(pv), pv.objEls.get(obj.id));
