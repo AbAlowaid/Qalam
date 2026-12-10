@@ -1,5 +1,5 @@
 import { createRequire } from 'module';
-const require = createRequire('/tmp/claude-1000/s/943202106052/scratchpad/deps/');
+const require = createRequire('/tmp/claude-1000/s/816967906895/scratchpad/deps/');
 const { chromium } = require('playwright');
 import { serve } from './server.mjs';
 const { server, port } = await serve();

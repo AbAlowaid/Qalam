@@ -1,9 +1,9 @@
 // Find (English, Arabic with folding, highlights, next/prev, Ctrl+F) and Print.
 import { createRequire } from 'module';
-const require = createRequire('/tmp/claude-1000/s/943202106052/scratchpad/deps/');
+const require = createRequire('/tmp/claude-1000/s/816967906895/scratchpad/deps/');
 const { chromium } = require('playwright');
 import { serve } from './server.mjs';
-const SP = '/tmp/claude-1000/s/943202106052/scratchpad/';
+const SP = '/tmp/claude-1000/s/816967906895/scratchpad/';
 const { server, port } = await serve();
 const browser = await chromium.launch({ executablePath: '/home/dxgam/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome', args: ['--no-sandbox'] });
 // make an Arabic PDF with Chromium itself

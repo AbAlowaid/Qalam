@@ -1,6 +1,6 @@
 // Page numbers (add, replace, undo) and the toast dismiss; export check.
 import { createRequire } from 'module';
-const require = createRequire('/tmp/claude-1000/s/943202106052/scratchpad/deps/');
+const require = createRequire('/tmp/claude-1000/s/816967906895/scratchpad/deps/');
 const { chromium } = require('playwright');
 import { serve } from './server.mjs';
 const { server, port } = await serve();
@@ -13,10 +13,10 @@ await page.goto(`http://localhost:${port}/index.html`);
 ok('page numbers button disabled with no document', await page.$eval('#pageNumsBtn', b => b.disabled));
 await page.setInputFiles('#fileInput', 'tests/samples/sample1.pdf'); await page.waitForSelector('.page-slot canvas'); await page.waitForTimeout(1200);
 const nums = () => page.evaluate(() => Object.values(window.__qalam.state.objects).flat().filter(o => o.pageNum).map(o => o.text));
-await page.click('#pageNumsBtn'); await page.waitForTimeout(400);
+await page.click('#pageNumsBtn'); await page.click('#pnApply'); await page.waitForTimeout(400);
 const n = await page.evaluate(() => window.__qalam.state.pages.length);
 ok('one number per page', (await nums()).length === n, (await nums()).join());
-await page.click('#pageNumsBtn'); await page.waitForTimeout(300);
+await page.click('#pageNumsBtn'); await page.click('#pnApply'); await page.waitForTimeout(300);
 ok('running again replaces, not stacks', (await nums()).length === n);
 await page.keyboard.press('Control+z'); await page.waitForTimeout(300);
 ok('undo removes the second run only (back to one set)', (await nums()).length === n);

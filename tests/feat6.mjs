@@ -1,7 +1,7 @@
 // Theme without flash, date stamps (calendar, format, language, digits), file rename and download name,
 // touch wording for Select all, installable app (manifest, icons, offline), zoom lock.
 import { createRequire } from 'module';
-const require = createRequire('/tmp/claude-1000/s/943202106052/scratchpad/deps/');
+const require = createRequire('/tmp/claude-1000/s/816967906895/scratchpad/deps/');
 const { chromium } = require('playwright');
 import fs from 'fs'; import path from 'path';
 import { serve } from './server.mjs';
@@ -34,17 +34,20 @@ const open = async p => { await p.setInputFiles('#fileInput', 'tests/samples/sam
   await p.goto(url); await open(p);
   await p.click('[data-tool=shape]'); await p.waitForTimeout(400);
   await p.click('.seg button[aria-label="Date"]'); await p.waitForTimeout(400);
-  ok('date controls appear', !!(await p.$('.date-input')) && !!(await p.$('.date-format')) && (await p.$$('.seg-text')).length === 3);
-  await p.fill('.date-input', '2026-12-09');
+  const dc = [!!(await p.$('.date-trigger')), !!(await p.$('.date-format')), (await p.$$('#contextbar .seg-text')).length];
+  ok('date controls appear', dc[0] && dc[1] && dc[2] === 3, JSON.stringify(dc));
+  await p.evaluate(() => { window.__qalam.viewer.opts.date.iso = '2026-12-09'; });
   await p.click('.seg-text button[aria-label="Hijri"]'); await p.waitForTimeout(300);
-  ok('Hijri shows day, month and year pickers', !!(await p.$('.date-day')) && !!(await p.$('.date-month')) && !!(await p.$('.date-year')));
-  const hy = await p.inputValue('.date-year'), hm = await p.inputValue('.date-month'), hd = await p.inputValue('.date-day');
-  ok('Hijri fields show the same day', hy === '1448' && hm === '6' && hd === '29', `${hy}/${hm}/${hd}`);
+  await p.click('.date-trigger'); await p.waitForTimeout(300);
+  ok('Hijri opens a real calendar grid with a selected day', (await p.$$('.cal-day:not(.blank)')).length >= 29 && (await p.$$('.cal-day[aria-selected="true"]')).length === 1);
+  const hy = await p.inputValue('.cal input'), hd = (await p.textContent('.cal-day[aria-selected="true"]')).trim();
+  ok('Hijri calendar shows the same day', hy === '1448' && hd === '29', `${hy}/${hd}`);
   ok('preview is Hijri', /AH$/.test(await p.textContent('.date-preview')), await p.textContent('.date-preview'));
-  await p.selectOption('.date-month', '7'); await p.waitForTimeout(200);
+  await p.click('.cal-head .btn >> nth=1'); await p.waitForTimeout(300); // next month
+  await p.click('.cal-day:not(.blank) >> nth=0'); await p.waitForTimeout(250);
   const iso = await p.evaluate(() => window.__qalam.viewer.opts.date.iso);
-  ok('picking a Hijri month moves the day', iso === '2026-12-10' || iso === '2026-12-09' || iso > '2026-12-09', iso);
-  await p.click('.seg-text button[aria-label="Gregorian"]'); await p.fill('.date-input', '2026-12-09');
+  ok('picking a Hijri day moves the date forward', iso > '2026-12-09', iso);
+  await p.click('.seg-text button[aria-label="Gregorian"]'); await p.evaluate(() => { window.__qalam.viewer.opts.date.iso = '2026-12-09'; });
   await p.click('.seg-text button[aria-label="العربية"]'); await p.click('.seg-text button[aria-label="Arabic-Indic numerals (١٢٣)"]'); await p.waitForTimeout(300);
   await p.selectOption('.date-format', 'full');
   const prev = await p.textContent('.date-preview');
@@ -120,7 +123,7 @@ const open = async p => { await p.setInputFiles('#fileInput', 'tests/samples/sam
   const p = await ctx.newPage(); watch(p);
   await p.goto(url + '?sw'); await p.waitForTimeout(500);
   await p.evaluate(() => navigator.serviceWorker.ready); await p.waitForTimeout(2500);
-  const cached = await p.evaluate(async () => (await (await caches.open('warraq-v1')).keys()).length);
+  const cached = await p.evaluate(async () => (await (await caches.open('warraq-v2')).keys()).length);
   ok('shell cached after first visit', cached >= 30, String(cached));
   await ctx.setOffline(true);
   await p.reload(); await p.waitForTimeout(1500);

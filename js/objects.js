@@ -14,11 +14,11 @@ const SVG = 'http://www.w3.org/2000/svg';
 
 export const DEFAULTS = {
   text: { family: 'arimo', size: 14, bold: false, italic: false, underline: false, color: '#000000', align: 'auto', dir: 'auto', lineHeight: 1.25, opacity: 1 },
-  draw: { stroke: '#17262E', width: 2.5, opacity: 1 },
+  draw: { stroke: '#000000', width: 2.5, opacity: 1 },
   // A shape can hold text: the same style fields as a text box, centered by default.
-  shape: { stroke: '#BF3B24', fill: null, width: 2, opacity: 1, text: '', family: 'arimo', size: 16, bold: false, italic: false, underline: false, color: '#17262E', align: 'center', dir: 'auto', lineHeight: 1.25 },
+  shape: { stroke: '#BF3B24', fill: null, width: 2, opacity: 1, text: '', family: 'arimo', size: 16, bold: false, italic: false, underline: false, color: '#000000', align: 'center', dir: 'auto', lineHeight: 1.25 },
   markup: { color: '#FFE45C', mode: 'highlight' },
-  mark: { color: '#17262E' },
+  mark: { color: '#000000' },
   link: { url: '' },
 };
 
@@ -51,6 +51,9 @@ export function makeMark(o = {}) {
 }
 
 // Symbols that sit in the Shapes tool beside the drawn shapes (circle is kept for older marks).
+// The colors every color row offers first: white, green, blue, red, black.
+export const BASIC_COLORS = ['#FFFFFF', '#1E7B4F', '#1F4E9C', '#BF3B24', '#000000'];
+
 export const SYMBOL_KINDS = ['check', 'cross', 'dot', 'dash', 'date'];
 export const isSymbolKind = k => SYMBOL_KINDS.includes(k);
 
@@ -62,6 +65,19 @@ export const MARK_PRIMS = {
   dash: [{ t: 'poly', pts: [[0.1, 0.5], [0.9, 0.5]] }],
 };
 export const markWidth = o => Math.max(1.4, Math.min(o.w, o.h) * 0.1);
+
+// The three corners of a triangle shape's outline, pulled in so the stroke (mitred corners) ends
+// exactly on the edge of the box. Pulled in about the incenter, which is exact for any triangle.
+export function trianglePts(o) {
+  const w = Math.max(o.w, 1), h = Math.max(o.h, 1);
+  const hw = o.stroke && o.width ? o.width / 2 : 0;
+  const V = [[w / 2, 0], [w, h], [0, h]];
+  const a = w, b = Math.hypot(w / 2, h), c = b, per = a + b + c;
+  const ix = (a * V[0][0] + b * V[1][0] + c * V[2][0]) / per, iy = (a * V[0][1] + b * V[1][1] + c * V[2][1]) / per;
+  const r = (w * h) / per;
+  const k = Math.max(0.04, (r - hw) / r);
+  return V.map(p => [ix + (p[0] - ix) * k, iy + (p[1] - iy) * k]);
+}
 
 // ---- Geometry ---------------------------------------------------------------
 
@@ -189,6 +205,8 @@ export function updateObjectEl(el, obj, { editing = false } = {}) {
         box.removeAttribute('contenteditable');
       }
       el.classList.toggle('is-empty', !obj.text);
+      el.classList.toggle('has-link', !!obj.link);
+      if (obj.link) el.title = obj.link; else el.removeAttribute('title');
       box.dataset.ph = obj.text ? '' : (el.dataset.ph || '');
       break;
     }
@@ -227,6 +245,10 @@ export function shapeInner(o) {
   if (o.kind === 'ellipse') {
     const ix = o.w * 0.146 + o.width * 0.6, iy = o.h * 0.146 + o.width * 0.6;
     return { x: ix, y: iy, w: Math.max(8, o.w - ix * 2), h: Math.max(8, o.h - iy * 2) };
+  }
+  if (o.kind === 'triangle') {
+    const pad = (o.width || 0) * 0.6 + 2;
+    return { x: o.w * 0.27 + pad, y: o.h * 0.4 + pad, w: Math.max(8, o.w * 0.46 - pad * 2), h: Math.max(8, o.h * 0.52 - pad * 2) };
   }
   const pad = (o.width || 0) + 4;
   return { x: pad, y: pad, w: Math.max(8, o.w - pad * 2), h: Math.max(8, o.h - pad * 2) };
@@ -279,6 +301,7 @@ function drawSvg(svg, o) {
     const sw = o.width, hw = sw / 2;
     const common = { fill: o.fill || 'none', stroke: o.stroke || 'none', 'stroke-width': o.stroke ? sw : 0 };
     if (o.kind === 'ellipse') svg.appendChild(svgEl('ellipse', { cx: o.w / 2, cy: o.h / 2, rx: Math.max(0.5, o.w / 2 - hw), ry: Math.max(0.5, o.h / 2 - hw), ...common }));
+    else if (o.kind === 'triangle') svg.appendChild(svgEl('polygon', { points: trianglePts(o).map(p => `${n2(p[0])},${n2(p[1])}`).join(' '), 'stroke-linejoin': 'miter', ...common }));
     else svg.appendChild(svgEl('rect', { x: hw, y: hw, width: Math.max(0.5, o.w - sw), height: Math.max(0.5, o.h - sw), ...common }));
   } else if (o.type === 'markup') {
     for (const r of o.rects) {

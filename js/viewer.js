@@ -8,7 +8,7 @@ import { state, on, commit, uid, objectsOf, findObject, undo, redo, addAsset } f
 import { removeBackground } from './bgremove.js';
 import { t } from './i18n.js';
 import {
-  makeText, makePath, makeShape, makeMarkup, makeLink, makeMark, makeImage, DEFAULTS, isSymbolKind,
+  makeText, makePath, makeShape, makeMarkup, makeLink, makeMark, makeImage, DEFAULTS, isSymbolKind, BASIC_COLORS,
   createObjectEl, updateObjectEl, scaleGeometry, fitPathBounds, corners, aabb, rotPoint, syncTextSize, shapeInner, shapeTextObj,
 } from './objects.js';
 import { layoutTextSync, effectiveDir, physicalAlign } from './textlayout.js';
@@ -68,12 +68,18 @@ export function initViewer(ws, pagesContainer) {
   }, { passive: true });
 
   workspace.addEventListener('wheel', e => {
+    stopMomentum();
     if (!e.ctrlKey) return;
     e.preventDefault();
-    setZoom(viewer.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1), { clientX: e.clientX, clientY: e.clientY });
+    // A wheel notch is about 15%, a trackpad pinch is proportional; either one glides to its target.
+    const lineScale = e.deltaMode === 1 ? 16 : 1;
+    const d = Math.max(-80, Math.min(80, e.deltaY * lineScale));
+    const base = zoomAnim.raf ? zoomAnim.target : viewer.zoom;
+    setZoom(base * Math.exp(-d * 0.0026), { clientX: e.clientX, clientY: e.clientY }, { smooth: true });
   }, { passive: false });
 
   initPinch(ws);
+  initPan(ws);
   window.addEventListener('keydown', onKeyDown);
   document.addEventListener('pointerdown', e => {
     // Clicking outside the page (toolbars aside) finishes text editing.
@@ -126,9 +132,13 @@ export function syncPages() {
     }
   }
   const frag = document.createDocumentFragment();
+  const arrive = viewer.pageViews.size > 0; // pages added to an open document rise into place
   state.pages.forEach((p, i) => {
     let pv = viewer.pageViews.get(p.id);
-    if (!pv) { pv = createPageView(p); viewer.pageViews.set(p.id, pv); observer.observe(pv.slot); }
+    if (!pv) {
+      pv = createPageView(p); viewer.pageViews.set(p.id, pv); observer.observe(pv.slot);
+      if (arrive) { pv.slot.classList.add('page-new'); pv.slot.addEventListener('animationend', () => pv.slot.classList.remove('page-new'), { once: true }); }
+    }
     pv.index = i;
     pv.page = p;
     layoutPage(pv);
@@ -236,6 +246,7 @@ async function renderPage(pv) {
   pv.canvas.classList.add('ready');
   pv.rendered = true;
   pv.renderTask = null;
+  hook('onPageRendered', pv);
   if (objectsOf(pv.id).some(o => o.replaces && o.replaces.uniform === false)) renderObjects(pv);
   loadPageText(pv);
 }
@@ -435,43 +446,168 @@ function pageFromPoint(cx, cy) {
 // Zoom and scrolling
 // ---------------------------------------------------------------------------
 
-export function setZoom(z, anchor) {
-  z = Math.max(MIN_Z, Math.min(MAX_Z, z));
-  if (Math.abs(z - viewer.zoom) < 0.0005) return;
+// The point of the document under the pointer, as a fraction of the page it is over. Zooming keeps
+// that fraction under the pointer, so the page grows around the cursor instead of drifting away from it.
+function anchorAt(cx, cy) {
+  let best = null, bd = Infinity;
+  for (const pv of viewer.pageViews.values()) {
+    const r = pv.frame.getBoundingClientRect();
+    if (!r.width || !r.height) continue;
+    const d = cy < r.top ? r.top - cy : cy > r.bottom ? cy - r.bottom : 0;
+    if (d < bd) { bd = d; best = { pv, r }; if (d === 0) break; }
+  }
+  if (!best) return null;
+  return { pv: best.pv, fx: (cx - best.r.left) / best.r.width, fy: (cy - best.r.top) / best.r.height, cx, cy };
+}
+
+const zoomAnim = { raf: 0, target: 1, anchor: null };
+
+function applyZoom(z, anchor) {
   const ws = workspace;
-  const rect = ws.getBoundingClientRect();
-  const ax = anchor ? anchor.clientX - rect.left : rect.width / 2;
-  const ay = anchor ? anchor.clientY - rect.top : rect.height / 2;
-  const sx = (ws.scrollLeft + ax) / viewer.zoom, sy = (ws.scrollTop + ay) / viewer.zoom;
   viewer.zoom = z;
   for (const pv of viewer.pageViews.values()) layoutPage(pv);
-  ws.scrollLeft = sx * z - ax;
-  ws.scrollTop = sy * z - ay;
+  if (anchor) {
+    const r = anchor.pv.frame.getBoundingClientRect();
+    ws.scrollLeft += r.left + anchor.fx * r.width - anchor.cx;
+    ws.scrollTop += r.top + anchor.fy * r.height - anchor.cy;
+  }
   clearTimeout(setZoom.t);
   setZoom.t = setTimeout(() => { for (const pv of viewer.pageViews.values()) if (pv.visible) renderPage(pv); }, 120);
   updateSelBox();
   hook('onZoom', z);
 }
 
-export function fitWidth() {
+function stepZoom() {
+  zoomAnim.raf = 0;
+  const cur = viewer.zoom, tgt = zoomAnim.target;
+  let next = Math.exp(Math.log(cur) + (Math.log(tgt) - Math.log(cur)) * 0.3);
+  if (Math.abs(next - tgt) / tgt < 0.003) next = tgt;
+  applyZoom(next, zoomAnim.anchor);
+  if (next !== tgt) zoomAnim.raf = requestAnimationFrame(stepZoom);
+}
+
+// anchor: { clientX, clientY } of the point that stays put (the middle of the view when omitted).
+// smooth: glide to the new zoom instead of jumping (buttons, keys, the wheel).
+export function setZoom(z, anchor, { smooth = false } = {}) {
+  z = Math.max(MIN_Z, Math.min(MAX_Z, z));
+  const ws = workspace;
+  const rect = ws.getBoundingClientRect();
+  const a = anchorAt(anchor ? anchor.clientX : rect.left + ws.clientLeft + ws.clientWidth / 2, anchor ? anchor.clientY : rect.top + ws.clientHeight / 2);
+  if (!smooth) {
+    if (zoomAnim.raf) { cancelAnimationFrame(zoomAnim.raf); zoomAnim.raf = 0; }
+    if (Math.abs(z - viewer.zoom) < 0.0005) return;
+    applyZoom(z, a);
+    return;
+  }
+  zoomAnim.target = z; zoomAnim.anchor = a;
+  if (Math.abs(z - viewer.zoom) < 0.0005 && !zoomAnim.raf) return;
+  if (!zoomAnim.raf) zoomAnim.raf = requestAnimationFrame(stepZoom);
+}
+
+export function zoomBy(f) { setZoom((zoomAnim.raf ? zoomAnim.target : viewer.zoom) * f, null, { smooth: true }); }
+
+// ---- Moving around the page ---------------------------------------------------------------
+// Hold Space (any tool) or Shift (Select tool) and drag, drag with the middle button, or drag the
+// grey desk around the pages. A quick flick keeps gliding for a moment.
+let momentum = 0;
+function stopMomentum() { if (momentum) { cancelAnimationFrame(momentum); momentum = 0; } }
+
+function initPan(ws) {
+  let space = false, shift = false;
+  const sync = () => ws.classList.toggle('pan-ready', !viewer.editing && (space || (shift && viewer.tool === 'select')));
+  const busy = () => { const a = document.activeElement; return !!(viewer.editing || isEditable(a) || (a && a.closest && a.closest('select, dialog'))); };
+  window.addEventListener('keydown', e => {
+    if (e.key === ' ' || e.code === 'Space') {
+      if (space) { e.preventDefault(); return; }
+      if (e.ctrlKey || e.metaKey || e.altKey || busy() || !state.pages.length) return;
+      const a = document.activeElement;
+      if (a && a.closest && a.closest('button, a[href], summary')) a.blur(); // so letting go of Space cannot press a button
+      space = true; e.preventDefault(); sync();
+    } else if (e.key === 'Shift' && !e.repeat) { shift = true; sync(); }
+  });
+  window.addEventListener('keyup', e => {
+    if (e.key === ' ' || e.code === 'Space') space = false;
+    else if (e.key === 'Shift') shift = false;
+    sync();
+  });
+  window.addEventListener('blur', () => { space = shift = false; sync(); });
+  viewer.hooks.onPanSync = sync;
+
+  ws.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'touch' || !state.pages.length) return;
+    const middle = e.button === 1;
+    if (e.button !== 0 && !middle) return;
+    stopMomentum();
+    // the scrollbars are not the page: leave them to the browser
+    const r = ws.getBoundingClientRect();
+    const x = e.clientX - r.left - ws.clientLeft, y = e.clientY - r.top - ws.clientTop;
+    if (x < 0 || y < 0 || x >= ws.clientWidth || y >= ws.clientHeight) return;
+    if (viewer.editing && viewer.editing.el.contains(e.target)) return;
+    let want = middle || space;
+    if (!want && e.shiftKey && !e.ctrlKey && !e.metaKey && viewer.tool === 'select' && !e.target.closest('.h, .obj')) {
+      const pv = pageFromPoint(e.clientX, e.clientY);
+      want = !pv || !blockAt(pv, clientToBase(pv, e.clientX, e.clientY));
+    }
+    if (!want && !e.target.closest('.page-frame')) want = true; // the desk around the pages
+    if (!want) return;
+    e.preventDefault(); e.stopPropagation();
+    startPan(e);
+  }, true);
+}
+
+function startPan(e) {
+  const ws = workspace;
+  let lx = e.clientX, ly = e.clientY, lt = performance.now(), vx = 0, vy = 0;
+  ws.classList.add('panning');
+  dragging = true;
+  for (const pv of viewer.pageViews.values()) clearHover(pv);
+  const move = ev => {
+    const dx = ev.clientX - lx, dy = ev.clientY - ly, now = performance.now(), dt = Math.max(1, now - lt);
+    ws.scrollLeft -= dx; ws.scrollTop -= dy;
+    vx = vx * 0.5 + (dx / dt) * 0.5; vy = vy * 0.5 + (dy / dt) * 0.5;
+    lx = ev.clientX; ly = ev.clientY; lt = now;
+  };
+  const up = () => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', up);
+    ws.classList.remove('panning');
+    dragging = false;
+    if (performance.now() - lt > 70 || Math.hypot(vx, vy) < 0.2) return;
+    let last = performance.now();
+    const glide = now => {
+      const dt = Math.min(48, now - last); last = now;
+      ws.scrollLeft -= vx * dt; ws.scrollTop -= vy * dt;
+      const k = Math.pow(0.0035, dt / 1000);
+      vx *= k; vy *= k;
+      momentum = Math.hypot(vx, vy) > 0.02 ? requestAnimationFrame(glide) : 0;
+    };
+    momentum = requestAnimationFrame(glide);
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', up);
+}
+
+export function fitWidth(opts) {
   if (!state.pages.length) return;
   const maxW = Math.max(...state.pages.map(p => dim(p).w));
   const avail = workspace.clientWidth - (window.innerWidth <= 860 ? 24 : 56);
-  setZoom(Math.min(2, avail / maxW));
+  setZoom(Math.min(2, avail / maxW), null, opts);
 }
-export function fitPage() {
+export function fitPage(opts) {
   if (!state.pages.length) return;
   const p = state.pages[Math.max(0, viewer.currentPage)];
   const d = dim(p);
   const aw = workspace.clientWidth - 40, ah = workspace.clientHeight - 40;
-  setZoom(Math.min(aw / d.w, ah / d.h, 2));
+  setZoom(Math.min(aw / d.w, ah / d.h, 2), null, opts);
 }
 
-export function scrollToPage(i) {
+export function scrollToPage(i, { smooth = false } = {}) {
   const p = state.pages[i];
   if (!p) return;
   const pv = viewer.pageViews.get(p.id);
-  if (pv) workspace.scrollTo({ top: pv.slot.offsetTop - 12, behavior: 'auto' });
+  if (pv) workspace.scrollTo({ top: pv.slot.offsetTop - 12, behavior: smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'auto' });
 }
 
 function updateCurrentPage() {
@@ -549,6 +685,7 @@ export function select(sel) {
   viewer.selAll = null;
   announce();
   if (sel && sel.id && !viewer.editing) focusObject(sel);
+  if (!sel) { const a = document.activeElement; if (a && a.classList && a.classList.contains('obj')) a.blur(); } // no stray focus ring on what was just deselected
 }
 
 // Select several items at once (raw items as stored in viewer.multi).
@@ -593,6 +730,64 @@ export function refreshSelection() {
 
 function clearSelBoxes() { for (const pv of viewer.pageViews.values()) pv.uiLayer.replaceChildren(); }
 
+// The box around several selected items that sit on one page; its corners resize them all together.
+function groupBox() {
+  if (viewer.multi.length < 2) return null;
+  const items = selectionItems();
+  if (items.length < 2 || items.some(i => i.pageId !== items[0].pageId)) return null;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const it of items) {
+    const bb = it.obj ? aabb(it.obj) : { x: it.block.x, y: it.block.y, w: it.block.w, h: it.block.h };
+    x0 = Math.min(x0, bb.x); y0 = Math.min(y0, bb.y); x1 = Math.max(x1, bb.x + bb.w); y1 = Math.max(y1, bb.y + bb.h);
+  }
+  return { pageId: items[0].pageId, x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+// Dragging a corner of the group box scales every selected item about the opposite corner:
+// positions, sizes, text size and line widths all grow by the same factor, so the layout holds its shape.
+async function startGroupScale(e, pv, handle) {
+  e.preventDefault(); e.stopPropagation();
+  let released = false;
+  const mark = () => { released = true; };
+  window.addEventListener('pointerup', mark, { once: true });
+  if (selectionItems().some(i => i.block)) await materializeSelection();
+  window.removeEventListener('pointerup', mark);
+  if (released) return;
+  const items = selectionItems().filter(i => i.obj && i.pageId === pv.id);
+  const gb = groupBox();
+  if (items.length < 2 || !gb) return;
+  const h = handle.dataset.h;
+  const hx = h.includes('e') ? 1 : -1, hy = h.includes('s') ? 1 : -1;
+  const anchor = { x: hx === 1 ? gb.x : gb.x + gb.w, y: hy === 1 ? gb.y : gb.y + gb.h };
+  const startPt = clientToBase(pv, e.clientX, e.clientY);
+  const snaps = items.map(({ obj: o }) => ({
+    o, w: o.w, h: o.h, size: o.size, width: o.width, auto: o.autoWidth,
+    pts: o.pts && o.pts.map(p => p.slice()), rects: o.rects && o.rects.map(r => ({ ...r })),
+    c: { x: o.x + o.w / 2, y: o.y + o.h / 2 },
+  }));
+  let changed = false;
+  drag(e, ev => {
+    const pt = clientToBase(pv, ev.clientX, ev.clientY);
+    let k = Math.max((gb.w + hx * (pt.x - startPt.x)) / gb.w, (gb.h + hy * (pt.y - startPt.y)) / gb.h);
+    k = Math.max(0.08, k);
+    for (const g of snaps) {
+      const o = g.o;
+      o.w = g.w * k; o.h = g.h * k;
+      if (g.pts) o.pts = g.pts.map(p => [p[0] * k, p[1] * k]);
+      if (g.rects) o.rects = g.rects.map(r => ({ x: r.x * k, y: r.y * k, w: r.w * k, h: r.h * k }));
+      if ((o.type === 'path' || o.type === 'shape') && g.width != null) o.width = Math.max(o.type === 'shape' && g.width === 0 ? 0 : 0.5, Math.round(g.width * k * 10) / 10);
+      if (o.type === 'text' || (o.type === 'shape' && o.text)) o.size = Math.max(4, Math.round(g.size * k * 10) / 10);
+      if (o.type === 'text') { if (!g.auto) o.w = g.w * k; syncTextSize(o); }
+      o.x = anchor.x + (g.c.x - anchor.x) * k - o.w / 2;
+      o.y = anchor.y + (g.c.y - anchor.y) * k - o.h / 2;
+      const el = pv.objEls.get(o.id);
+      if (el) updateObjectEl(el, o);
+    }
+    changed = true;
+    updateSelBox();
+  }, () => { if (changed) { commit({ pageIds: [pv.id] }); refreshSelection(); } });
+}
+
 function handleDefs(obj) {
   if (obj.type === 'path' && (obj.kind === 'line' || obj.kind === 'arrow')) return null;
   if (obj.type === 'text') return ['w', 'e', 'nw', 'ne', 'sw', 'se', 'rot'];
@@ -616,6 +811,20 @@ export function updateSelBox() {
         box.style.cssText = `left:${o.x}px;top:${o.y}px;width:${o.w}px;height:${o.h}px;transform:rotate(${o.rot || 0}deg);`;
       }
       pv.uiLayer.appendChild(box);
+    }
+    const gb = groupBox();
+    const gpv = gb && viewer.pageViews.get(gb.pageId);
+    if (gpv && !viewer.editing) {
+      const box = document.createElement('div');
+      box.className = 'sel group';
+      box.style.cssText = `left:${gb.x}px;top:${gb.y}px;width:${gb.w}px;height:${gb.h}px;`;
+      for (const [k, [px, py]] of Object.entries({ nw: [0, 0], ne: [100, 0], se: [100, 100], sw: [0, 100] })) {
+        const h = document.createElement('div');
+        h.className = 'h'; h.dataset.h = k; h.dataset.g = '1';
+        h.style.left = px + '%'; h.style.top = py + '%';
+        box.appendChild(h);
+      }
+      gpv.uiLayer.appendChild(box);
     }
     return;
   }
@@ -820,7 +1029,7 @@ function onPointerDown(e, pv, fromTap = false) {
   if (tool === 'text') {
     if (objEl) {
       const obj = objectsOf(pv.id).find(o => o.id === objEl.dataset.id);
-      if (obj && obj.type === 'text') { e.preventDefault(); select({ pageId: pv.id, id: obj.id }); startEdit(pv, obj); return; }
+      if (obj && obj.type === 'text') { e.preventDefault(); setTool('select'); select({ pageId: pv.id, id: obj.id }); startEdit(pv, obj); return; }
       if (obj) { select({ pageId: pv.id, id: obj.id }); startMove(e, pv, obj); setTool('select'); return; }
     }
     e.preventDefault();
@@ -994,6 +1203,7 @@ function startNativeDrag(e, pv, block) {
 // ---- Resize / rotate / endpoints ---------------------------------------------
 
 function startHandleDrag(e, pv, handle) {
+  if (handle.dataset.g) { startGroupScale(e, pv, handle); return; }
   const sel = getSelection();
   if (!sel) return;
   const obj = sel.obj;
@@ -1250,6 +1460,8 @@ function startRectTool(e, pv, pt, kind) {
       objectsOf(pv.id).push(o);
       commit({ pageIds: [pv.id] });
       select({ pageId: pv.id, id: o.id });
+      setTool('select');
+      select({ pageId: pv.id, id: o.id });
       return;
     }
     const o = makeMarkup({ ...viewer.opts.markup, x: x0, y: y0, w: x1 - x0, h: y1 - y0, rects: use.map(r => ({ x: r.x - x0, y: r.y - y0, w: r.w, h: r.h })) });
@@ -1415,6 +1627,7 @@ async function materializeSelection({ includeUnreadable = false } = {}) {
 }
 
 async function editNative(pv, block) {
+  if (viewer.tool !== 'select') setTool('select');
   if (block.corrupt) hook('onToast', t('textLost'));
   await prepareBlock(block);
   const obj = materialize(pv, block);
@@ -1425,8 +1638,9 @@ async function editNative(pv, block) {
 }
 
 async function placeNewText(pv, pt) {
+  setTool('select'); // one click, one text box: the next click selects instead of adding another
   const style = { ...viewer.textStyle };
-  let x = pt.x, baseline = null, dir = 'auto', align = 'auto';
+  let x = pt.x, baseline = null, dir = 'auto', align = 'auto'; // direction follows the first letter typed
   if (!pv.blocks) await loadPageText(pv);
   const blocks = pv.blocks || [];
   // 1. beside a line of text: continue on its baseline with its look
@@ -1453,7 +1667,6 @@ async function placeNewText(pv, pt) {
   if (near) {
     await prepareBlock(near.b);
     Object.assign(style, styleFromBlock(pv, near.b));
-    dir = near.b.dir;
     if (near.kind === 'line') {
       baseline = near.l.y;
       if (Math.abs(pt.x - near.b.x) < 14) x = near.b.x;
@@ -1541,6 +1754,11 @@ export async function startEdit(pv, obj, { created = false, fromNative = false }
   };
   sess.onKey = ev => {
     if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); endEdit(); }
+    else if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && 'biu'.includes(ev.key.toLowerCase()) && ev.key.length === 1) {
+      ev.preventDefault();
+      const k = { b: 'bold', i: 'italic', u: 'underline' }[ev.key.toLowerCase()];
+      patchSelection({ [k]: !obj[k] });
+    }
     else if (ev.key === 'Enter' && !(txt.contentEditable === 'plaintext-only')) {
       ev.preventDefault();
       document.execCommand('insertText', false, '\n');
@@ -2016,6 +2234,7 @@ function onKeyDown(e) {
   if (target.closest && target.closest('dialog')) return;               // dialogs keep their own keys
   if (viewer.editing && viewer.editing.el.contains(target)) return;     // the text being typed keeps its own undo and selection
   if (isEditable(target)) return;                                        // fields keep theirs
+  if ((key === '?' || key === '\u061F') && !mod) { e.preventDefault(); hook('onShortcuts'); return; }
   if (!state.pages.length) return;
 
   // Undo and redo work wherever the keyboard happens to be (toolbar buttons, sliders, the page).
@@ -2045,9 +2264,21 @@ function onKeyDown(e) {
       e.preventDefault(); window.dispatchEvent(new Event('qalam:print')); // nothing to duplicate: print the document
       return;
     }
-    if (key === '=' || key === '+') { e.preventDefault(); setZoom(viewer.zoom * 1.15); return; }
-    if (key === '-') { e.preventDefault(); setZoom(viewer.zoom / 1.15); return; }
-    if (key === '0') { e.preventDefault(); fitWidth(); return; }
+    if (key === '=' || key === '+') { e.preventDefault(); zoomBy(1.2); return; }
+    if (key === '-') { e.preventDefault(); zoomBy(1 / 1.2); return; }
+    if (key === '0') { e.preventDefault(); fitWidth({ smooth: true }); return; }
+    if (key === '1') { e.preventDefault(); setZoom(1, null, { smooth: true }); return; }
+    if ((key === 'b' || key === 'i' || key === 'u') && !e.shiftKey && !e.altKey) {
+      const its = selectionItems();
+      if (its.some(i => i.block || (i.obj && i.obj.type === 'text'))) {
+        e.preventDefault();
+        const k = { b: 'bold', i: 'italic', u: 'underline' }[key];
+        const first = its[0];
+        patchSelection({ [k]: !(first.obj ? first.obj[k] : (first.block && k === 'bold' ? blockStyle(first).bold : k === 'italic' ? blockStyle(first).italic : false)) });
+      }
+      return;
+    }
+    if (key === ']' || key === '[') { if (selectionItems().length) { e.preventDefault(); reorderSelection(key === ']'); } return; }
     return;
   }
 
@@ -2081,8 +2312,8 @@ function onKeyDown(e) {
     nudge.timer = setTimeout(flushNudge, 350);
     return;
   }
-  if (key === '+' || key === '=') { setZoom(viewer.zoom * 1.15); return; }
-  if (key === '-') { setZoom(viewer.zoom / 1.15); return; }
+  if (key === '+' || key === '=') { zoomBy(1.2); return; }
+  if (key === '-') { zoomBy(1 / 1.2); return; }
   const map = { v: 'select', t: 'text', p: 'draw', h: 'markup', r: 'shape', i: 'image', s: 'sign', l: 'link' };
   const tool = map[key && key.toLowerCase()];
   if (tool && !e.altKey) { hook('onToolKey', tool); }
@@ -2116,3 +2347,70 @@ function onPasteEvent(e) {
 }
 document.addEventListener('copy', onCopyEvent);
 document.addEventListener('paste', onPasteEvent);
+
+
+// ---------------------------------------------------------------------------
+// Colors of the document
+// ---------------------------------------------------------------------------
+
+const rgbOf = hex => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
+const colorDist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+// The colors that carry a page: bucket the page's pixels, ignore greys and paper, merge near neighbours,
+// and keep the biggest clusters that are not just the basic colors again.
+function pageColors(pv) {
+  const key = pv.renderKey + ':' + pv.canvas.width;
+  if (pv.docColorKey === key) return pv.docColors;
+  const c = pv.canvas;
+  const W = 400, H = Math.max(8, Math.round(W * c.height / c.width));
+  const tmp = document.createElement('canvas');
+  tmp.width = W; tmp.height = H;
+  const g = tmp.getContext('2d', { willReadFrequently: true });
+  g.imageSmoothingEnabled = false; // real pixels only: smoothing would invent in-between colors along every text edge
+  g.drawImage(c, 0, 0, W, H);
+  let d;
+  try { d = g.getImageData(0, 0, W, H).data; } catch { return []; }
+  const buckets = new Map();
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] < 200) continue;
+    const r = d[i], gr = d[i + 1], b = d[i + 2];
+    const chroma = Math.max(r, gr, b) - Math.min(r, gr, b);
+    if (chroma < 40) continue;
+    if (Math.min(r, gr, b) > 190) continue; // pale tints and anti-aliased edges are not the document's colors
+    const k = ((r >> 4) << 8) | ((gr >> 4) << 4) | (b >> 4);
+    const e = buckets.get(k) || { n: 0, r: 0, g: 0, b: 0, w: 0 };
+    e.n++; e.r += r; e.g += gr; e.b += b; e.w += 1 + chroma / 64;
+    buckets.set(k, e);
+  }
+  const clusters = [];
+  for (const e of [...buckets.values()].sort((a, b) => b.w - a.w)) {
+    const m = [e.r / e.n, e.g / e.n, e.b / e.n];
+    const hit = clusters.find(cl => colorDist(cl.c, m) < 66);
+    if (hit) { hit.n += e.n; hit.w += e.w; } // the cluster keeps its heaviest bucket's color, the real ink rather than an average with its edges
+    else clusters.push({ c: m, n: e.n, w: e.w });
+  }
+  const basics = BASIC_COLORS.map(rgbOf);
+  const total = W * H;
+  const out = clusters
+    .filter(cl => cl.n / total >= 0.0008 && basics.every(b => colorDist(cl.c, b) > 26))
+    .sort((a, b) => b.w - a.w)
+    .map(cl => '#' + cl.c.map(v => Math.round(v).toString(16).padStart(2, '0')).join('').toUpperCase());
+  pv.docColorKey = key;
+  pv.docColors = out;
+  return out;
+}
+
+// Up to `max` colors that stand out in the page being looked at (or the nearest drawn page).
+export function documentColors(max = 3) {
+  const order = [viewer.currentPage];
+  for (let k = 1; k < state.pages.length; k++) { order.push(viewer.currentPage + k, viewer.currentPage - k); }
+  for (const i of order) {
+    const p = state.pages[i];
+    const pv = p && viewer.pageViews.get(p.id);
+    if (!pv || !pv.rendered || pv.canvas.width < 8) continue;
+    const cols = pageColors(pv);
+    if (cols.length) return cols.slice(0, max);
+    if (i !== viewer.currentPage && Math.abs(i - viewer.currentPage) > 3) break;
+  }
+  return [];
+}

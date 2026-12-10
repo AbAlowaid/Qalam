@@ -1,5 +1,5 @@
 import { createRequire } from 'module';
-const require = createRequire('/tmp/claude-1000/s/943202106052/scratchpad/deps/');
+const require = createRequire('/tmp/claude-1000/s/816967906895/scratchpad/deps/');
 const { chromium } = require('playwright');
 import { serve } from './server.mjs';
 const { server, port } = await serve();
@@ -18,7 +18,7 @@ for (const [name, vp] of [['phone 390x780', { width: 390, height: 780 }], ['phon
   }
   // states with a selection: a picture (background removal), several texts, text with the font picker
   const audit = label => page.evaluate(() => [...document.querySelectorAll('#contextbar button, #contextbar select, #contextbar input:not([hidden])')].filter(e => e.getClientRects().length).map(e => { const b = e.getBoundingClientRect(); return { id: e.id || e.getAttribute('aria-label') || e.textContent.trim().slice(0, 18), w: Math.round(b.width), h: Math.round(b.height) }; }).filter(x => x.w < 44 || x.h < 44)).then(r => r.forEach(x => small.push(`${label}: ${x.id} ${x.w}x${x.h}`)));
-  await page.setInputFiles('#imageInput', '/tmp/claude-1000/s/943202106052/scratchpad/bgtest.png'); await page.waitForTimeout(500);
+  await page.setInputFiles('#imageInput', '/tmp/claude-1000/s/816967906895/scratchpad/bgtest.png'); await page.waitForTimeout(500);
   await audit('picture selected');
   await page.tap('#contextbar button:has-text("Remove background")'); await page.waitForTimeout(900);
   await audit('picture after removal');

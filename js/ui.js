@@ -9,10 +9,13 @@ import {
   viewer, setTool, setToolOpts, select, getSelection, patchSelection, commitNow, deleteSelection,
   duplicateSelection, reorderSelection, rotateSelection, setZoom, fitWidth, fitPage, endEdit, flushNudge,
   selectionItems, blockStyle, setMultiMode, selectAll, removeImageBackground, restoreImageBackground, normalizeUrl, editShapeText,
+  zoomBy, documentColors,
 } from './viewer.js';
-import { SYMBOL_KINDS, isSymbolKind } from './objects.js';
+import { SYMBOL_KINDS, isSymbolKind, BASIC_COLORS } from './objects.js';
+import { effectiveDir, physicalAlign } from './textlayout.js';
+import { openCalendar, closeCalendar } from './calendar.js';
 import { canInstall, install, isIOS, onInstallChange } from './pwa.js';
-import { todayISO, isValidISO, hijriOf, hijriToISO, hijriMonthDays, monthName, formatStamp, formatsFor, stampDir } from './datefmt.js';
+import { todayISO, formatStamp, formatsFor, stampDir } from './datefmt.js';
 import { markCurrent, scrollThumbIntoView } from './thumbs.js';
 
 const $ = id => document.getElementById(id);
@@ -121,10 +124,10 @@ function initZoom() {
   buildZoomSelect();
   sel.addEventListener('change', () => {
     const v = sel.value;
-    if (v === 'fitw') fitWidth(); else if (v === 'fitp') fitPage(); else if (v !== 'custom') setZoom(Number(v));
+    if (v === 'fitw') fitWidth({ smooth: true }); else if (v === 'fitp') fitPage({ smooth: true }); else if (v !== 'custom') setZoom(Number(v), null, { smooth: true });
   });
-  $('zoomInBtn').addEventListener('click', () => setZoom(viewer.zoom * 1.2));
-  $('zoomOutBtn').addEventListener('click', () => setZoom(viewer.zoom / 1.2));
+  $('zoomInBtn').addEventListener('click', () => zoomBy(1.2));
+  $('zoomOutBtn').addEventListener('click', () => zoomBy(1 / 1.2));
   viewer.hooks.onZoom = syncZoom;
 }
 
@@ -132,7 +135,7 @@ function initZoom() {
 // Context bar
 // ---------------------------------------------------------------------------
 
-const PALETTE = ['#17262E', '#000000', '#BF3B24', '#1F4E9C', '#1E7B4F', '#FFFFFF'];
+const PALETTE = BASIC_COLORS; // white, green, blue, red, black
 const MARK_COLORS = ['#FFE45C', '#8FE388', '#FF9EC0', '#8FD3FF'];
 
 let syncers = [];
@@ -187,18 +190,28 @@ function segment(items, get, set, label) {
   return wrap;
 }
 
-function swatches(colors, get, set, label, { allowNone = false } = {}) {
+// A color row: the five basic colors, then up to three colors that stand out in the document being
+// edited (round chips), then "any color". allowNone adds a "no fill" chip first.
+function swatches(colors, get, set, label, { allowNone = false, docs = true } = {}) {
   const wrap = el('div', 'swatch-row', { role: 'group', 'aria-label': label });
   const items = [];
   if (allowNone) items.push(null);
   items.push(...colors);
-  const btns = items.map(c => {
-    const b = el('button', 'swatch' + (c === null ? ' none' : ''), { type: 'button', title: c === null ? t('noFill') : c, 'aria-label': c === null ? t('noFill') : c });
-    if (c !== null) b.style.setProperty('--sw', c); else b.style.setProperty('--sw', 'transparent');
+  const mk = (c, cls, title) => {
+    const b = el('button', cls, { type: 'button', title, 'aria-label': title });
+    b.style.setProperty('--sw', c === null ? 'transparent' : c);
     b.addEventListener('click', () => { set(c); sync(); refocus(); });
-    wrap.appendChild(b);
     return { b, c };
-  });
+  };
+  const btns = items.map(c => mk(c, 'swatch' + (c === null ? ' none' : ''), c === null ? t('noFill') : c));
+  btns.forEach(x => wrap.appendChild(x.b));
+  const dc = docs ? documentColors(3).filter(c => !colors.some(x => x.toUpperCase() === c.toUpperCase())) : [];
+  const dbtns = dc.map(c => mk(c, 'swatch doc', t('color.doc') + ' ' + c));
+  if (dbtns.length) {
+    wrap.appendChild(el('span', 'swatch-sep', { 'aria-hidden': 'true' }));
+    dbtns.forEach(x => wrap.appendChild(x.b));
+  }
+  const all = [...btns, ...dbtns];
   // "Any color": a rainbow chip that only shows a color once the chosen one is not in the row.
   const custom = el('label', 'swatch custom', { title: t('colorPicker') });
   const input = el('input', 'color-input', { type: 'color', 'aria-label': t('colorPicker') });
@@ -209,8 +222,8 @@ function swatches(colors, get, set, label, { allowNone = false } = {}) {
   const sync = () => {
     const cur = get();
     const curU = cur ? String(cur).toUpperCase() : null;
-    const inRow = items.some(c => (c ? c.toUpperCase() : null) === curU);
-    btns.forEach(({ b, c }) => b.setAttribute('aria-pressed', String((c ? c.toUpperCase() : null) === curU)));
+    const inRow = all.some(({ c }) => (c ? c.toUpperCase() : null) === curU);
+    all.forEach(({ b, c }) => b.setAttribute('aria-pressed', String((c ? c.toUpperCase() : null) === curU)));
     const own = !!curU && !inRow && /^#[0-9A-F]{6}$/.test(curU);
     custom.dataset.on = String(own);
     if (own) { custom.style.setProperty('--sw', curU); input.value = curU.toLowerCase(); }
@@ -223,7 +236,7 @@ function swatches(colors, get, set, label, { allowNone = false } = {}) {
 function rangeCtl(label, min, max, step, get, set, fmt) {
   const id = newId();
   const input = el('input', 'range', { type: 'range', id, min, max, step });
-  const out = el('span', 'ctx-label'); out.style.minWidth = '34px';
+  const out = el('span', 'ctx-label ctx-out');
   const sync = () => { input.value = get(); out.textContent = fmt ? fmt(get()) : String(get()); };
   input.addEventListener('input', () => { set(Number(input.value), false); out.textContent = fmt ? fmt(Number(input.value)) : input.value; });
   input.addEventListener('change', () => set(Number(input.value), true));
@@ -294,39 +307,48 @@ function objectActions() {
   );
 }
 
-// Less used controls sit in a small popover so the bar stays on one row.
+// Less used controls sit in small popovers so the bar stays on one row. Each button owns its popover.
+const pops = [];
 function closePara() {
-  const pop = $('paraPop');
-  if (pop.hidden) return;
-  pop.hidden = true;
+  if (!pops.length) return;
+  for (const p of pops) p.hidden = true;
   document.removeEventListener('pointerdown', paraOutside, true);
-  const b = bar().querySelector('.pop-btn');
-  if (b) b.setAttribute('aria-expanded', 'false');
+  bar().querySelectorAll('.pop-btn').forEach(b => b.setAttribute('aria-expanded', 'false'));
 }
-function paraOutside(e) { if (!$('paraPop').contains(e.target) && !e.target.closest('.pop-btn')) closePara(); }
+function clearPops() { closePara(); pops.splice(0).forEach(p => p.remove()); }
+function paraOutside(e) { if (e.target.closest('.pop-btn') || pops.some(p => p.contains(e.target))) return; closePara(); }
 
-function popoverMenu({ label, iconName, title, cls = '' }, parts) {
-  const pop = $('paraPop');
+function popoverMenu({ label, iconName, title, cls = '', popCls = '', on = false, id }, parts) {
+  const pop = el('div', `menu pop ${popCls}`.trim(), { role: 'dialog', 'aria-label': title, id });
   pop.hidden = true;
-  pop.replaceChildren(...parts);
+  pop.append(...parts);
+  document.body.appendChild(pop);
+  pops.push(pop);
   const btn = el('button', `btn pop-btn ${cls}`.trim(), { type: 'button', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', title });
+  btn.dataset.on = String(on);
   btn.innerHTML = icon(iconName);
   const span = el('span'); span.textContent = label; btn.appendChild(span);
   btn.addEventListener('click', () => {
-    if (!pop.hidden) { closePara(); return; }
+    const wasOpen = !pop.hidden;
+    closePara();
+    if (wasOpen) return;
     const r = btn.getBoundingClientRect();
     pop.hidden = false;
     const w = pop.offsetWidth;
+    const rtl = document.documentElement.dir === 'rtl';
     pop.style.insetInlineEnd = 'auto';
-    pop.style.left = `${Math.max(8, Math.min(r.left, innerWidth - w - 8))}px`;
+    pop.style.left = `${Math.max(8, Math.min(rtl ? r.right - w : r.left, innerWidth - w - 8))}px`;
     pop.style.top = `${r.bottom + 4}px`;
     btn.setAttribute('aria-expanded', 'true');
     document.addEventListener('pointerdown', paraOutside, true);
+    const first = pop.querySelector('input:not([type=range]), button');
+    if (first && pop.classList.contains('tlink-pop')) first.focus();
   });
   pop.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); closePara(); btn.focus(); } };
   return group(btn);
 }
-const paragraphMenu = (...parts) => popoverMenu({ label: t('paragraph'), iconName: 'alignLeft', title: t('paragraphTitle'), cls: 'para-btn' }, parts);
+const popRow = (label, ...ctl) => { const r = el('div', 'pop-row'); const l = el('span', 'pop-label'); l.textContent = label; r.append(l, ...ctl); return r; };
+const paragraphMenu = (...parts) => popoverMenu({ label: t('paragraph'), iconName: 'alignLeft', title: t('paragraphTitle'), cls: 'para-btn', id: 'paraPop' }, parts);
 
 // ---- Fonts: bundled, grouped by script, plus the ones the user adds ----------------
 const ADD_FONT = '__add';
@@ -377,18 +399,65 @@ function textControls({ flat = false } = {}) {
   [b, i, u].forEach(x => { x.classList.remove('icon-btn'); x.classList.add('fmt-btn'); });
   styles.append(b, i, u);
   const colors = swatches(PALETTE, () => src().color, c => applyPatch({ color: c }), t('color'));
-  const align = segment([
+  // In an Arabic interface the row starts at the right, so the buttons are listed right-first:
+  // right, center, left, and right-to-left before left-to-right.
+  const ar = getLang() === 'ar';
+  const inOrder = list => (ar ? list.slice().reverse() : list);
+  const resolveDir = o => (o.dir === 'rtl' || o.dir === 'ltr' ? o.dir : (typeof o.text === 'string' ? effectiveDir(o) : null));
+  const resolveAlign = o => (['left', 'right', 'center'].includes(o.align) ? o.align : (typeof o.text === 'string' ? physicalAlign(o) : null));
+  const align = segment(inOrder([
     { id: 'left', icon: 'alignLeft', label: t('alignLeft') },
     { id: 'center', icon: 'alignCenter', label: t('alignCenter') },
     { id: 'right', icon: 'alignRight', label: t('alignRight') },
-  ], () => src().align, v => applyPatch({ align: src().align === v ? 'auto' : v }), t('alignLeft'));
-  const dir = segment([
+  ]), () => resolveAlign(src()), v => applyPatch({ align: src().align === v ? 'auto' : v }), t('alignment'));
+  const dir = segment(inOrder([
     { id: 'ltr', icon: 'ltr', label: t('dirLtr') },
     { id: 'rtl', icon: 'rtl', label: t('dirRtl') },
-  ], () => src().dir, v => applyPatch({ dir: src().dir === v ? 'auto' : v }), t('dirLtr'));
-  const lh = rangeCtl(t('lineHeight'), 1, 2.4, 0.05, () => src().lineHeight, (v, c) => applyPatch({ lineHeight: v }, c), v => v.toFixed(2));
-  if (flat) return [group(fam, size, styles), group(colors), group(align, dir), group(lh)];
-  return [group(fam, size, styles), group(colors), paragraphMenu(group(align), group(dir), group(lh))];
+  ]), () => resolveDir(src()), v => applyPatch({ dir: src().dir === v ? 'auto' : v }), t('direction'));
+  const lhParts = rangeCtl(t('lineHeight'), 1, 2.4, 0.05, () => src().lineHeight, (v, c) => applyPatch({ lineHeight: v }, c), v => v.toFixed(2));
+  const lhRow = popRow(t('lineHeight'), group(lhParts[1], lhParts[2]));
+  const alignRow = popRow(t('alignment'), align);
+  const dirRow = popRow(t('direction'), dir);
+  const items = selectionItems();
+  const link = items.length === 1 && (items[0].block || (items[0].obj && items[0].obj.type === 'text')) ? textLinkMenu(src) : null;
+  if (flat) return [group(fam, size, styles), group(colors), group(alignRow, dirRow), group(lhRow), link];
+  return [group(fam, size, styles), group(colors), paragraphMenu(alignRow, dirRow, lhRow), link];
+}
+
+// Make the selected text open a web address when it is pressed in the saved PDF.
+function textLinkMenu(src) {
+  const cur = () => (src().link || '');
+  const id = newId();
+  const input = el('input', 'input', { type: 'url', id, inputmode: 'url', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: t('link.placeholder'), dir: 'ltr', 'aria-label': t('tlink.address') });
+  input.value = cur();
+  const apply = () => {
+    const url = normalizeUrl(input.value);
+    if (!url) { if (cur()) removeIt(); return; }
+    const patch = { link: url };
+    if (!cur() && style.checked) { patch.underline = true; patch.color = '#1F4E9C'; }
+    patchSelection(patch);
+    input.value = url;
+    toast(t('tlink.set'), { ms: 3500 });
+    closePara();
+  };
+  const removeIt = () => { patchSelection({ link: '' }); input.value = ''; toast(t('tlink.removed'), { ms: 2200 }); closePara(); };
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); apply(); } });
+  const go = el('button', 'btn small primary', { type: 'button' });
+  go.textContent = t('tlink.apply');
+  go.addEventListener('click', apply);
+  const row = el('div', 'tlink-row'); row.append(input, go);
+  const style = el('input', '', { type: 'checkbox' }); style.checked = true;
+  const styleLabel = el('label', 'check'); const sp = el('span'); sp.textContent = t('tlink.style'); styleLabel.append(style, sp);
+  const open = el('button', 'btn small', { type: 'button' });
+  open.textContent = t('tlink.open');
+  open.addEventListener('click', () => { const u = normalizeUrl(input.value) || cur(); if (u) window.open(u, '_blank', 'noopener'); });
+  const rm = el('button', 'btn small danger', { type: 'button' });
+  rm.textContent = t('tlink.remove');
+  rm.addEventListener('click', removeIt);
+  const foot = el('div', 'tlink-foot'); foot.append(open, rm);
+  const hint2 = el('p', 'muted small'); hint2.textContent = t('tlink.hint');
+  const lab = labelOf(t('tlink.address'), id, 'pop-label');
+  return popoverMenu({ label: t('tlink.btn'), iconName: 'link', title: t('tlink.title'), cls: 'link-pop-btn', popCls: 'tlink-pop', on: !!cur() }, [lab, row, styleLabel, foot, hint2]);
 }
 
 // Which bundled font stands in for the document's own font. Shown in the status bar so the
@@ -449,55 +518,21 @@ function dateControls(get, setRaw, { showHint = false } = {}) {
   const refresh = () => { buildField(); fmtSync(); prevSync(); };
   const cur = () => ({ ...get(), iso: get().iso || todayISO(), lang: get().lang || ui });
   const field = el('div', 'ctx-group date-field');
-  let built = '';
-  const pad2 = n => String(n).padStart(2, '0');
-  const buildField = () => {
-    const st = cur();
-    const key = st.cal;
-    if (built === key) return syncField();
-    built = key;
-    field.replaceChildren();
-    const lab = labelOf(t('date.label'), null, 'field'); lab.removeAttribute('for');
-    if (st.cal === 'hijri') {
-      const dayId = newId(), monId = newId(), yearId = newId();
-      const day = el('select', 'select date-day', { id: dayId, 'aria-label': t('date.day') });
-      const mon = el('select', 'select date-month', { id: monId, 'aria-label': t('date.month') });
-      const year = el('input', 'input num date-year', { id: yearId, type: 'number', min: '1300', max: '1600', step: '1', inputmode: 'numeric', 'aria-label': t('date.year'), dir: 'ltr' });
-      const fill = () => {
-        const s = cur(), h = hijriOf(s.iso);
-        mon.replaceChildren();
-        for (let m = 1; m <= 12; m++) { const o = el('option', '', { value: m }); o.textContent = monthName('hijri', m, s.lang, h.y); mon.appendChild(o); }
-        const n = hijriMonthDays(h.y, h.m);
-        day.replaceChildren();
-        for (let d = 1; d <= n; d++) { const o = el('option', '', { value: d }); o.textContent = String(d); day.appendChild(o); }
-        mon.value = String(h.m); day.value = String(Math.min(h.d, n)); if (document.activeElement !== year) year.value = String(h.y);
-      };
-      const commit = () => {
-        const y = parseInt(year.value, 10);
-        if (!(y >= 1300 && y <= 1600)) return;
-        set({ iso: hijriToISO(y, Number(mon.value), Number(day.value)) });
-        fill();
-      };
-      day.addEventListener('change', commit); mon.addEventListener('change', commit);
-      year.addEventListener('change', commit);
-      year.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); commit(); year.blur(); } });
-      field._fill = fill; fill();
-      field.append(lab, day, mon, year);
-    } else {
-      const id = newId();
-      const inp = el('input', 'input date-input', { id, type: 'date', 'aria-label': t('date.label'), dir: 'ltr' });
-      inp.value = st.iso;
-      inp.addEventListener('change', () => { if (isValidISO(inp.value)) set({ iso: inp.value }); });
-      field._fill = () => { if (document.activeElement !== inp) inp.value = cur().iso; };
-      lab.htmlFor = id;
-      field.append(lab, inp);
-    }
-    const today = el('button', 'btn small', { type: 'button', title: t('date.today') });
-    today.textContent = t('date.today');
-    today.addEventListener('click', () => { built = ''; set({ iso: todayISO() }); });
-    field.append(today);
-  };
-  const syncField = () => { if (field._fill) field._fill(); };
+  const lab = labelOf(t('date.label'), null, 'field'); lab.removeAttribute('for');
+  // The date opens a calendar in the chosen system, Gregorian or Hijri.
+  const trig = el('button', 'btn date-trigger', { type: 'button', 'aria-haspopup': 'dialog', title: t('cal.pick') });
+  const trigText = el('span', 'dt-text');
+  trig.append(trigText);
+  trig.insertAdjacentHTML('beforeend', icon('calendar'));
+  trig.addEventListener('click', () => {
+    const s0 = cur();
+    openCalendar({ anchor: trig, cal: s0.cal, iso: s0.iso, lang: ui, digits: s0.digits, onPick: iso => set({ iso }) });
+  });
+  const todayBtn = el('button', 'btn small', { type: 'button', title: t('date.today') });
+  todayBtn.textContent = t('date.today');
+  todayBtn.addEventListener('click', () => set({ iso: todayISO() }));
+  field.append(lab, trig, todayBtn);
+  const buildField = () => { const s0 = cur(); trigText.textContent = formatStamp(s0, ui); trigText.lang = s0.lang; trigText.dir = s0.lang === 'ar' ? 'rtl' : 'ltr'; };
   buildField();
   syncers.push(buildField);
 
@@ -526,7 +561,7 @@ function dateControls(get, setRaw, { showHint = false } = {}) {
   const lang = segment([
     { id: 'en', text: 'English', label: 'English' },
     { id: 'ar', text: 'العربية', label: 'العربية' },
-  ], () => cur().lang, v => { built = ''; set({ lang: v }); }, t('date.lang'));
+  ], () => cur().lang, v => { set({ lang: v }); }, t('date.lang'));
   lang.classList.add('seg-text');
   const digits = segment([
     { id: 'latn', text: '123', label: t('date.digitsLatin') },
@@ -555,7 +590,7 @@ function build() {
   const root = bar();
   syncers = [];
   root.replaceChildren();
-  closePara();
+  clearPops();
   const items = selectionItems();
   const tool = viewer.tool;
   const parts = [];
@@ -596,9 +631,9 @@ function build() {
       parts.push(...linkControls(o));
     } else if (o && o.type === 'markup') {
       parts.push(group(segment(markupModes(), () => o.mode, v => applyPatch({ mode: v }), t('mode'))));
-      parts.push(group(swatches(MARK_COLORS.concat(['#BF3B24', '#17262E']), () => o.color, c => applyPatch({ color: c }), t('color'))));
+      parts.push(group(swatches(MARK_COLORS.concat(['#BF3B24', '#17262E']), () => o.color, c => applyPatch({ color: c }), t('color'), { docs: false })));
     } else if (o && o.type === 'qr') {
-      parts.push(group(swatches(['#000000', '#17262E', '#1F4E9C', '#1E7B4F', '#BF3B24'], () => o.color, c => applyPatch({ color: c }), t('color'))));
+      parts.push(group(swatches(['#000000', '#17262E', '#1F4E9C', '#1E7B4F', '#BF3B24'], () => o.color, c => applyPatch({ color: c }), t('color'), { docs: false })));
       const u = el('span', 'ctx-hint qr-url'); u.textContent = o.url; u.dir = 'ltr';
       parts.push(group(u));
     } else if (o && o.type === 'mark') {
@@ -623,7 +658,7 @@ function build() {
     parts.push(opacityCtl(() => viewer.opts.draw.opacity ?? 1, v => applyPatch({ opacity: v })));
   } else if (tool === 'markup') {
     parts.push(group(segment(markupModes(), () => viewer.opts.markup.mode, v => applyPatch({ mode: v }), t('mode'))));
-    parts.push(group(swatches(MARK_COLORS.concat(['#BF3B24', '#17262E']), () => viewer.opts.markup.color, c => applyPatch({ color: c }), t('color'))));
+    parts.push(group(swatches(MARK_COLORS.concat(['#BF3B24', '#17262E']), () => viewer.opts.markup.color, c => applyPatch({ color: c }), t('color'), { docs: false })));
   } else if (tool === 'shape') {
     parts.push(group(segment(shapeKinds(), () => viewer.opts.shape.kind, v => applyPatch({ kind: v }), t('shape.shapes')), segment(symbolKinds(), () => viewer.opts.shape.kind, v => applyPatch({ kind: v }), t('shape.symbols'))));
     if (isSymbolKind(viewer.opts.shape.kind)) {
@@ -672,7 +707,7 @@ function markKinds() {
   return ['check', 'cross', 'dot', 'circle', 'dash'].map(k => ({ id: k, icon: k, label: t('mark.' + k) }));
 }
 function shapeKinds() {
-  return ['rect', 'ellipse', 'line', 'arrow'].map(k => ({ id: k, icon: k, label: t('shape.' + k) }));
+  return ['rect', 'ellipse', 'triangle', 'line', 'arrow'].map(k => ({ id: k, icon: k, label: t('shape.' + k) }));
 }
 function symbolKinds() {
   return SYMBOL_KINDS.map(k => ({ id: k, icon: k === 'date' ? 'calendar' : k, label: t('mark.' + k) }));
@@ -724,7 +759,7 @@ function contextKey() {
     const textual = isTextual(items);
     part = textual ? (items.length === 1 && items[0].block && items[0].block.corrupt ? 'X' : '') + (items.length === 1 && items[0].obj && items[0].obj.stamp ? 'D' + identity(items[0].obj) : '') + `T${items.length}${items.length === 1 && (items[0].block || items[0].obj.replaces) ? 'n' : ''}` : (items.length === 1 ? items[0].obj.id + items[0].obj.type + identity(items[0].obj) : 'M' + items.length);
   }
-  return [viewer.tool, part, viewer.tool === 'shape' ? (isSymbolKind(viewer.opts.shape.kind) ? (viewer.opts.shape.kind === 'date' ? 'D' : 'S') : 'F') : '', viewer.editing ? 'e' : '', getLang(), state.pages.length ? 1 : 0].join('|');
+  return [viewer.tool, part, viewer.tool === 'shape' ? (isSymbolKind(viewer.opts.shape.kind) ? (viewer.opts.shape.kind === 'date' ? 'D' : 'S') : 'F') : '', viewer.editing ? 'e' : '', getLang(), state.pages.length ? 1 : 0, documentColors(3).join('')].join('|');
 }
 
 export function renderContext(force = false) {
@@ -800,6 +835,7 @@ function initStatus() {
   viewer.hooks.onPage = i => {
     $('statusPage').textContent = state.pages.length ? t('pageIndicator', { n: i + 1, total: state.pages.length }) : '';
     markCurrent(i); scrollThumbIntoView(i);
+    renderContext(); // each page can offer its own colors
   };
 }
 
@@ -897,9 +933,9 @@ function initMoreMenu(actions) {
       item('open', t('open'), () => actions.pickFile()),
       item('search', t('find'), () => actions.find(), { disabled: !has }),
       item('print', t('print'), () => actions.print(), { disabled: !has }),
-      item('zoomIn', t('zoomIn'), () => setZoom(viewer.zoom * 1.25), { disabled: !has }),
-      item('zoomOut', t('zoomOut'), () => setZoom(viewer.zoom / 1.25), { disabled: !has }),
-      item('fitWidth', t('fitWidth'), () => fitWidth(), { disabled: !has }),
+      item('zoomIn', t('zoomIn'), () => zoomBy(1.25), { disabled: !has }),
+      item('zoomOut', t('zoomOut'), () => zoomBy(1 / 1.25), { disabled: !has }),
+      item('fitWidth', t('fitWidth'), () => fitWidth({ smooth: true }), { disabled: !has }),
       item(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon', $('themeBtn').getAttribute('aria-label') || t('theme'), () => $('themeBtn').click()),
       item('lang', t('langName'), () => $('langBtn').click()),
       ...(canInstall() ? [item('download', t('install'), async () => { const r = await install(); if (r === 'manual') showMessage(t(isIOS() ? 'installIosTitle' : 'installManualTitle'), t(isIOS() ? 'installIosBody' : 'installManualBody')); else if (r === 'accepted') toast(t('installed')); })] : []),
@@ -936,6 +972,129 @@ function watchOverflow(node) {
   update();
 }
 
+// ---------------------------------------------------------------------------
+// Keyboard shortcuts window
+// ---------------------------------------------------------------------------
+
+const isMac = /Mac|iPhone|iPad/.test(navigator.platform || '');
+function keyGroups() {
+  const M = isMac ? '⌘' : 'Ctrl';
+  const arrows = '← ↑ → ↓'; // one key cap, so the row stays on a single line
+  return [
+    { h: 'keys.g.tools', rows: [['keys.v', [['V']]], ['keys.t', [['T']]], ['keys.p', [['P']]], ['keys.h', [['H']]], ['keys.r', [['R']]], ['keys.i', [['I']]], ['keys.s', [['S']]], ['keys.l', [['L']]]] },
+    { h: 'keys.g.edit', rows: [
+      ['keys.undo', [[M, 'Z']]], ['keys.redo', [[M, 'Y'], [M, '⇧ Z']]], ['keys.copy', [[M, 'C / X / V']]], ['keys.dup', [[M, 'D']]],
+      ['keys.del', [['Del']]], ['keys.nudge', [[arrows]]], ['keys.enter', [['Enter']]], ['keys.bold', [[M, 'B / I / U']]], ['keys.order', [[M, '] / [']]],
+    ] },
+    { h: 'keys.g.select', rows: [['keys.all', [[M, 'A']]], ['keys.multi', [['Shift', '~keys.click'], [M, '~keys.click']]], ['keys.marquee', [['~keys.drag']]], ['keys.esc', [['Esc']]]] },
+    { h: 'keys.g.view', rows: [
+      ['keys.pan', [['Space', '~keys.drag'], ['Shift', '~keys.drag']]], ['keys.zoomWheel', [[M, '~keys.wheel']]], ['keys.zoomKeys', [[M, '+ / −']]],
+      ['keys.fit', [[M, '0 / 1']]], ['keys.snap', [['Alt', '~keys.drag']]],
+    ] },
+    { h: 'keys.g.file', rows: [['keys.save', [[M, 'S']]], ['keys.openFile', [[M, 'O']]], ['keys.find', [[M, 'F']]], ['keys.print', [[M, 'P']]], ['keys.title', [['?']]]] },
+  ];
+}
+
+function initShortcuts() {
+  const dlg = $('keysDialog'), grid = $('keysGrid');
+  const open = () => {
+    grid.replaceChildren();
+    let i = 0;
+    for (const g of keyGroups()) {
+      const box = el('section', 'keys-group');
+      const h = el('h3'); h.textContent = t(g.h); box.appendChild(h);
+      for (const [label, alts] of g.rows) {
+        const row = el('div', 'keys-row'); row.style.setProperty('--i', String(i++));
+        const name = el('span'); name.textContent = t(label);
+        const combo = el('span', 'keys-combo');
+        alts.forEach((alt, ai) => {
+          if (ai) { const w = el('span', 'word'); w.textContent = t('keys.or'); combo.appendChild(w); }
+          alt.forEach((k, ki) => {
+            if (ki) { const sp = el('span', 'sep'); sp.textContent = '+'; combo.appendChild(sp); }
+            if (k.startsWith('~')) { const w = el('span', 'word'); w.textContent = t(k.slice(1)); combo.appendChild(w); }
+            else { const kb = el('kbd'); kb.textContent = k; combo.appendChild(kb); }
+          });
+        });
+        row.append(name, combo);
+        box.appendChild(row);
+      }
+      grid.appendChild(box);
+    }
+    if (!dlg.open) dlg.showModal();
+  };
+  $('keysBtn').addEventListener('click', open);
+  $('keysClose').addEventListener('click', () => dlg.close());
+  dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+  viewer.hooks.onShortcuts = () => { if (!dlg.open && !document.querySelector('dialog[open]')) open(); };
+}
+
+// ---------------------------------------------------------------------------
+// Page numbers window: position, numerals, format, color and size, with a live preview
+// ---------------------------------------------------------------------------
+
+const PN_POS = ['tl', 'tc', 'tr', 'bl', 'bc', 'br'];
+const PN_AT = { tl: [16, 6], tc: [50, 6], tr: [84, 6], bl: [16, 94], bc: [50, 94], br: [84, 94] };
+const pn = { digits: 'latn', pos: 'bc', fmt: 'plain', color: '#000000', size: 10 };
+
+function initPageNumbers(actions) {
+  const dlg = $('pnDialog');
+  const toArabic = v => String(v).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
+  const label = (n, total) => {
+    const txt = pn.fmt === 'of' ? `${n} / ${total}` : String(n);
+    return pn.digits === 'arab' ? toArabic(txt) : txt;
+  };
+  let existing = null;
+  const sync = () => {
+    $('pnPos').querySelectorAll('.pn-cell').forEach(b => b.setAttribute('aria-checked', String(b.dataset.pos === pn.pos)));
+    const sample = $('pnSample');
+    sample.textContent = label(2, Math.max(5, state.pages.length));
+    const [x, y] = PN_AT[pn.pos];
+    sample.style.left = x + '%'; sample.style.top = y + '%';
+    const sheet = $('pnPreview');
+    sheet.style.setProperty('--pn-color', pn.color);
+    sheet.style.setProperty('--pn-size', Math.max(5, pn.size * 0.78) + 'px');
+    $('pnSizeOut').textContent = pn.size + 'pt';
+    const fb = $('pnFmt').querySelectorAll('button'); // the format buttons are written in the chosen numerals
+    if (fb.length === 2) { fb[0].textContent = pn.digits === 'arab' ? toArabic('1') : '1'; fb[1].textContent = pn.digits === 'arab' ? toArabic('1 / 5') : '1 / 5'; }
+    $('pnSize').value = String(pn.size);
+  };
+  const build = () => {
+    existing = actions.pageNumberState();
+    if (existing) Object.assign(pn, existing);
+    else pn.digits = getLang() === 'ar' ? 'arab' : 'latn';
+    const grid = $('pnPos'); grid.replaceChildren();
+    for (const k of PN_POS) {
+      const b = el('button', 'pn-cell', { type: 'button', role: 'radio', title: t('pn.' + k), 'aria-label': t('pn.' + k) });
+      b.dataset.pos = k;
+      b.addEventListener('click', () => { pn.pos = k; sync(); });
+      grid.appendChild(b);
+    }
+    const mkSeg = (box, items, get, set) => {
+      box.replaceChildren();
+      for (const it of items) {
+        const b = el('button', 'btn toggle', { type: 'button', title: it.title, 'aria-label': it.title });
+        b.textContent = it.text; b.lang = it.lang || '';
+        b.addEventListener('click', () => { set(it.id); box.querySelectorAll('button').forEach((x, i) => x.setAttribute('aria-pressed', String(items[i].id === get()))); sync(); });
+        b.setAttribute('aria-pressed', String(it.id === get()));
+        box.appendChild(b);
+      }
+    };
+    mkSeg($('pnDigits'), [{ id: 'latn', text: t('pn.latin'), title: t('pn.latinLabel') }, { id: 'arab', text: t('pn.arabic'), title: t('pn.arabicLabel'), lang: 'ar' }], () => pn.digits, v => { pn.digits = v; });
+    mkSeg($('pnFmt'), [{ id: 'plain', text: t('pn.fmtPlain'), title: t('pn.fmtPlain') }, { id: 'of', text: t('pn.fmtOf'), title: t('pn.fmtOf') }], () => pn.fmt, v => { pn.fmt = v; });
+    const colorBox = $('pnColor'); colorBox.replaceChildren();
+    colorBox.appendChild(swatches(PALETTE, () => pn.color, c => { pn.color = c; sync(); }, t('pn.color')));
+    $('pnApply').textContent = t(existing ? 'pn.update' : 'pn.apply');
+    $('pnRemove').disabled = !existing;
+    sync();
+  };
+  $('pnSize').addEventListener('input', () => { pn.size = Number($('pnSize').value); sync(); });
+  $('pnForm').addEventListener('submit', e => { e.preventDefault(); dlg.close(); actions.pageNumbers({ ...pn }); });
+  $('pnRemove').addEventListener('click', () => { dlg.close(); actions.removePageNumbers(); });
+  $('pnCancel').addEventListener('click', () => dlg.close());
+  dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+  $('pageNumsBtn').addEventListener('click', () => { if (!state.pages.length) return; endEdit(); build(); dlg.showModal(); });
+}
+
 export function initUI(actions) {
   uiActions = actions;
   viewer.hooks.onLinkNeedUrl = () => { if (linkInput) linkInput.focus(); };
@@ -955,7 +1114,8 @@ export function initUI(actions) {
   $('printBtn').addEventListener('click', actions.print);
   $('addBlankBtn').addEventListener('click', actions.addBlank);
   $('mergeBtn').addEventListener('click', actions.pickMerge);
-  $('pageNumsBtn').addEventListener('click', actions.pageNumbers);
+  initShortcuts();
+  initPageNumbers(actions);
   $('langBtn').addEventListener('click', () => setLang(getLang() === 'ar' ? 'en' : 'ar'));
 
   const thumbs = $('thumbs'), toggle = $('pagesToggle');
@@ -972,6 +1132,7 @@ export function initUI(actions) {
   viewer.hooks.onToast = text => toast(text, { ms: 2600 });
   viewer.hooks.onMode = () => renderContext();
   viewer.hooks.onEditing = () => renderContext();
+  viewer.hooks.onPageRendered = pv => { if (pv.index === viewer.currentPage) renderContext(); }; // the document's colors are known once a page is drawn
   onLang(() => {
     updateLangBtn(); buildZoomSelect();
     applyTheme(document.documentElement.dataset.theme);
@@ -981,6 +1142,7 @@ export function initUI(actions) {
 
   window.addEventListener('keydown', e => {
     const mod = e.ctrlKey || e.metaKey;
+    if (e.key === 'Escape') closeCalendar();
     if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); if (state.pages.length) actions.download(); }
     else if (mod && e.key.toLowerCase() === 'o') { e.preventDefault(); actions.pickFile(); }
   });

@@ -1,9 +1,9 @@
 import { createRequire } from 'module';
-const require = createRequire('/tmp/claude-1000/s/943202106052/scratchpad/deps/');
+const require = createRequire('/tmp/claude-1000/s/816967906895/scratchpad/deps/');
 const { chromium } = require('playwright');
 import { serve } from './server.mjs';
 import fs from 'fs';
-const SP = '/tmp/claude-1000/s/943202106052/scratchpad/';
+const SP = '/tmp/claude-1000/s/816967906895/scratchpad/';
 const { server, port } = await serve();
 const browser = await chromium.launch({ executablePath: '/home/dxgam/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome', args: ['--no-sandbox'] });
 const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });

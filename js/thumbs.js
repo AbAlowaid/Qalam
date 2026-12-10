@@ -44,6 +44,18 @@ export function deletePage(id) {
   return true;
 }
 
+// A copy of a page, with everything added to it, right after the original.
+export function duplicatePage(id) {
+  const i = state.pages.findIndex(x => x.id === id);
+  if (i < 0) return null;
+  const src = state.pages[i];
+  const copy = { ...structuredClone(src), id: uid('p') };
+  state.pages.splice(i + 1, 0, copy);
+  state.objects[copy.id] = structuredClone(state.objects[id] || []).map(o => ({ ...o, id: uid() }));
+  commit({ structure: true });
+  return copy;
+}
+
 export function movePage(id, delta) {
   const i = state.pages.findIndex(x => x.id === id);
   const j = i + delta;
@@ -144,13 +156,14 @@ export function renderThumbs() {
     acts.replaceChildren(
       btn('rotateLeft', t('rotatePageLeft'), () => rotatePage(p.id, -90)),
       btn('rotate', t('rotatePageRight'), () => rotatePage(p.id, 90)),
+      btn('copy', t('duplicatePage'), () => { const c = duplicatePage(p.id); if (c) { window.dispatchEvent(new CustomEvent('qalam:toast', { detail: { text: t('pageDuplicated') } })); requestAnimationFrame(() => scrollToPage(state.pages.findIndex(x => x.id === c.id), { smooth: true })); } }),
       btn('up', t('movePageUp'), () => movePage(p.id, -1)),
       btn('down', t('movePageDown'), () => movePage(p.id, 1)),
       btn('trash', t('deletePage'), () => { if (!deletePage(p.id)) window.dispatchEvent(new CustomEvent('qalam:toast', { detail: { text: t('lastPage') } })); else window.dispatchEvent(new CustomEvent('qalam:toast', { detail: { text: t('pageDeleted') } })); }),
     );
     acts.lastChild.classList.add('danger');
-    acts.children[2].disabled = i === 0;
-    acts.children[3].disabled = i === state.pages.length - 1;
+    acts.children[3].disabled = i === 0;
+    acts.children[4].disabled = i === state.pages.length - 1;
     // canvas box size (draw lazily)
     const cv = li.querySelector('canvas');
     const d = p.rot % 180 === 0 ? { w: p.w, h: p.h } : { w: p.h, h: p.w };

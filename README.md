@@ -1,4 +1,4 @@
-# Warraq
+# Warraq (وَرَّاق)
 
 A PDF editor for Arabic and English that runs entirely in the browser. Files are never uploaded.
 
@@ -16,16 +16,20 @@ Then open http://localhost:8000. Any static host works (Vercel, Netlify, GitHub 
 
 - Edit the document's own text: double-click it (or use the Text tool). The matching bundled font, size, color and line spacing are picked up automatically, and the original text is removed from the page content, not just covered.
 - Add text: click empty space. Near existing text it continues that line or paragraph in the same font, size and baseline. Arabic and mixed Arabic/English text is shaped and ordered correctly, on screen and in the saved file.
-- Draw, highlight / underline / strike through, shapes and symbols (rectangle, ellipse, line, arrow, check, cross, dot, dash), images, signatures (draw, type or upload). A filled rectangle also covers old content, so there is no separate Cover tool.
+- Draw, highlight / underline / strike through, shapes and symbols (rectangle, ellipse, triangle, line, arrow, check, cross, dot, dash), images, signatures (draw, type or upload). A filled rectangle also covers old content, so there is no separate Cover tool.
 - Text inside shapes: double-click a shape (or press Enter, or tap it twice on a touch screen) and type. The text takes the same font, size, color and alignment controls as any text.
 - Signatures typed with a choice of 12 handwriting fonts: six Latin and six Arabic, switched by a Latin / Arabic selector in the dialog.
 - Links and QR codes: the Link tool draws a clickable area that becomes a real link in the saved PDF (addresses without `https://` get it). The same bar makes a QR code for the address, placed on the page as a picture-like object that stays sharp at any size.
 - Find (`Ctrl+F`): matches in the document's text and your own text, highlighted on the page, with next and previous. Arabic matches ignore vowel signs, tatweel and alef / hamza / yeh / teh marbuta variants, and Arabic-Indic digits match ordinary digits.
 - Print (`Ctrl+P` when nothing is selected to duplicate, or the printer button): prints the edited file; on phones it opens the PDF so the browser's own viewer can print it.
-- Date stamps (Shapes, the calendar symbol): pick the day, the calendar (Gregorian or Hijri, Umm al-Qura), the format, the language (English or Arabic) and the digits (123 or ١٢٣). In Hijri mode the day is chosen with day, month and year fields, so a Hijri date can be turned into its Gregorian twin and back. The stamp is ordinary text; select it later to change any of these, or type over it to make it plain text.
+- Date stamps (Shapes, the calendar symbol): pick the day, the calendar (Gregorian or Hijri, Umm al-Qura), the format, the language (English or Arabic) and the digits (123 or ١٢٣). The day is picked in a themed calendar window that works for both calendars (Hijri follows Umm al-Qura month lengths), with month and year controls, a Today button and arrow-key navigation. The stamp is ordinary text; select it later to change any of these, or type over it to make it plain text.
 - File name: click the name at the top to rename it. Until you do, the download is called `<name>-edited.pdf` (shown in muted type); once you type a name it is used as is and marked with an underline.
 - Install it like an app: on iPhone or iPad open the site in Safari, tap Share, then Add to Home Screen; on Android and desktop Chrome or Edge use the Install app item (phone menu) or the address bar icon. Installed, it opens full screen, respects the notch and home bar, works offline after the first visit, and can be chosen to open PDF, Word, PowerPoint and Excel files where the system allows it. Browser pinch zoom is switched off for the app itself (the document has its own pinch zoom), so the bars never slip out of view.
-- Page numbers: the "Page numbers" button in the pages panel adds a number to the bottom of every page as ordinary text; pressing it again replaces them, and Undo removes them.
+- Page numbers: the "Page numbers" button opens a small window with a live preview: choose one of six positions, Latin (123) or Arabic-Indic (١٢٣) numerals, plain or "1 / N", a color and a size. The numbers are ordinary text; applying again replaces them, and the window has a Remove button. Undo works too.
+- Colors: every color row offers White, Green, Blue, Red and Black, then up to three round chips for the colors that stand out on the page you are looking at.
+- Links on text: select a text and use its Link button to make it open an address when pressed in the saved PDF; it can be underlined and tinted at the same time.
+- Duplicate a page from its thumbnail. Dropping a PDF on an open document adds its pages at the end; dropping a picture places it on the page.
+- Move around: hold `Space` and drag (or `Shift` and drag on empty page space, or drag the desk beside the page, or middle-drag) to pan with a little momentum. `Ctrl` + wheel and the zoom keys zoom smoothly toward the pointer.
 - Open other files: Word (.docx), PowerPoint (.pptx), Excel (.xlsx), CSV, plain text, Markdown and pictures open as editable pages, and are saved back as PDF. Paragraphs, lists, tables, pictures, headers and footers (Word), slide shapes and placeholders (PowerPoint) and cell values and fills (Excel) are carried over, right-to-left included. Layout is approximate: see the limits below.
 - Select several things: hold Ctrl (or Cmd, or Shift) and click, or drag a rectangle on empty page space. On a phone use the "Several" switch in the bar. The bar then changes font, size, color, alignment and so on for all of them at once, and they move, duplicate and delete together.
 - `Ctrl+A` selects every text box you made; press it again to select all the text in the document. Changing the font or color then restyles the whole document's text. Text whose letters the PDF does not store (shown as unreadable) is left alone.
@@ -41,6 +45,7 @@ Then open http://localhost:8000. Any static host works (Vercel, Netlify, GitHub 
 `V` select, `T` text, `P` draw, `H` highlight, `R` shapes, `I` image, `S` sign, `L` link, `Ctrl+F` find.
 `Ctrl+Z` / `Ctrl+Y` undo and redo, `Ctrl+D` duplicate, `Ctrl+C` / `Ctrl+V` copy and paste, `Ctrl+P` paste the copied object again (duplicates the selection when nothing was copied), `Ctrl+A` select your text, again for all text, `Ctrl+S` download, `Ctrl+O` open,
 `Enter` edit the selected text, `Esc` finish, `Delete` or `Backspace` remove, arrow keys nudge (Shift for 10), `Ctrl` + click add to the selection.
+`Ctrl+B` / `Ctrl+I` / `Ctrl+U` bold, italic, underline, `Ctrl+]` / `Ctrl+[` bring to front or send to back, `Ctrl+=` / `Ctrl+-` zoom, `Ctrl+0` fit width, `Ctrl+1` fit page, `Space` + drag pan. Press `?` (or the keyboard icon in the top bar) for the full list.
 
 On touch screens: tap to select, tap selected text again to edit, drag a selected object to move it, drag empty page space to scroll, pinch with two fingers to zoom.
 

@@ -127,6 +127,7 @@ async function openAny(file) {
 
 async function mergeFile(file) {
   if (!file) return;
+  endEdit();
   const bytes = await readBytes(file);
   const res = await openPdf(bytes, file.name);
   if (!res) return;
@@ -134,8 +135,41 @@ async function mergeFile(file) {
   const first = state.pages.length;
   for (const p of res.pages) { state.pages.push(p); state.objects[p.id] = []; }
   commit({ structure: true });
-  toast(t('pagesAdded', { n: res.pages.length }));
-  scrollToPage(first);
+  toast(t('pagesAddedFrom', { n: res.pages.length, name: file.name }), { ms: 3800 });
+  requestAnimationFrame(() => scrollToPage(first, { smooth: true }));
+}
+
+// A converted Word, PowerPoint, Excel or text file added after the last page of the open document.
+async function appendConverted(file) {
+  endEdit();
+  const done = toast(t('converting', { name: file.name }), { ms: 20000 });
+  let res;
+  try { res = await convertFile(file); }
+  catch (err) { done(); console.error(err); await showMessage(t('convertFailTitle'), t('convertFailBody')); return; }
+  const ids = res.assets.map(a => addAsset(a.bytes, a.mime, a.w, a.h));
+  const first = state.pages.length;
+  for (const p of res.pages) {
+    const id = uid('p');
+    for (const o of p.objs) if (o.type === 'image' && typeof o.asset === 'string' && o.asset[0] === '@') o.asset = ids[Number(o.asset.slice(1))];
+    state.objects[id] = p.objs;
+    state.pages.push({ id, docId: null, src: null, rot: 0, w: p.w, h: p.h });
+  }
+  commit({ structure: true });
+  done();
+  toast(t('pagesAddedFrom', { n: res.pages.length, name: file.name }), { ms: 3800 });
+  requestAnimationFrame(() => scrollToPage(first, { smooth: true }));
+}
+
+// Files dropped on an open document: PDFs and converted files become new pages, pictures land on the page.
+async function dropIntoDocument(files) {
+  for (const f of files) {
+    const kind = kindOf(f);
+    if (f.type.startsWith('image/') || kind === 'image') await placeImageFile(f);
+    else if (kind === 'pdf') await mergeFile(f);
+    else if (kind === 'legacy') await showMessage(t('legacyTitle'), t('legacyBody', { ext: (/\.([a-z0-9]+)$/i.exec(f.name) || [, ''])[1] }));
+    else if (kind) await appendConverted(f);
+    else toast(t('notSupported'), { error: true });
+  }
 }
 
 function newBlank() {
@@ -226,18 +260,40 @@ async function placeImageFile(file) {
 
 // Print: the same file that would be downloaded, handed to the browser's print dialog.
 let printing = false;
-// Numbers at the bottom centre of every page, as ordinary text objects (so they can be moved, restyled
-// or removed). Running it again replaces the earlier numbers instead of stacking new ones.
-function addPageNumbers() {
+// Page numbers are ordinary text objects (so they can be moved, restyled or removed). Running it
+// again replaces the earlier numbers instead of stacking new ones.
+const pageNumberObjects = () => Object.values(state.objects).flat().filter(o => o.pageNum);
+
+function pageNumberState() {
+  const o = pageNumberObjects()[0];
+  if (!o) return null;
+  const pn = typeof o.pageNum === 'object' ? o.pageNum : {};
+  return { digits: pn.digits || 'latn', pos: pn.pos || 'bc', fmt: pn.fmt || 'plain', color: o.color || '#000000', size: o.size || 10 };
+}
+
+function removePageNumbers({ quiet = false } = {}) {
+  if (!pageNumberObjects().length) { if (!quiet) toast(t('pn.none')); return false; }
+  for (const id of Object.keys(state.objects)) state.objects[id] = state.objects[id].filter(o => !o.pageNum);
+  if (!quiet) { commit({ all: true }); toast(t('pn.removed'), { ms: 4000 }); }
+  return true;
+}
+
+function addPageNumbers(opts = {}) {
   if (!state.pages.length) return;
   endEdit();
-  const arabic = document.documentElement.lang === 'ar';
-  for (const id of Object.keys(state.objects)) state.objects[id] = state.objects[id].filter(o => !o.pageNum);
+  const { digits = 'latn', pos = 'bc', fmt = 'plain', color = '#000000', size = 10 } = opts;
+  removePageNumbers({ quiet: true });
+  const total = state.pages.length;
+  const boxW = 90, boxH = Math.round(size * 1.25 * 10) / 10, side = 36, edge = 22;
+  const top = pos[0] === 't', col = pos[1];
   state.pages.forEach((p, i) => {
     const w = p.rot % 180 ? p.h : p.w, h = p.rot % 180 ? p.w : p.h;
-    const label = arabic ? String(i + 1).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]) : String(i + 1);
-    const o = makeText({ text: label, size: 10, color: '#4A5560', align: 'center', autoWidth: false, w: 80, h: 14, x: w / 2 - 40, y: h - 30, family: arabic ? 'notosansar' : 'arimo' });
-    o.pageNum = true;
+    let label = fmt === 'of' ? `${i + 1} / ${total}` : String(i + 1);
+    if (digits === 'arab') label = label.replace(/\d/g, d => '\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669'[d]);
+    const x = col === 'l' ? side : col === 'r' ? w - side - boxW : w / 2 - boxW / 2;
+    const y = top ? edge : h - edge - boxH;
+    const o = makeText({ text: label, size, color, align: col === 'l' ? 'left' : col === 'r' ? 'right' : 'center', dir: 'ltr', autoWidth: false, w: boxW, h: boxH, x, y, family: digits === 'arab' ? 'notosansar' : 'arimo' });
+    o.pageNum = { digits, pos, fmt };
     (state.objects[p.id] = state.objects[p.id] || []).push(o);
   });
   commit({ all: true });
@@ -343,6 +399,8 @@ const ui = initUI({
   },
   newBlank: async () => { if (await guardUnsaved()) newBlank(); },
   pageNumbers: addPageNumbers,
+  removePageNumbers: () => removePageNumbers(),
+  pageNumberState,
   addBlank: () => { const p = addBlankAfter(viewer.currentPage); scrollToPage(state.pages.indexOf(p)); },
   download,
 });
@@ -357,21 +415,32 @@ $('fileInput').addEventListener('change', e => { const f = e.target.files[0]; e.
 $('mergeInput').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; mergeFile(f); });
 $('imageInput').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) placeImageFile(f); });
 
-// Drag and drop anywhere on the page
+// Drag and drop anywhere on the page. The window softens and one card says what the drop will do.
 let dragDepth = 0;
 const hasFiles = e => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
-window.addEventListener('dragenter', e => { if (!hasFiles(e)) return; dragDepth++; $('dropVeil').hidden = false; });
-window.addEventListener('dragleave', e => { if (!hasFiles(e)) return; dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) $('dropVeil').hidden = true; });
-window.addEventListener('dragover', e => { if (hasFiles(e)) e.preventDefault(); });
+function describeDrop(e) {
+  const kinds = [...(e.dataTransfer.items || [])].filter(i => i.kind === 'file').map(i => i.type || '');
+  let title = t('dropHere'), sub = t('dropOpenSub');
+  if (state.pages.length) {
+    if (kinds.length && kinds.every(k => k.startsWith('image/'))) { title = t('dropImage'); sub = t('dropImageSub'); }
+    else { title = t('dropAdd'); sub = t('dropAddSub'); }
+  }
+  $('dropTitle').textContent = title; $('dropSub').textContent = sub;
+}
+const showVeil = on => { $('dropVeil').classList.toggle('on', on); };
+window.addEventListener('dragenter', e => { if (!hasFiles(e)) return; if (!dragDepth) describeDrop(e); dragDepth++; showVeil(true); });
+window.addEventListener('dragleave', e => { if (!hasFiles(e)) return; dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) showVeil(false); });
+window.addEventListener('dragover', e => { if (hasFiles(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
 window.addEventListener('drop', e => {
   if (!hasFiles(e)) return;
   e.preventDefault();
-  dragDepth = 0; $('dropVeil').hidden = true;
-  const f = e.dataTransfer.files[0];
-  if (!f) return;
-  if (f.type.startsWith('image/') && state.pages.length) placeImageFile(f);
-  else openAny(f);
+  dragDepth = 0; showVeil(false);
+  const files = [...e.dataTransfer.files];
+  if (!files.length) return;
+  if (!state.pages.length) { openAny(files[0]); return; }
+  dropIntoDocument(files);
 });
+window.addEventListener('dragend', () => { dragDepth = 0; showVeil(false); });
 
 window.addEventListener('beforeunload', e => {
   if (state.pages.length && isDirty()) { e.preventDefault(); e.returnValue = t('leaveWarn'); }
@@ -387,4 +456,4 @@ onLaunchFiles(f => openAny(f));
 document.documentElement.classList.remove('boot');
 
 // Test hook: lets automated checks open a PDF without the file dialog.
-window.__qalam = { printDoc, openFile, openAny, state, viewer, exportPdf, newBlank, commit, makeText, fitWidth, fitPage, select };
+window.__qalam = { addPageNumbers, removePageNumbers, mergeFile, printDoc, openFile, openAny, state, viewer, exportPdf, newBlank, commit, makeText, fitWidth, fitPage, select };

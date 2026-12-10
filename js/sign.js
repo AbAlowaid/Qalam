@@ -44,11 +44,33 @@ export function initSignDialog(onPlace, toast) {
   const tabs = ['Draw', 'Type', 'Upload'].map(n => ({ name: n.toLowerCase(), tab: $('tab' + n), panel: $('panel' + n) }));
   let active = 'draw';
   let strokes = [];
+  // The drawing has its own undo history: one step per stroke (or per Clear).
+  let hist = [[]], hi = 0, drawing = false;
+  const tabsEl = dlg.querySelector('.tabs'), stage = dlg.querySelector('.tab-stage');
+  const undoBtn = $('signUndo'), redoBtn = $('signRedo');
+  const syncHistory = () => {
+    const onDraw = active === 'draw', onType = active === 'type';
+    undoBtn.disabled = onDraw ? hi <= 0 : !onType;
+    redoBtn.disabled = onDraw ? hi >= hist.length - 1 : !onType;
+  };
+  const snapshot = () => { hist = hist.slice(0, hi + 1); hist.push(strokes.map(s => s.slice())); hi = hist.length - 1; syncHistory(); };
+  const goHistory = to => {
+    if (to < 0 || to >= hist.length) return;
+    hi = to; strokes = hist[hi].map(s => s.slice());
+    redraw(); syncHistory();
+  };
+  const textHistory = cmd => { textIn.focus(); document.execCommand(cmd); renderStyles(); };
+  const undo = () => { if (active === 'draw') goHistory(hi - 1); else if (active === 'type') textHistory('undo'); };
+  const redo = () => { if (active === 'draw') goHistory(hi + 1); else if (active === 'type') textHistory('redo'); };
   let typedStyle = null;
   let uploaded = null; // { canvas }
 
   // ---- tabs ----
   function showTab(name, focus) {
+    const from = tabs.findIndex(x => x.name === active), to = tabs.findIndex(x => x.name === name);
+    const sign = (to > from ? 1 : -1) * (document.documentElement.dir === 'rtl' ? -1 : 1);
+    stage.style.setProperty('--from', (to === from ? 0 : sign * 26) + 'px'); // the new panel slides in from the side it came from
+    tabsEl.style.setProperty('--ti', String(to));
     active = name;
     for (const x of tabs) {
       const on = x.name === name;
@@ -58,6 +80,7 @@ export function initSignDialog(onPlace, toast) {
       if (on && focus) x.tab.focus();
     }
     if (name === 'type') renderStyles();
+    syncHistory();
   }
   tabs.forEach((x, i) => {
     x.tab.addEventListener('click', () => showTab(x.name));
@@ -97,6 +120,7 @@ export function initSignDialog(onPlace, toast) {
     e.preventDefault();
     pad.setPointerCapture(e.pointerId);
     strokes.push([padPoint(e)]);
+    drawing = true;
     redraw();
   });
   pad.addEventListener('pointermove', e => {
@@ -107,7 +131,20 @@ export function initSignDialog(onPlace, toast) {
     s.push(p);
     redraw();
   });
-  $('signClear').addEventListener('click', () => { strokes = []; redraw(); });
+  const endStroke = () => { if (drawing) { drawing = false; snapshot(); } };
+  pad.addEventListener('pointerup', endStroke);
+  pad.addEventListener('pointercancel', endStroke);
+  $('signClear').addEventListener('click', () => { if (!strokes.length) return; strokes = []; redraw(); snapshot(); });
+  undoBtn.addEventListener('click', undo);
+  redoBtn.addEventListener('click', redo);
+  // Ctrl+Z and Ctrl+Y work on the drawing; in the name field the field's own history is used.
+  dlg.addEventListener('keydown', e => {
+    const mod = e.ctrlKey || e.metaKey;
+    if (!mod || active !== 'draw') return;
+    const k = e.key.toLowerCase();
+    if (k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
+    else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); redo(); }
+  });
 
   // ---- type ----
   const textIn = $('signText'), stylesEl = $('signStyles');
@@ -236,10 +273,12 @@ export function initSignDialog(onPlace, toast) {
   $('signCancel').addEventListener('click', () => dlg.close());
 
   return function open() {
-    strokes = []; uploaded = null; textIn.value = '';
+    strokes = []; hist = [[]]; hi = 0; drawing = false; uploaded = null; textIn.value = '';
     $('signUploadPreview').replaceChildren();
     redraw();
     renderSaved();
+    active = 'draw';
+    tabsEl.style.setProperty('--ti', '0');
     showTab('draw');
     dlg.showModal();
     pad.focus?.();

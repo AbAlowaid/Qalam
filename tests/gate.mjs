@@ -1,10 +1,10 @@
 // Click-through of every interactive element, for the anti-slop Delivery Gate (R-26, R-32, R-35).
 import { createRequire } from 'module';
-const require = createRequire('/tmp/claude-1000/s/943202106052/scratchpad/deps/');
+const require = createRequire('/tmp/claude-1000/s/816967906895/scratchpad/deps/');
 const { chromium } = require('playwright');
 import { serve } from './server.mjs';
 import fs from 'fs';
-const SP = '/tmp/claude-1000/s/943202106052/scratchpad/';
+const SP = '/tmp/claude-1000/s/816967906895/scratchpad/';
 const { server, port } = await serve();
 const browser = await chromium.launch({ executablePath: '/home/dxgam/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome', args: ['--no-sandbox'] });
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, acceptDownloads: true });
@@ -25,7 +25,7 @@ ok('download disabled with no document', await page.locator('#downloadBtn').isDi
 await page.click('#themeBtn'); ok('theme toggle -> dark', (await attr('html', 'data-theme')) === 'dark');
 await page.click('#themeBtn'); ok('theme toggle -> light', (await attr('html', 'data-theme')) === 'light');
 await page.click('#langBtn'); ok('language -> Arabic (lang, dir)', (await attr('html', 'lang')) === 'ar' && (await attr('html', 'dir')) === 'rtl');
-ok('Arabic title applied', (await page.title()).includes('وراق'));
+ok('Arabic title applied', (await page.title()).includes('المحرر'));
 await page.click('#langBtn'); ok('language -> English', (await attr('html', 'lang')) === 'en' && (await attr('html', 'dir')) === 'ltr');
 let [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#openBtn')]); ok('Open PDF opens file chooser', !!fc);
 [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#emptyOpen')]); ok('empty-state Open opens file chooser', !!fc);
@@ -39,8 +39,8 @@ ok('rail enabled', !(await page.locator('[data-tool=text]').isDisabled()));
 
 // zoom controls
 const z = () => page.evaluate(() => window.__qalam.viewer.zoom);
-let z0 = await z(); await page.click('#zoomInBtn'); ok('zoom in', (await z()) > z0);
-z0 = await z(); await page.click('#zoomOutBtn'); ok('zoom out', (await z()) < z0);
+let z0 = await z(); await page.click('#zoomInBtn'); await page.waitForTimeout(600); ok('zoom in', (await z()) > z0);
+z0 = await z(); await page.click('#zoomOutBtn'); await page.waitForTimeout(600); ok('zoom out', (await z()) < z0);
 for (const v of ['0.5', '1', '2', 'fitp', 'fitw']) { await page.selectOption('#zoomSelect', v); await page.waitForTimeout(150); }
 ok('zoom presets and fit modes run', true, `(zoom now ${(await z()).toFixed(2)})`);
 

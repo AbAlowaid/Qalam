@@ -1,5 +1,5 @@
 import { createRequire } from 'module';
-const require = createRequire('/tmp/claude-1000/s/943202106052/scratchpad/deps/');
+const require = createRequire('/tmp/claude-1000/s/816967906895/scratchpad/deps/');
 const { chromium } = require('playwright');
 import { serve } from './server.mjs';
 const { server, port } = await serve();
@@ -9,5 +9,5 @@ page.on('console', m => console.log('[console]', m.text())); page.on('pageerror'
 await page.goto(`http://localhost:${port}/tests/harness2.html`); await page.waitForFunction(() => window.ready);
 const bytes = await page.evaluate(() => window.run("arimo-400")).catch(()=>null);
 await page.evaluate(b => window.render(b, 2), bytes);
-await page.locator('#c').screenshot({ path: '/tmp/claude-1000/s/943202106052/scratchpad/out2.png' });
+await page.locator('#c').screenshot({ path: '/tmp/claude-1000/s/816967906895/scratchpad/out2.png' });
 await browser.close(); server.close();

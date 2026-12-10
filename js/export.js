@@ -10,7 +10,7 @@ import { state } from './store.js';
 import { FontEmbedder, shapeLine, lineOps } from './textengine.js';
 import { layoutText, effectiveDir, physicalAlign } from './textlayout.js';
 import { showOps, analyzePage, rewriteStream } from './pdfops.js';
-import { smoothSegments, arrowHead, MARK_PRIMS, markWidth, shapeInner, shapeTextObj, corners } from './objects.js';
+import { smoothSegments, arrowHead, MARK_PRIMS, markWidth, shapeInner, shapeTextObj, corners, trianglePts } from './objects.js';
 import { qrRuns } from './qr.js';
 
 const { PDFDocument, PDFName, PDFArray, PDFRawStream, decodePDFRawStream, degrees, PDFString } = PDFLib;
@@ -218,6 +218,7 @@ export async function exportPdf() {
       if (o.type === 'text') {
         const body = await textBody(o, emb, page, gsName, warnings);
         if (body.length) withLocal(o, body);
+        if (o.link && o.text && o.text.trim()) addLinkAnnot(out, page, { ...o, url: o.link }, base2pdf);
       } else if (o.type === 'image') {
         const name = await imageName(out, page, o);
         if (!name) continue;
@@ -354,6 +355,7 @@ function shapeBody(o, gsName) {
   if (hasStroke) body.push(...strokeSetup(o));
   const hw = hasStroke ? o.width / 2 : 0;
   if (o.kind === 'ellipse') body.push(...ellipseOps(o.w / 2, o.h / 2, Math.max(0.5, o.w / 2 - hw), Math.max(0.5, o.h / 2 - hw)));
+  else if (o.kind === 'triangle') { const [a, b, c] = trianglePts(o); body.push('0 j', `${f(a[0])} ${f(a[1])} m`, `${f(b[0])} ${f(b[1])} l`, `${f(c[0])} ${f(c[1])} l`, 'h'); }
   else body.push(`${f(hw)} ${f(hw)} ${f(Math.max(0.5, o.w - hw * 2))} ${f(Math.max(0.5, o.h - hw * 2))} re`);
   body.push(hasFill && hasStroke ? 'B' : hasFill ? 'f' : 'S');
   return body;

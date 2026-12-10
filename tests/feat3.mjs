@@ -1,11 +1,11 @@
 // Checks: Cover and Marks merged into Shapes, text inside shapes, links, QR codes, signature fonts, swatch behaviour.
 import { createRequire } from 'module';
-const require = createRequire('/tmp/claude-1000/s/943202106052/scratchpad/deps/');
+const require = createRequire('/tmp/claude-1000/s/816967906895/scratchpad/deps/');
 const { chromium } = require('playwright');
 import { serve } from './server.mjs';
 import { execFileSync } from 'child_process';
 import fs from 'fs';
-const SP = '/tmp/claude-1000/s/943202106052/scratchpad/';
+const SP = '/tmp/claude-1000/s/816967906895/scratchpad/';
 const { server, port } = await serve();
 const browser = await chromium.launch({ executablePath: '/home/dxgam/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome', args: ['--no-sandbox'] });
 const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
@@ -86,7 +86,7 @@ print('ANNOTS', sum(1 for a in range(0)) )
 pg.render(scale=1.6).to_pil().save('${SP}feat3-out.png')
 `;
 let out = '';
-try { out = execFileSync('/tmp/claude-1000/s/943202106052/scratchpad/venv/bin/python', ['-I', '-c', py], { encoding: 'utf8' }); } catch (e) { out = String(e.stdout || '') + String(e.stderr || ''); }
+try { out = execFileSync('/tmp/claude-1000/s/816967906895/scratchpad/venv/bin/python', ['-I', '-c', py], { encoding: 'utf8' }); } catch (e) { out = String(e.stdout || '') + String(e.stderr || ''); }
 const raw = Buffer.from(bytes).toString('latin1');
 const uris = await page.evaluate(async b => {
   const d = await PDFLib.PDFDocument.load(new Uint8Array(b));

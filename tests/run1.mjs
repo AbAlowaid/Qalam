@@ -1,5 +1,5 @@
 import { createRequire } from 'module';
-const require = createRequire('/tmp/claude-1000/s/943202106052/scratchpad/deps/');
+const require = createRequire('/tmp/claude-1000/s/816967906895/scratchpad/deps/');
 const { chromium } = require('playwright');
 import { serve } from './server.mjs';
 import fs from 'fs';
@@ -12,8 +12,8 @@ await page.goto(`http://localhost:${port}/tests/harness1.html`);
 await page.waitForFunction(() => window.ready);
 const res = await page.evaluate(() => window.run());
 console.log('unsupported:', res.unsupported, 'bytes', res.bytes.length);
-fs.writeFileSync('/tmp/claude-1000/s/943202106052/scratchpad/out1.pdf', Buffer.from(res.bytes));
+fs.writeFileSync('/tmp/claude-1000/s/816967906895/scratchpad/out1.pdf', Buffer.from(res.bytes));
 const text = await page.evaluate(([a, s]) => window.render(a, s), [res.bytes, 2]);
 console.log(JSON.stringify(text));
-await page.locator('#c').screenshot({ path: '/tmp/claude-1000/s/943202106052/scratchpad/out1.png' });
+await page.locator('#c').screenshot({ path: '/tmp/claude-1000/s/816967906895/scratchpad/out1.png' });
 await browser.close(); server.close();
