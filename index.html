@@ -84,12 +84,17 @@
 
     <div class="topbar-group">
       <button class="btn wide-only" id="openBtn" type="button" data-icon="open"><span data-i18n="open">Open PDF</span></button>
-      <button class="btn primary" id="downloadBtn" type="button" data-icon="download" data-i18n-aria="download" data-i18n-title="download" disabled><span data-i18n="download">Download PDF</span></button>
+      <div class="split" id="dlSplit">
+        <button class="btn primary" id="downloadBtn" type="button" data-icon="download" data-i18n-aria="download" data-i18n-title="download" disabled><span data-i18n="download">Download PDF</span></button>
+        <button class="btn primary split-caret" id="dlMenuBtn" type="button" data-icon="down" data-i18n-aria="dl.more" data-i18n-title="dl.more" aria-haspopup="menu" aria-expanded="false" disabled></button>
+      </div>
       <button class="btn icon-btn only-narrow" id="moreBtn" type="button" data-icon="more" data-i18n-aria="moreMenu" data-i18n-title="moreMenu" aria-haspopup="menu" aria-expanded="false" aria-controls="moreMenuBox"></button>
     </div>
   </header>
 
   <div class="menu" id="moreMenuBox" role="menu" hidden></div>
+
+  <div class="doctabs" id="docTabs" role="tablist" data-i18n-aria="tab.list" aria-label="Open documents" hidden></div>
 
   <div class="contextbar" id="contextbar" role="toolbar" aria-label="Tool options" data-i18n-aria="toolOptions"></div>
 
@@ -112,7 +117,6 @@
     </div>
     <ol class="thumb-list" id="thumbList"></ol>
     <div class="thumbs-foot">
-      <div class="thumbs-fade" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
       <button class="btn small" id="addBlankBtn" type="button" data-icon="blank"><span data-i18n="addBlank">Blank page</span></button>
       <button class="btn small" id="mergeBtn" type="button" data-icon="merge"><span data-i18n="addFromPdf">Pages from PDF</span></button>
       <button class="btn small" id="pageNumsBtn" type="button" data-icon="hash" disabled><span data-i18n="pageNumbers">Page numbers</span></button>
@@ -227,6 +231,55 @@
   </form>
 </dialog>
 
+<dialog id="dlDialog" class="dialog dl-dialog" aria-labelledby="dlTitle">
+  <form method="dialog" class="dialog-inner" id="dlForm">
+    <div class="dialog-head"><div><h2 id="dlTitle" data-i18n="dl.title">Download options</h2><p class="muted" id="dlSummary"></p></div></div>
+    <div class="dl-fields">
+      <label class="field"><span data-i18n="dl.name">File name</span><input type="text" class="input" id="dlName" autocomplete="off" spellcheck="false"></label>
+      <div class="dl-row"><span class="pn-label" data-i18n="dl.format">Format</span><div class="seg seg-text" id="dlFormat" role="radiogroup" data-i18n-aria="dl.format"></div></div>
+      <div class="dl-row"><span class="pn-label" data-i18n="dl.pages">Pages</span><div class="dl-pages"><div class="seg seg-text" id="dlPages" role="radiogroup" data-i18n-aria="dl.pages"></div><input type="text" class="input" id="dlRange" autocomplete="off" spellcheck="false" inputmode="numeric" data-i18n-ph="dl.rangePh" data-i18n-aria="dl.range" hidden></div></div>
+      <div class="dl-row" id="dlLevelRow"><span class="pn-label" data-i18n="dl.size">File size</span><div class="dl-levels" id="dlLevel" role="radiogroup" data-i18n-aria="dl.size"></div></div>
+      <div class="dl-row" id="dlDpiRow" hidden><span class="pn-label" data-i18n="dl.res">Resolution</span><div class="seg seg-text" id="dlDpi" role="radiogroup" data-i18n-aria="dl.res"></div></div>
+    </div>
+    <div class="dialog-actions">
+      <span class="spacer"></span>
+      <button type="button" class="btn" id="dlCancel" data-i18n="cancel">Cancel</button>
+      <button type="submit" class="btn primary" id="dlGo" value="go" data-i18n="dl.go">Download</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="cropDialog" class="dialog crop-dialog" aria-labelledby="cropTitle">
+  <form method="dialog" class="dialog-inner" id="cropForm" novalidate>
+    <div class="dialog-head"><div><h2 id="cropTitle" data-i18n="crop.title">Crop page</h2><p class="muted" data-i18n="crop.sub">Drag the frame or the handles. What is outside it is hidden in the saved file.</p></div></div>
+    <div class="crop-layout">
+      <div class="crop-stage-wrap"><div class="crop-stage" id="cropStage">
+        <canvas id="cropCanvas" aria-hidden="true"></canvas>
+        <div class="crop-box" id="cropBox" role="group" data-i18n-aria="crop.frame">
+          <i data-h="nw"></i><i data-h="n"></i><i data-h="ne"></i><i data-h="e"></i><i data-h="se"></i><i data-h="s"></i><i data-h="sw"></i><i data-h="w"></i>
+        </div>
+      </div></div>
+      <div class="crop-side">
+        <div class="crop-margins" role="group" data-i18n-aria="crop.margins">
+          <label class="crop-m crop-m-t"><span data-i18n="crop.top">Top</span><input type="number" class="input" id="cropT" min="0" step="any" inputmode="decimal"></label>
+          <label class="crop-m crop-m-l"><span data-i18n="crop.left">Left</span><input type="number" class="input" id="cropL" min="0" step="any" inputmode="decimal"></label>
+          <label class="crop-m crop-m-r"><span data-i18n="crop.right">Right</span><input type="number" class="input" id="cropR" min="0" step="any" inputmode="decimal"></label>
+          <label class="crop-m crop-m-b"><span data-i18n="crop.bottom">Bottom</span><input type="number" class="input" id="cropB" min="0" step="any" inputmode="decimal"></label>
+        </div>
+        <p class="muted crop-unit" data-i18n="crop.unit">Margins in millimetres</p>
+        <div class="seg seg-text crop-scope" id="cropScope" role="radiogroup" data-i18n-aria="crop.scope"></div>
+        <button type="button" class="btn small" id="cropFit" data-i18n="crop.fit">Fit to content</button>
+      </div>
+    </div>
+    <div class="dialog-actions">
+      <button type="button" class="btn" id="cropReset" data-i18n="crop.reset">Remove crop</button>
+      <span class="spacer"></span>
+      <button type="button" class="btn" id="cropCancel" data-i18n="cancel">Cancel</button>
+      <button type="submit" class="btn primary" id="cropApply" value="apply" data-i18n="crop.apply">Crop</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="keysDialog" class="dialog keys-dialog" aria-labelledby="keysTitle">
   <div class="dialog-inner">
     <div class="dialog-head">
@@ -247,10 +300,17 @@
 </dialog>
 
 <div class="drop-veil" id="dropVeil" aria-hidden="true">
-  <div class="drop-card">
-    <svg class="drop-ic" viewBox="0 0 20 20" width="44" height="44" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true"><path d="M10 13 V3.5 M6 7 L10 3 L14 7 M3.5 16.5 H16.5"/></svg>
-    <strong class="drop-title" id="dropTitle" data-i18n="dropHere">Drop the file to open it</strong>
-    <span class="drop-sub" id="dropSub"></span>
+  <div class="drop-cards" id="dropCards">
+    <div class="drop-card" id="dropCard1">
+      <svg class="drop-ic" viewBox="0 0 20 20" width="44" height="44" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true"><path d="M10 13 V3.5 M6 7 L10 3 L14 7 M3.5 16.5 H16.5"/></svg>
+      <strong class="drop-title" id="dropTitle" data-i18n="dropHere">Drop the file to open it</strong>
+      <span class="drop-sub" id="dropSub"></span>
+    </div>
+    <div class="drop-card" id="dropCard2" hidden>
+      <svg class="drop-ic" viewBox="0 0 20 20" width="44" height="44" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true"><path d="M3.5 6.5 H8 L9.5 4.5 H16.5 V15.5 H3.5 Z M10 8 V13 M7.5 10.5 H12.5"/></svg>
+      <strong class="drop-title" id="dropTitle2" data-i18n="dropTab">Open in a new tab</strong>
+      <span class="drop-sub" id="dropSub2" data-i18n="dropTabSub">Edit it next to the one you have open.</span>
+    </div>
   </div>
 </div>
 

@@ -12,6 +12,7 @@ import { layoutText, effectiveDir, physicalAlign } from './textlayout.js';
 import { showOps, analyzePage, rewriteStream } from './pdfops.js';
 import { smoothSegments, arrowHead, MARK_PRIMS, markWidth, shapeInner, shapeTextObj, corners, trianglePts } from './objects.js';
 import { qrRuns } from './qr.js';
+import { recompressImages } from './compress.js';
 
 const { PDFDocument, PDFName, PDFArray, PDFRawStream, decodePDFRawStream, degrees, PDFString } = PDFLib;
 
@@ -79,7 +80,9 @@ export function pdfFileName() {
   return state.nameCustom ? `${base}.pdf` : `${base}-edited.pdf`;
 }
 
-export async function exportPdf() {
+// opts.pages: indices into state.pages to include (default all). opts.level: 'balanced' | 'strong' to shrink pictures.
+export async function exportPdf(opts = {}) {
+  const pages = opts.pages ? opts.pages.map(i => state.pages[i]).filter(Boolean) : state.pages;
   const out = await PDFDocument.create();
   const emb = new FontEmbedder(out);
   const warnings = { badChars: new Set(), covered: false, removed: 0 };
@@ -87,14 +90,14 @@ export async function exportPdf() {
 
   // 1. Load every source document once.
   const libs = new Map();
-  for (const p of state.pages) {
+  for (const p of pages) {
     if (p.docId && !libs.has(p.docId)) libs.set(p.docId, await PDFDocument.load(state.docs.get(p.docId).bytes, { updateMetadata: false }));
   }
 
   // 2. Copy pages. One copyPages call per document keeps shared resources shared.
   const firstUse = new Map(); // "doc:src" -> page index in state.pages
   const need = new Map();     // docId -> unique src indices
-  state.pages.forEach((p, i) => {
+  pages.forEach((p, i) => {
     if (!p.docId) return;
     const key = `${p.docId}:${p.src}`;
     if (!firstUse.has(key)) {
@@ -109,8 +112,8 @@ export async function exportPdf() {
     list.forEach((src, k) => copiedByKey.set(`${docId}:${src}`, copied[k]));
   }
 
-  for (let i = 0; i < state.pages.length; i++) {
-    const p = state.pages[i];
+  for (let i = 0; i < pages.length; i++) {
+    const p = pages[i];
     let page;
     if (!p.docId) {
       page = out.addPage([p.w, p.h]);
@@ -121,6 +124,18 @@ export async function exportPdf() {
       out.addPage(page);
     }
     if (p.rot) page.setRotation(degrees((page.getRotation().angle + p.rot) % 360));
+
+    // A cropped page keeps its rotation and content but shows only the chosen box.
+    if (p.crop) {
+      let b2 = [1, 0, 0, -1, 0, p.h];
+      if (p.docId) b2 = minv((await state.docs.get(p.docId).pdf.getPage(p.src + 1)).getViewport({ scale: 1 }).transform);
+      const c = p.crop;
+      const q = [[c.x, c.y], [c.x + c.w, c.y], [c.x, c.y + c.h], [c.x + c.w, c.y + c.h]].map(([x, y]) => [b2[0] * x + b2[2] * y + b2[4], b2[1] * x + b2[3] * y + b2[5]]);
+      const x0 = Math.min(...q.map(v => v[0])), y0 = Math.min(...q.map(v => v[1]));
+      const w = Math.max(...q.map(v => v[0])) - x0, h = Math.max(...q.map(v => v[1])) - y0;
+      page.setMediaBox(x0, y0, w, h);
+      page.setCropBox(x0, y0, w, h);
+    }
 
     const objs = state.objects[p.id] || [];
     if (!objs.length) continue;
@@ -250,6 +265,7 @@ export async function exportPdf() {
   try { out.setTitle(first && first.getTitle() ? first.getTitle() : (state.name || '').replace(/\.pdf$/i, '')); } catch { /* optional */ }
   out.setProducer('Warraq');
   out.setCreator('Warraq');
+  if (opts.level) warnings.compressed = await recompressImages(out, opts.level);
   const bytes = await out.save({ useObjectStreams: true });
   return { bytes, warnings };
 }

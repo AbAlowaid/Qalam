@@ -4,6 +4,7 @@ import { state, on, commit, uid } from './store.js';
 import { t } from './i18n.js';
 import { icon } from './icons.js';
 import { scrollToPage, viewer } from './viewer.js';
+import { cropDisplay } from './crop.js';
 
 let listEl;
 let io;
@@ -76,7 +77,8 @@ export function moveTo(id, index) {
 
 export function addBlankAfter(index) {
   const ref = state.pages[Math.max(0, Math.min(index, state.pages.length - 1))];
-  const p = { id: uid('p'), docId: null, src: null, rot: 0, w: ref ? (ref.rot % 180 ? ref.h : ref.w) : 595.28, h: ref ? (ref.rot % 180 ? ref.w : ref.h) : 841.89 };
+  const rd = ref ? cropDisplay(ref) : null; // a new page is as big as the visible part of its neighbour
+  const p = { id: uid('p'), docId: null, src: null, rot: 0, w: rd ? rd.w : 595.28, h: rd ? rd.h : 841.89 };
   state.pages.splice(index + 1, 0, p);
   state.objects[p.id] = [];
   commit({ structure: true });
@@ -157,19 +159,20 @@ export function renderThumbs() {
       btn('rotateLeft', t('rotatePageLeft'), () => rotatePage(p.id, -90)),
       btn('rotate', t('rotatePageRight'), () => rotatePage(p.id, 90)),
       btn('copy', t('duplicatePage'), () => { const c = duplicatePage(p.id); if (c) { window.dispatchEvent(new CustomEvent('qalam:toast', { detail: { text: t('pageDuplicated') } })); requestAnimationFrame(() => scrollToPage(state.pages.findIndex(x => x.id === c.id), { smooth: true })); } }),
+      btn('crop', t('crop.title'), () => window.dispatchEvent(new CustomEvent('qalam:crop', { detail: { id: p.id } }))),
       btn('up', t('movePageUp'), () => movePage(p.id, -1)),
       btn('down', t('movePageDown'), () => movePage(p.id, 1)),
       btn('trash', t('deletePage'), () => { if (!deletePage(p.id)) window.dispatchEvent(new CustomEvent('qalam:toast', { detail: { text: t('lastPage') } })); else window.dispatchEvent(new CustomEvent('qalam:toast', { detail: { text: t('pageDeleted') } })); }),
     );
     acts.lastChild.classList.add('danger');
-    acts.children[3].disabled = i === 0;
-    acts.children[4].disabled = i === state.pages.length - 1;
+    acts.children[4].disabled = i === 0;
+    acts.children[5].disabled = i === state.pages.length - 1;
     // canvas box size (draw lazily)
     const cv = li.querySelector('canvas');
-    const d = p.rot % 180 === 0 ? { w: p.w, h: p.h } : { w: p.h, h: p.w };
+    const d = cropDisplay(p);
     const tw = 120, th = Math.round(tw * d.h / d.w);
     cv.style.width = tw + 'px'; cv.style.height = th + 'px';
-    cv.dataset.key = `${p.docId}:${p.src}:${p.rot}` + (p.docId ? '' : ':' + sketchSig(p));
+    cv.dataset.key = `${p.docId}:${p.src}:${p.rot}:${p.crop ? [p.crop.x, p.crop.y, p.crop.w, p.crop.h].map(Math.round).join(',') : ''}` + (p.docId ? '' : ':' + sketchSig(p));
     li.dataset.pageid = p.id;
     frag.appendChild(li);
   });
@@ -186,7 +189,7 @@ function clearDrop() { listEl.querySelectorAll('.drag-over-before, .drag-over-af
 
 // A small stand-in for pages built from objects only (blank or converted pages): fills, outlines,
 // pictures, and a bar per line of text.
-function drawSketch(g, p, k) {
+export function drawSketch(g, p, k) {
   const objs = state.objects[p.id] || [];
   g.save();
   g.scale(k, k);
@@ -230,11 +233,12 @@ async function drawThumb(li) {
   if (rendered.get(p.id) === key) return;
   rendered.set(p.id, key);
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const d = p.rot % 180 === 0 ? { w: p.w, h: p.h } : { w: p.h, h: p.w };
-  const scale = (120 / d.w) * dpr;
+  const d = cropDisplay(p);
+  const scale = Math.min((120 / d.w) * dpr, 4000 / Math.max(p.w, p.h));
   if (!p.docId) {
     cv.width = Math.round(d.w * scale); cv.height = Math.round(d.h * scale);
     const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
+    if (p.crop) g.translate(-d.ox * scale, -d.oy * scale);
     drawSketch(g, p, scale);
     return;
   }
@@ -246,8 +250,8 @@ async function drawThumb(li) {
   buf.width = Math.ceil(vp.width); buf.height = Math.ceil(vp.height);
   try { await pg.render({ canvasContext: buf.getContext('2d'), viewport: vp }).promise; } catch { return; }
   if (cv.dataset.key !== key) return;
-  cv.width = buf.width; cv.height = buf.height;
-  cv.getContext('2d').drawImage(buf, 0, 0);
+  cv.width = Math.max(1, Math.round(d.w * scale)); cv.height = Math.max(1, Math.round(d.h * scale));
+  cv.getContext('2d').drawImage(buf, d.ox * scale, d.oy * scale, cv.width, cv.height, 0, 0, cv.width, cv.height);
 }
 
 export function markCurrent(index) {

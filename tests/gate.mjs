@@ -157,8 +157,9 @@ await page.click('[data-tool=text]'); await page.mouse.click(pos.x + 50, pos.y +
 await page.click('#openBtn', { trial: true });
 const [msg] = await Promise.all([page.waitForEvent('dialog').catch(() => null), page.evaluate(() => window.dispatchEvent(new Event('beforeunload')))]);
 await page.setInputFiles('#fileInput', 'tests/samples/sample1.pdf'); await page.waitForTimeout(500);
-ok('opening another file while dirty asks first', await page.evaluate(() => document.getElementById('msgDialog').open) && (await page.locator('#msgTitle').textContent()).includes('Open another'));
-await page.click('#msgCancel'); ok('Cancel keeps the current document', (await pages()) === 6);
+ok('on a desktop, opening another file while dirty opens it in a new tab without asking', (await page.locator('.doctab').count()) === 2 && !(await page.evaluate(() => document.getElementById('msgDialog').open)));
+await page.click('.doctab >> nth=0'); await page.waitForTimeout(700);
+ok('the first document is still there, untouched', (await pages()) === 6);
 
 ok('all requests same-origin (nothing uploaded)', [...reqs].every(o => o.startsWith('http://localhost')), JSON.stringify([...reqs]));
 ok('no console errors or warnings', errors.filter(e => !/InvalidPDF/.test(e)).length === 0, JSON.stringify(errors.slice(0, 5)));

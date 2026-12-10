@@ -41,7 +41,7 @@ ok('picking a document color sets the pen color', (await page.evaluate(() => win
 // ---- text, group resize
 await page.click('[data-tool=select]');
 const mk = async (x, y, txt) => { await page.click('[data-tool=text]'); await page.mouse.click(x, y); await page.waitForTimeout(350); await page.keyboard.insertText(txt); await page.keyboard.press('Escape'); await page.waitForTimeout(200); };
-await mk(500, 560, 'First box'); await mk(500, 640, 'Second box');
+await mk(500, 600, 'First box'); await mk(500, 680, 'Second box');
 const sizes0 = await page.evaluate(() => Object.values(window.__qalam.state.objects).flat().filter(o => o.type === 'text').map(o => ({ s: o.size, w: Math.round(o.w), x: Math.round(o.x), y: Math.round(o.y) })));
 await page.keyboard.press('Escape');
 await page.keyboard.down('Control'); await page.keyboard.press('a'); await page.keyboard.up('Control');

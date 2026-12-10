@@ -42,13 +42,22 @@ function snapshot() {
 export function resetDocument(name) {
   state.name = name || '';
   state.nameCustom = false; // true once the user renames the file
-  state.docs.clear();
-  state.assets.clear();
+  state.docs = new Map();      // new containers, never cleared: a document set aside in a tab keeps its own
+  state.assets = new Map();
   state.pages = [];
   state.objects = {};
   state.history = [];
   state.cursor = -1;
   state.savedCursor = -1;
+}
+
+// A whole document (pages, objects, files and undo history) so it can be set aside in a tab and brought back.
+export function captureDoc() {
+  return { name: state.name, nameCustom: state.nameCustom, docs: state.docs, assets: state.assets, pages: state.pages, objects: state.objects, history: state.history, cursor: state.cursor, savedCursor: state.savedCursor };
+}
+export function loadDoc(d) {
+  Object.assign(state, d);
+  emit('history');
 }
 
 // Call after the initial document has been set up.

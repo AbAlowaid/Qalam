@@ -128,7 +128,8 @@ const before2 = await page.evaluate(() => Object.values(window.__qalam.state.obj
 [ox, oy] = await objBox(0);
 await page.mouse.move(ox, oy); await page.mouse.down(); await page.mouse.move(ox + 60, oy + 20, { steps: 8 }); await page.mouse.up(); await page.waitForTimeout(200);
 const after2 = await page.evaluate(() => Object.values(window.__qalam.state.objects).flat().filter(o => o.type === 'text').map(o => [o.x, o.y]));
-ok('dragging one of the selection moves both', Math.abs(after2[0][0] - before2[0][0] - 60 / 1) < 8 && Math.abs(after2[1][0] - before2[1][0] - 60) < 8 && after2[2][0] === before2[2][0], JSON.stringify([before2, after2]));
+const zz = await page.evaluate(() => window.__qalam.viewer.zoom);
+ok('dragging one of the selection moves both', Math.abs(after2[0][0] - before2[0][0] - 60 / zz) < 8 && Math.abs(after2[1][0] - before2[1][0] - 60 / zz) < 8 && after2[2][0] === before2[2][0], JSON.stringify([before2, after2]));
 // delete both
 await page.keyboard.press('Delete'); await page.waitForTimeout(150);
 ok('Delete removes the whole selection', (await count('text')) === 1);

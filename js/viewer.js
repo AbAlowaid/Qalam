@@ -14,6 +14,7 @@ import {
 import { layoutTextSync, effectiveDir, physicalAlign } from './textlayout.js';
 import { ensureStyleReady, normalizeExtracted } from './fonts.js';
 import { buildBlocks } from './textblocks.js';
+import { cropRect, cropDisplay, toBase } from './crop.js';
 import { analyzePage } from './pdfops.js';
 
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -36,6 +37,7 @@ export const viewer = {
   multiMode: false,      // taps add to the selection (for touch screens)
   pinching: false,       // two fingers are zooming
   selAll: null,          // progress of repeated Ctrl+A
+  pnAll: false,          // a page number was double-clicked: dragging it moves every page number together
   editing: null,
   pageViews: new Map(),
   currentPage: 0,
@@ -115,7 +117,7 @@ function initPinch(ws) {
 }
 
 function hook(name, ...a) { const fn = viewer.hooks[name]; if (fn) fn(...a); }
-const dim = p => (p.rot % 180 === 0 ? { w: p.w, h: p.h } : { w: p.h, h: p.w });
+const dim = p => { const c = cropDisplay(p); return { w: c.w, h: c.h }; }; // the visible part of the page, as displayed
 
 // ---------------------------------------------------------------------------
 // Pages
@@ -200,6 +202,10 @@ export function layoutPage(pv) {
   else if (r === 90) tr = `translate(${p.h * z}px, 0) rotate(90deg) scale(${z})`;
   else if (r === 180) tr = `translate(${p.w * z}px, ${p.h * z}px) rotate(180deg) scale(${z})`;
   else tr = `translate(0, ${p.w * z}px) rotate(270deg) scale(${z})`;
+  // A cropped page slides the hidden margin out of the frame and clips what is left over.
+  const cd = cropDisplay(p);
+  if (p.crop) tr = `translate(${-cd.ox * z}px, ${-cd.oy * z}px) ${tr}`;
+  pv.frame.classList.toggle('cropped', !!p.crop);
   pv.rotEl.style.width = p.w + 'px';
   pv.rotEl.style.height = p.h + 'px';
   pv.rotEl.style.transform = tr;
@@ -424,14 +430,10 @@ function refreshObject(pv, obj) {
 export function clientToBase(pv, cx, cy) {
   const r = pv.frame.getBoundingClientRect();
   const z = viewer.zoom;
-  const dx = (cx - r.left) / z, dy = (cy - r.top) / z;
   const p = pv.page;
-  switch (p.rot || 0) {
-    case 90: return { x: dy, y: p.h - dx };
-    case 180: return { x: p.w - dx, y: p.h - dy };
-    case 270: return { x: p.w - dy, y: dx };
-    default: return { x: dx, y: dy };
-  }
+  const cd = p.crop ? cropDisplay(p) : { ox: 0, oy: 0 };
+  const [x, y] = toBase(p, (cx - r.left) / z + cd.ox, (cy - r.top) / z + cd.oy);
+  return { x, y };
 }
 
 function pageFromPoint(cx, cy) {
@@ -507,30 +509,18 @@ export function setZoom(z, anchor, { smooth = false } = {}) {
 export function zoomBy(f) { setZoom((zoomAnim.raf ? zoomAnim.target : viewer.zoom) * f, null, { smooth: true }); }
 
 // ---- Moving around the page ---------------------------------------------------------------
-// Hold Space (any tool) or Shift (Select tool) and drag, drag with the middle button, or drag the
-// grey desk around the pages. A quick flick keeps gliding for a moment.
+// Hold Shift and drag anywhere (over text and objects too), drag with the middle button, or drag the
+// grey desk around the pages. A quick flick keeps gliding for a moment. Shift is the only pan key,
+// so it no longer also constrains drags or extends a selection (Ctrl does that).
 let momentum = 0;
 function stopMomentum() { if (momentum) { cancelAnimationFrame(momentum); momentum = 0; } }
 
 function initPan(ws) {
-  let space = false, shift = false;
-  const sync = () => ws.classList.toggle('pan-ready', !viewer.editing && (space || (shift && viewer.tool === 'select')));
-  const busy = () => { const a = document.activeElement; return !!(viewer.editing || isEditable(a) || (a && a.closest && a.closest('select, dialog'))); };
-  window.addEventListener('keydown', e => {
-    if (e.key === ' ' || e.code === 'Space') {
-      if (space) { e.preventDefault(); return; }
-      if (e.ctrlKey || e.metaKey || e.altKey || busy() || !state.pages.length) return;
-      const a = document.activeElement;
-      if (a && a.closest && a.closest('button, a[href], summary')) a.blur(); // so letting go of Space cannot press a button
-      space = true; e.preventDefault(); sync();
-    } else if (e.key === 'Shift' && !e.repeat) { shift = true; sync(); }
-  });
-  window.addEventListener('keyup', e => {
-    if (e.key === ' ' || e.code === 'Space') space = false;
-    else if (e.key === 'Shift') shift = false;
-    sync();
-  });
-  window.addEventListener('blur', () => { space = shift = false; sync(); });
+  let shift = false;
+  const sync = () => ws.classList.toggle('pan-ready', !viewer.editing && shift);
+  window.addEventListener('keydown', e => { if (e.key === 'Shift' && !e.repeat) { shift = true; sync(); } });
+  window.addEventListener('keyup', e => { if (e.key === 'Shift') { shift = false; sync(); } });
+  window.addEventListener('blur', () => { shift = false; sync(); });
   viewer.hooks.onPanSync = sync;
 
   ws.addEventListener('pointerdown', e => {
@@ -543,11 +533,7 @@ function initPan(ws) {
     const x = e.clientX - r.left - ws.clientLeft, y = e.clientY - r.top - ws.clientTop;
     if (x < 0 || y < 0 || x >= ws.clientWidth || y >= ws.clientHeight) return;
     if (viewer.editing && viewer.editing.el.contains(e.target)) return;
-    let want = middle || space;
-    if (!want && e.shiftKey && !e.ctrlKey && !e.metaKey && viewer.tool === 'select' && !e.target.closest('.h, .obj')) {
-      const pv = pageFromPoint(e.clientX, e.clientY);
-      want = !pv || !blockAt(pv, clientToBase(pv, e.clientX, e.clientY));
-    }
+    let want = middle || (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.target.closest('.h, .rot-handle'));
     if (!want && !e.target.closest('.page-frame')) want = true; // the desk around the pages
     if (!want) return;
     e.preventDefault(); e.stopPropagation();
@@ -680,6 +666,8 @@ function announce() {
 
 export function select(sel) {
   if (viewer.editing && (!sel || sel.id !== viewer.editing.obj.id)) endEdit();
+  const keepAll = viewer.pnAll && sel && sel.id && !!(objectsOf(sel.pageId).find(o => o.id === sel.id) || {}).pageNum;
+  viewer.pnAll = keepAll;
   viewer.sel = sel;
   viewer.multi = [];
   viewer.selAll = null;
@@ -930,7 +918,7 @@ function onHover(e, pv) {
 let dragging = false;
 
 // Ctrl, Cmd or Shift while clicking adds to the selection; so does the multi-select switch on touch screens.
-const additive = e => e.ctrlKey || e.metaKey || e.shiftKey || viewer.multiMode;
+const additive = e => e.ctrlKey || e.metaKey || viewer.multiMode;
 
 export function setMultiMode(on) {
   viewer.multiMode = !!on;
@@ -1051,6 +1039,12 @@ function onDblClick(e, pv) {
   const objEl = e.target.closest('.obj');
   if (objEl) {
     const obj = objectsOf(pv.id).find(o => o.id === objEl.dataset.id);
+    if (obj && obj.pageNum) { // one click moves this number, two clicks make the drag move all of them
+      select({ pageId: pv.id, id: obj.id });
+      viewer.pnAll = true;
+      window.dispatchEvent(new CustomEvent('qalam:toast', { detail: { text: t('pn.dragAll'), ms: 5000 } }));
+      return;
+    }
     if (obj && obj.type === 'text') { select({ pageId: pv.id, id: obj.id }); startEdit(pv, obj); }
     else if (obj && obj.type === 'shape' && obj.kind !== 'line') { select({ pageId: pv.id, id: obj.id }); startShapeEdit(pv, obj); }
     return;
@@ -1079,8 +1073,9 @@ function drag(e, onMove, onUp) {
 
 function snapTargets(pv, excludeId) {
   const skip = excludeId instanceof Set ? excludeId : new Set([excludeId]);
-  const xs = [0, pv.page.w / 2, pv.page.w];
-  const ys = [0, pv.page.h / 2, pv.page.h];
+  const cr = cropRect(pv.page);
+  const xs = [cr.x, cr.x + cr.w / 2, cr.x + cr.w];
+  const ys = [cr.y, cr.y + cr.h / 2, cr.y + cr.h];
   const bases = [];
   for (const b of pv.blocks || []) {
     xs.push(b.x, b.x + b.w);
@@ -1133,6 +1128,14 @@ function startMove(e, pv, obj, group = null, onTap = null) {
   const tol = 6 / viewer.zoom;
   let moved = false;
   if (viewer.editing && viewer.editing.obj === obj) return;
+  // After a double-click on a page number every number follows the one being dragged.
+  const linked = [];
+  if (all.length === 1 && obj.pageNum && viewer.pnAll) {
+    for (const [pid, other] of viewer.pageViews) {
+      if (pid === pv.id) continue;
+      for (const o of objectsOf(pid)) if (o.pageNum) linked.push({ o, x: o.x, y: o.y, pv: other });
+    }
+  }
   drag(e, ev => {
     const pt = clientToBase(pv, ev.clientX, ev.clientY);
     let dx = pt.x - start.x, dy = pt.y - start.y;
@@ -1154,11 +1157,15 @@ function startMove(e, pv, obj, group = null, onTap = null) {
       if (pick) { for (const g of origs) g.o.y += pick.d; gy = pick.at; }
     }
     for (const g of origs) { const el = pv.objEls.get(g.o.id); if (el) updateObjectEl(el, g.o); }
+    for (const l of linked) {
+      l.o.x = l.x + (obj.x - origs[0].x); l.o.y = l.y + (obj.y - origs[0].y);
+      const el = l.pv.objEls.get(l.o.id); if (el) updateObjectEl(el, l.o);
+    }
     updateSelBox();
     showGuides(pv, gx, gy);
   }, () => {
     hideGuides(pv);
-    if (moved) { commit({ pageIds: [pv.id] }); } else if (onTap) onTap();
+    if (moved) { commit({ pageIds: [pv.id, ...linked.map(l => l.pv.id)] }); } else if (onTap) onTap();
   });
 }
 
@@ -2054,8 +2061,55 @@ export async function copySelection() {
   if (!selectionItems().length) return false;
   const items = await detachedCopies();
   const text = items.filter(i => i.obj.type === 'text').map(i => i.obj.text).join('\n');
-  clipboard = { id: uid(), items, text, pastes: 0 };
+  // Pictures travel with their data, so they can be pasted into another open document too.
+  const assets = new Map();
+  for (const it of items) if (it.obj.asset && state.assets.has(it.obj.asset)) { const a = state.assets.get(it.obj.asset); assets.set(it.obj.asset, { bytes: a.bytes, mime: a.mime, w: a.w, h: a.h }); }
+  clipboard = { id: uid(), items, text, pastes: 0, assets };
   return true;
+}
+
+// What a right-click landed on. An object or text under the pointer becomes the selection (unless it is
+// already part of a multiple selection); empty page space clears it.
+export function contextAt(cx, cy, target) {
+  const pv = pageFromPoint(cx, cy);
+  if (!pv) return { kind: 'desk' };
+  if (viewer.editing) endEdit();
+  const pt = clientToBase(pv, cx, cy);
+  const objEl = target && target.closest ? target.closest('.obj') : null;
+  if (objEl) {
+    const obj = objectsOf(pv.id).find(o => o.id === objEl.dataset.id);
+    if (obj) {
+      if (!(viewer.multi.length >= 2 && selectionItems().some(i => i.obj === obj))) select({ pageId: pv.id, id: obj.id });
+      return { kind: 'item', pv, pt };
+    }
+  }
+  const b = viewer.tool === 'select' || viewer.tool === 'text' ? blockAt(pv, pt) : null;
+  if (b) {
+    if (!(viewer.multi.length >= 2 && selectionItems().some(i => i.block === b))) select({ pageId: pv.id, block: b });
+    return { kind: 'item', pv, pt };
+  }
+  select(null);
+  return { kind: 'page', pv, pt };
+}
+
+// The same as pressing Enter on the selection: type into the text or the shape.
+export function editSelected() {
+  const items = selectionItems();
+  if (items.length !== 1) return;
+  const it = items[0], pv = viewer.pageViews.get(it.pageId);
+  if (it.obj && it.obj.type === 'text') startEdit(pv, it.obj);
+  else if (it.obj && it.obj.type === 'shape' && it.obj.kind !== 'line') startShapeEdit(pv, it.obj);
+  else if (it.block) editNative(pv, it.block);
+}
+
+export function addTextAt(pv, pt) { return placeNewText(pv, pt); }
+
+// After a double-click on a page number, one drag moves them all.
+export function moveAllPageNumbers() {
+  const it = selectionItems()[0];
+  if (!it || !it.obj || !it.obj.pageNum) return;
+  viewer.pnAll = true;
+  window.dispatchEvent(new CustomEvent('qalam:toast', { detail: { text: t('pn.dragAll'), ms: 5000 } }));
 }
 
 export function pasteClipboard() {
@@ -2079,6 +2133,13 @@ export function pasteClipboard() {
       if (!page) continue;
       const c = structuredClone(it.obj);
       c.id = uid();
+      if (c.asset && !state.assets.has(c.asset) && clipboard.assets && clipboard.assets.has(c.asset)) {
+        const a = clipboard.assets.get(c.asset);
+        const nid = addAsset(a.bytes, a.mime, a.w, a.h);
+        clipboard.assets.set(nid, a);
+        for (const other of clipboard.items) if (other.obj.asset === c.asset) other.obj.asset = nid; // later pastes into this document reuse it
+        c.asset = nid;
+      }
       c.x = Math.max(0, Math.min((it.obj.x || 0) + g.off, Math.max(0, page.w - Math.min(c.w, page.w))));
       c.y = Math.max(0, Math.min((it.obj.y || 0) + g.off, Math.max(0, page.h - Math.min(c.h, page.h))));
       objectsOf(page.id).push(c);

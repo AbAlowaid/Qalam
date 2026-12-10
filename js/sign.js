@@ -40,7 +40,7 @@ const toBytes = canvas => new Promise((res, rej) => canvas.toBlob(b => {
 }, 'image/png'));
 
 export function initSignDialog(onPlace, toast) {
-  const dlg = $('signDialog'), pad = $('signPad'), ctx = pad.getContext('2d');
+  const dlg = $('signDialog'), pad = $('signPad'), ctx = pad.getContext('2d', { willReadFrequently: true });
   const tabs = ['Draw', 'Type', 'Upload'].map(n => ({ name: n.toLowerCase(), tab: $('tab' + n), panel: $('panel' + n) }));
   let active = 'draw';
   let strokes = [];
@@ -271,8 +271,13 @@ export function initSignDialog(onPlace, toast) {
     onPlace({ bytes, w: canvas.width, h: canvas.height });
   });
   $('signCancel').addEventListener('click', () => dlg.close());
+  // Pressing outside the window closes it. Both the press and the release must land on the backdrop,
+  // so a stroke that wanders off the pad and lets go outside does not throw the drawing away.
+  let pressedOutside = false;
+  dlg.addEventListener('pointerdown', e => { pressedOutside = e.target === dlg; });
+  dlg.addEventListener('click', e => { if (pressedOutside && e.target === dlg) dlg.close(); pressedOutside = false; });
 
-  return function open() {
+  return async function open() {
     strokes = []; hist = [[]]; hi = 0; drawing = false; uploaded = null; textIn.value = '';
     $('signUploadPreview').replaceChildren();
     redraw();
@@ -280,6 +285,8 @@ export function initSignDialog(onPlace, toast) {
     active = 'draw';
     tabsEl.style.setProperty('--ti', '0');
     showTab('draw');
+    // The typed-name styles are built before the window shows, so its height is final and switching tabs never resizes it.
+    await Promise.race([renderStyles(), new Promise(r => setTimeout(r, 500))]);
     dlg.showModal();
     pad.focus?.();
   };

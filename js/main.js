@@ -4,8 +4,13 @@ import * as pdfjs from '../vendor/pdf.min.mjs';
 import { state, resetDocument, initHistory, commit, uid, isDirty, markSaved, addAsset } from './store.js';
 import { t, initLang, applyI18n } from './i18n.js';
 import { hydrateIcons } from './icons.js';
-import { initViewer, syncPages, viewer, select, setTool, fitWidth, fitPage, scrollToPage, placeImageObject, placeObjectCentered, endEdit, flushNudge } from './viewer.js';
+import { initViewer, syncPages, viewer, select, setTool, setZoom, fitWidth, fitPage, scrollToPage, placeImageObject, placeObjectCentered, endEdit, flushNudge } from './viewer.js';
 import { initThumbs, renderThumbs, addBlankAfter } from './thumbs.js';
+import { initContextMenu } from './ctxmenu.js';
+import { cropDisplay, toBase } from './crop.js';
+import { initCrop, resetCrop } from './cropui.js';
+import { initDownload } from './download.js';
+import { initTabs, adoptCurrent, detachCurrent, tabsEnabled, anyDirty } from './tabs.js';
 import { initFind, openFind } from './find.js';
 import { convertFile, kindOf } from './convert/index.js';
 import { initUI, updateShell, toast, showMessage, confirmDialog } from './ui.js';
@@ -70,14 +75,28 @@ function releaseDocument() {
   for (const a of state.assets.values()) { if (a.url) URL.revokeObjectURL(a.url); }
 }
 
+function releaseSnapshot(d) {
+  for (const doc of d.docs.values()) { try { doc.pdf.destroy(); } catch { /* already gone */ } }
+  for (const a of d.assets.values()) { if (a.url) URL.revokeObjectURL(a.url); }
+}
+
 async function guardUnsaved() {
   if (!state.pages.length || !isDirty()) return true;
   return confirmDialog(t('discardTitle'), t('discardBody'), t('discardOk'));
 }
 
+// Where a newly opened document goes. On a desktop the open document is set aside in its tab; on a
+// phone or tablet it is replaced (after asking, when it has unsaved changes).
+const multiTab = () => tabsEnabled();
+async function mayReplace() { return multiTab() || guardUnsaved(); }
+function makeRoom() {
+  if (!state.pages.length) return;
+  if (multiTab()) detachCurrent(); else releaseDocument();
+}
+
 async function openFile(file) {
   if (!file) return;
-  if (!(await guardUnsaved())) return;
+  if (!(await mayReplace())) return;
   endEdit();
   toast(t('loading', { name: file.name }), { ms: 1500 });
   const bytes = await readBytes(file);
@@ -85,13 +104,14 @@ async function openFile(file) {
   if (!res) return;
   select(null);
   setTool('select');
-  releaseDocument();
+  makeRoom();
   resetDocument(file.name);
   state.docs.set(res.docId, res.record);
   state.pages = res.pages;
   for (const p of res.pages) state.objects[p.id] = [];
   initHistory();
   afterDocumentChange(true);
+  adoptCurrent();
 }
 
 // Any file the editor can open: PDFs directly, other formats by converting them to editable pages first.
@@ -102,7 +122,7 @@ async function openAny(file) {
   if (kind === 'pdf') return openFile(file);
   if (!kind) { toast(t('notSupported'), { error: true }); return; }
   if (kind === 'legacy') { await showMessage(t('legacyTitle'), t('legacyBody', { ext: e })); return; }
-  if (!(await guardUnsaved())) return;
+  if (!(await mayReplace())) return;
   endEdit();
   const doneConverting = toast(t('converting', { name: file.name }), { ms: 20000 });
   let res;
@@ -110,7 +130,7 @@ async function openAny(file) {
   catch (err) { doneConverting(); console.error(err); await showMessage(t('convertFailTitle'), t('convertFailBody')); return; }
   select(null);
   setTool('select');
-  releaseDocument();
+  makeRoom();
   resetDocument(res.name);
   const ids = res.assets.map(a => addAsset(a.bytes, a.mime, a.w, a.h));
   state.pages = res.pages.map(p => {
@@ -121,6 +141,7 @@ async function openAny(file) {
   });
   initHistory();
   afterDocumentChange(true);
+  adoptCurrent();
   doneConverting();
   if (kind !== 'image' && kind !== 'text') toast(t('converted'), { ms: 6000 });
 }
@@ -173,7 +194,7 @@ async function dropIntoDocument(files) {
 }
 
 function newBlank() {
-  releaseDocument();
+  makeRoom();
   select(null);
   resetDocument(t('blankName'));
   const p = { id: uid('p'), docId: null, src: null, rot: 0, ...A4 };
@@ -181,6 +202,7 @@ function newBlank() {
   state.objects[p.id] = [];
   initHistory();
   afterDocumentChange(true);
+  adoptCurrent();
 }
 
 function afterDocumentChange(fit) {
@@ -284,15 +306,18 @@ function addPageNumbers(opts = {}) {
   const { digits = 'latn', pos = 'bc', fmt = 'plain', color = '#000000', size = 10 } = opts;
   removePageNumbers({ quiet: true });
   const total = state.pages.length;
-  const boxW = 90, boxH = Math.round(size * 1.25 * 10) / 10, side = 36, edge = 22;
+  const boxW = 90, boxH = Math.round(size * 1.25 * 10) / 10, side = 36, edge = pos[0] === 't' ? 24 : 16;
   const top = pos[0] === 't', col = pos[1];
   state.pages.forEach((p, i) => {
-    const w = p.rot % 180 ? p.h : p.w, h = p.rot % 180 ? p.w : p.h;
     let label = fmt === 'of' ? `${i + 1} / ${total}` : String(i + 1);
     if (digits === 'arab') label = label.replace(/\d/g, d => '\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669'[d]);
-    const x = col === 'l' ? side : col === 'r' ? w - side - boxW : w / 2 - boxW / 2;
-    const y = top ? edge : h - edge - boxH;
-    const o = makeText({ text: label, size, color, align: col === 'l' ? 'left' : col === 'r' ? 'right' : 'center', dir: 'ltr', autoWidth: false, w: boxW, h: boxH, x, y, family: digits === 'arab' ? 'notosansar' : 'arimo' });
+    // Place the box in what the user sees (rotation and crop included), then turn it back into the page's own space.
+    const cd = cropDisplay(p);
+    const cx = col === 'l' ? cd.ox + side + boxW / 2 : col === 'r' ? cd.ox + cd.w - side - boxW / 2 : cd.ox + cd.w / 2;
+    const cy = top ? cd.oy + edge + boxH / 2 : cd.oy + cd.h - edge - boxH / 2;
+    const [bx, by] = toBase(p, cx, cy);
+    const o = makeText({ text: label, size, color, align: col === 'l' ? 'left' : col === 'r' ? 'right' : 'center', dir: 'ltr', autoWidth: false, w: boxW, h: boxH, x: bx - boxW / 2, y: by - boxH / 2, family: digits === 'arab' ? 'notosansar' : 'arimo' });
+    o.rot = ((360 - (p.rot || 0)) % 360); // upright on a rotated page
     o.pageNum = { digits, pos, fmt };
     (state.objects[p.id] = state.objects[p.id] || []).push(o);
   });
@@ -337,26 +362,78 @@ async function printDoc() {
 window.addEventListener('qalam:print', printDoc);
 
 let saving = false;
-async function download() {
+const safeName = n => n.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '').trim();
+const fmtSize = b => (b < 1048576 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1048576).toFixed(1)} MB`);
+
+function saveBlob(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+// The saved pages drawn as pictures: one file for one page, a zip for several.
+async function saveImages(bytes, format, dpi, base) {
+  const task = pdfjs.getDocument({ data: bytes.slice(), isEvalSupported: false });
+  const pdf = await task.promise;
+  const mime = format === 'jpg' ? 'image/jpeg' : 'image/png', ext = format === 'jpg' ? 'jpg' : 'png';
+  const files = [];
+  try {
+    for (let i = 1; i <= pdf.numPages; i++) {
+      if (pdf.numPages > 1) toast(t('dl.preparing', { n: i, of: pdf.numPages }), { ms: 1200 });
+      const pg = await pdf.getPage(i);
+      let scale = dpi / 72;
+      const vp0 = pg.getViewport({ scale });
+      if (vp0.width * vp0.height > 36e6) scale *= Math.sqrt(36e6 / (vp0.width * vp0.height));
+      const vp = pg.getViewport({ scale });
+      const c = document.createElement('canvas');
+      c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+      await pg.render({ canvasContext: c.getContext('2d'), viewport: vp, background: '#ffffff' }).promise;
+      const blob = await new Promise(r => c.toBlob(r, mime, 0.92));
+      if (!blob) throw new Error('encode failed');
+      files.push(blob);
+      c.width = c.height = 1;
+    }
+  } finally { pdf.destroy(); }
+  if (files.length === 1) { saveBlob(files[0], `${base}.${ext}`); return `${base}.${ext}`; }
+  const zip = new window.JSZip();
+  const pad = String(files.length).length;
+  files.forEach((b, i) => zip.file(`${base}-${String(i + 1).padStart(Math.max(2, pad), '0')}.${ext}`, b));
+  const out = await zip.generateAsync({ type: 'blob' });
+  saveBlob(out, `${base}-images.zip`);
+  return `${base}-images.zip`;
+}
+
+// opts: { format: 'pdf' | 'png' | 'jpg', pages: [indices] (default all), level: 'balanced' | 'strong', name, dpi }
+async function download(opts = {}) {
   if (saving || !state.pages.length) return;
   endEdit();
   flushNudge();
   saving = true;
-  $('downloadBtn').disabled = true; $('downloadBtn').setAttribute('aria-busy', 'true');
+  const format = opts.format || 'pdf';
+  const btns = [$('downloadBtn'), $('dlMenuBtn')];
+  btns.forEach(b => { b.disabled = true; });
+  $('downloadBtn').setAttribute('aria-busy', 'true');
   toast(t('saving'), { ms: 1500 });
   try {
     // layout of every text box must be settled before measuring
     await Promise.all(Object.values(state.objects).flat().filter(o => o.type === 'text' || o.type === 'shape').map(o => ensureStyleReady(o.family, o.bold, o.italic)));
-    const { bytes, warnings } = await exportPdf();
-    const name = pdfFileName();
-    const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
-    const a = document.createElement('a');
-    a.href = url; a.download = name;
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
-    markSaved();
-    updateShell();
-    toast(t('saved', { name }));
+    const { bytes, warnings } = await exportPdf({ pages: opts.pages, level: opts.level });
+    const whole = !opts.pages || opts.pages.length === state.pages.length;
+    let name;
+    if (format === 'pdf') {
+      const typed = opts.name ? safeName(opts.name).replace(/\.pdf$/i, '') : '';
+      name = typed ? `${typed}.pdf` : pdfFileName();
+      saveBlob(new Blob([bytes], { type: 'application/pdf' }), name);
+      if (whole) { markSaved(); updateShell(); }
+      const c = warnings.compressed;
+      toast(c && c.count ? t('dl.savedSmall', { name, size: fmtSize(bytes.length), saved: fmtSize(c.before - c.after) }) : t('dl.savedSize', { name, size: fmtSize(bytes.length) }), { ms: 5200 });
+    } else {
+      const base = (opts.name ? safeName(opts.name).replace(/\.(png|jpe?g|zip)$/i, '') : '') || pdfFileName().replace(/\.pdf$/i, '');
+      name = await saveImages(bytes, format, opts.dpi || 150, base);
+      toast(t('saved', { name }));
+    }
     if (warnings.badChars.size) toast(t('badChars', { chars: [...warnings.badChars].slice(0, 12).join(' ') }), { error: true });
     if (warnings.covered) toast(t('coverNote'), { ms: 7000 });
   } catch (e) {
@@ -365,7 +442,7 @@ async function download() {
   } finally {
     saving = false;
     $('downloadBtn').removeAttribute('aria-busy');
-    $('downloadBtn').disabled = !state.pages.length;
+    btns.forEach(b => { b.disabled = !state.pages.length; });
   }
 }
 
@@ -397,40 +474,76 @@ const ui = initUI({
       toast(t('link.qrPlaced'), { ms: 1800 });
     } catch (e) { console.error(e); toast(t('link.qrFail'), { error: true }); }
   },
-  newBlank: async () => { if (await guardUnsaved()) newBlank(); },
+  newBlank: async () => { if (await mayReplace()) newBlank(); },
   pageNumbers: addPageNumbers,
   removePageNumbers: () => removePageNumbers(),
   pageNumberState,
   addBlank: () => { const p = addBlankAfter(viewer.currentPage); scrollToPage(state.pages.indexOf(p)); },
-  download,
+  download: () => download({}),
 });
 
 initViewer($('workspace'), $('pages'));
 viewer.hooks.onPasteImage = placeImageFile;
 initThumbs($('thumbList'));
+const openCrop = initCrop();
+window.addEventListener('qalam:crop', e => openCrop(e.detail.id));
+initContextMenu({ pickImage: () => $('imageInput').click(), removePageNumbers: () => removePageNumbers(), cropPage: id => openCrop(id), uncropPage: resetCrop });
 initFind();
+initDownload(download);
+initTabs({
+  getView: () => ({ zoom: viewer.zoom, sx: $('workspace').scrollLeft, sy: $('workspace').scrollTop }),
+  beforeSwitch: () => { endEdit(); flushNudge(); select(null); },
+  afterSwitch: view => {
+    syncPages(); renderThumbs(); updateShell();
+    ui.rail.setEnabled(state.pages.length > 0);
+    if (view) { setZoom(view.zoom); requestAnimationFrame(() => $('workspace').scrollTo(view.sx, view.sy)); }
+  },
+  confirmDiscard: name => confirmDialog(t('tab.discardTitle'), t('tab.discardBody', { name: (name || '').replace(/\.pdf$/i, '') }), t('discardOk')),
+  release: releaseSnapshot,
+  clearAll: () => { select(null); resetDocument(''); syncPages(); renderThumbs(); updateShell(); ui.rail.setEnabled(false); },
+  newTab: () => $('fileInput').click(),
+});
 updateShell();
 
 $('fileInput').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; openAny(f); });
 $('mergeInput').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; mergeFile(f); });
 $('imageInput').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) placeImageFile(f); });
 
-// Drag and drop anywhere on the page. The window softens and one card says what the drop will do.
-let dragDepth = 0;
+// Drag and drop anywhere on the page. The window softens and a card says what the drop will do. With a
+// document open on a desktop there are two cards: add the file's pages here, or open it in its own tab.
+let dragDepth = 0, twoZones = false, hotZone = 1;
 const hasFiles = e => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
 function describeDrop(e) {
   const kinds = [...(e.dataTransfer.items || [])].filter(i => i.kind === 'file').map(i => i.type || '');
+  const onlyImages = kinds.length > 0 && kinds.every(k => k.startsWith('image/'));
   let title = t('dropHere'), sub = t('dropOpenSub');
+  twoZones = false;
   if (state.pages.length) {
-    if (kinds.length && kinds.every(k => k.startsWith('image/'))) { title = t('dropImage'); sub = t('dropImageSub'); }
-    else { title = t('dropAdd'); sub = t('dropAddSub'); }
+    if (onlyImages) { title = t('dropImage'); sub = t('dropImageSub'); }
+    else { title = t('dropAdd'); sub = t('dropAddSub'); twoZones = multiTab(); }
   }
   $('dropTitle').textContent = title; $('dropSub').textContent = sub;
+  $('dropCard2').hidden = !twoZones;
+  $('dropCards').classList.toggle('two', twoZones);
+  setHot(1);
+}
+function setHot(z) {
+  hotZone = z;
+  $('dropCard1').classList.toggle('hot', twoZones && z === 1);
+  $('dropCard2').classList.toggle('hot', twoZones && z === 2);
+}
+function zoneAt(x) {
+  const r1 = $('dropCard1').getBoundingClientRect(), r2 = $('dropCard2').getBoundingClientRect();
+  return Math.abs(x - (r1.left + r1.width / 2)) <= Math.abs(x - (r2.left + r2.width / 2)) ? 1 : 2;
 }
 const showVeil = on => { $('dropVeil').classList.toggle('on', on); };
 window.addEventListener('dragenter', e => { if (!hasFiles(e)) return; if (!dragDepth) describeDrop(e); dragDepth++; showVeil(true); });
 window.addEventListener('dragleave', e => { if (!hasFiles(e)) return; dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) showVeil(false); });
-window.addEventListener('dragover', e => { if (hasFiles(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
+window.addEventListener('dragover', e => {
+  if (!hasFiles(e)) return;
+  e.preventDefault(); e.dataTransfer.dropEffect = 'copy';
+  if (twoZones) { const z = zoneAt(e.clientX); if (z !== hotZone) setHot(z); }
+});
 window.addEventListener('drop', e => {
   if (!hasFiles(e)) return;
   e.preventDefault();
@@ -438,12 +551,13 @@ window.addEventListener('drop', e => {
   const files = [...e.dataTransfer.files];
   if (!files.length) return;
   if (!state.pages.length) { openAny(files[0]); return; }
+  if (twoZones && zoneAt(e.clientX) === 2) { files.reduce((p, f) => p.then(() => openAny(f)), Promise.resolve()); return; }
   dropIntoDocument(files);
 });
 window.addEventListener('dragend', () => { dragDepth = 0; showVeil(false); });
 
 window.addEventListener('beforeunload', e => {
-  if (state.pages.length && isDirty()) { e.preventDefault(); e.returnValue = t('leaveWarn'); }
+  if ((state.pages.length && isDirty()) || anyDirty()) { e.preventDefault(); e.returnValue = t('leaveWarn'); }
 });
 
 // Re-render page content when the language changes (placeholder text, labels)

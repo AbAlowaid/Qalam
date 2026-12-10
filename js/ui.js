@@ -901,9 +901,11 @@ export function updateShell() {
   const has = state.pages.length > 0;
   $('app').dataset.state = has ? 'ready' : 'empty';
   $('downloadBtn').disabled = !has;
+  $('dlMenuBtn').disabled = !has;
   $('findBtn').disabled = $('printBtn').disabled = $('pageNumsBtn').disabled = !has;
   updateHistoryButtons();
   renderContext(true);
+  window.dispatchEvent(new Event('qalam:shell')); // the tab strip follows the file name
 }
 
 // ---------------------------------------------------------------------------
@@ -986,9 +988,9 @@ function keyGroups() {
       ['keys.undo', [[M, 'Z']]], ['keys.redo', [[M, 'Y'], [M, '⇧ Z']]], ['keys.copy', [[M, 'C / X / V']]], ['keys.dup', [[M, 'D']]],
       ['keys.del', [['Del']]], ['keys.nudge', [[arrows]]], ['keys.enter', [['Enter']]], ['keys.bold', [[M, 'B / I / U']]], ['keys.order', [[M, '] / [']]],
     ] },
-    { h: 'keys.g.select', rows: [['keys.all', [[M, 'A']]], ['keys.multi', [['Shift', '~keys.click'], [M, '~keys.click']]], ['keys.marquee', [['~keys.drag']]], ['keys.esc', [['Esc']]]] },
+    { h: 'keys.g.select', rows: [['keys.all', [[M, 'A']]], ['keys.multi', [[M, '~keys.click']]], ['keys.marquee', [['~keys.drag']]], ['keys.esc', [['Esc']]]] },
     { h: 'keys.g.view', rows: [
-      ['keys.pan', [['Space', '~keys.drag'], ['Shift', '~keys.drag']]], ['keys.zoomWheel', [[M, '~keys.wheel']]], ['keys.zoomKeys', [[M, '+ / −']]],
+      ['keys.pan', [['Shift', '~keys.drag']]], ['keys.zoomWheel', [[M, '~keys.wheel']]], ['keys.zoomKeys', [[M, '+ / −']]],
       ['keys.fit', [[M, '0 / 1']]], ['keys.snap', [['Alt', '~keys.drag']]],
     ] },
     { h: 'keys.g.file', rows: [['keys.save', [[M, 'S']]], ['keys.openFile', [[M, 'O']]], ['keys.find', [[M, 'F']]], ['keys.print', [[M, 'P']]], ['keys.title', [['?']]]] },
