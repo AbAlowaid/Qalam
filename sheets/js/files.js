@@ -12,7 +12,7 @@ import { download, baseName, el } from './util.js';
 import { deleteDoc, saveDoc, newId } from './store.js';
 
 const need = () => { if (!window.JSZip) throw new Error('JSZip missing'); return window.JSZip; };
-export const ACCEPT = '.xlsx,.xlsm,.csv,.tsv,.txt,.json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv';
+export const ACCEPT = '.xlsx,.xlsm,.ods,.csv,.tsv,.txt,.json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.oasis.opendocument.spreadsheet,text/csv';
 
 export function pickAndOpen(app) {
   const inp = document.createElement('input'); inp.type = 'file'; inp.accept = ACCEPT; inp.multiple = false;
@@ -42,8 +42,9 @@ export async function importFile(app, file) {
     if (ext === 'xlsx' || ext === 'xlsm') doc = await readXlsx(bytes, need());
     else if (ext === 'csv' || ext === 'tsv' || ext === 'txt') { const text = decodeBytes(bytes); const { rows } = parseCsv(text, ext === 'tsv' ? '\t' : undefined); doc = docFromMatrix(rows, name); await fitColumns(app, doc); }
     else if (ext === 'json') { doc = fromJSON(JSON.parse(decodeBytes(bytes)).data || JSON.parse(decodeBytes(bytes))); }
-    else if (ext === 'xls' || ext === 'ods' || ext === 'numbers') { busy.remove(); toast(t('This older format can\'t be opened here. Save it as .xlsx or .csv first.', 'لا يمكن فتح هذه الصيغة القديمة هنا. احفظها بصيغة .xlsx أو .csv أولاً.'), { kind: 'bad', ms: 6000 }); return false; }
-    else { busy.remove(); toast(t('Daftar opens .xlsx, .csv and .tsv files.', 'يفتح دفتر ملفات ‏.xlsx و‏.csv و‏.tsv.'), { kind: 'bad' }); return false; }
+    else if (ext === 'ods') doc = await (await import('./engine/ods-read.js')).readOds(bytes, need());
+    else if (ext === 'xls' || ext === 'numbers') { busy.remove(); toast(t('This older format can\'t be opened here. Save it as .xlsx or .csv first.', 'لا يمكن فتح هذه الصيغة القديمة هنا. احفظها بصيغة .xlsx أو .csv أولاً.'), { kind: 'bad', ms: 6000 }); return false; }
+    else { busy.remove(); toast(t('Daftar opens .xlsx, .ods, .csv and .tsv files.', 'يفتح دفتر ملفات ‏.xlsx و‏.ods و‏.csv و‏.tsv.'), { kind: 'bad' }); return false; }
     busy.remove(); if (!await app.prepareSwitch()) return false;
     const source = { name: file.name, size: file.size, modified: file.lastModified, format: ext.toUpperCase() };
     app.loadDocument(doc, { id: newId(), name, source, created: Date.now() });

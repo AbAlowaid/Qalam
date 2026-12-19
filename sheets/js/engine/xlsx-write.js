@@ -208,6 +208,23 @@ export async function writeXlsx(doc, JSZip) {
       }
       xml += `<tableParts count="${tables.length}">${parts}</tableParts>`;
     }
+    if (sh.sparks && sh.sparks.length) {
+      const groups = new Map();
+      for (const sp of sh.sparks) { const k = sp.type + '|' + (sp.color || ''); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(sp); }
+      const argb = c => 'FF' + (/^#[0-9a-f]{6}$/i.test(c || '') ? c.slice(1).toUpperCase() : '1B7A53');
+      let g = '';
+      for (const list of groups.values()) {
+        const first = list[0]; const typeAttr = first.type === 'column' ? ' type="column"' : first.type === 'winloss' ? ' type="stacked"' : '';
+        let items = '';
+        for (const sp of list) {
+          const srcSheet = sp.src.sheet ? wb.sheetById(sp.src.sheet) : sh; if (!srcSheet) continue;
+          const nm = /^[A-Za-z_][\w.]*$/.test(srcSheet.name) ? srcSheet.name : "'" + srcSheet.name.replace(/'/g, "''") + "'";
+          items += `<x14:sparkline><xm:f>${escapeXml(nm + '!' + rangeName(sp.src.r1, sp.src.c1, sp.src.r2, sp.src.c2))}</xm:f><xm:sqref>${rangeName(sp.r, sp.c, sp.r, sp.c)}</xm:sqref></x14:sparkline>`;
+        }
+        g += `<x14:sparklineGroup${typeAttr} displayEmptyCellsAs="gap"${sh.rtl ? ' rightToLeft="1"' : ''}><x14:colorSeries rgb="${argb(first.color)}"/><x14:colorNegative rgb="FFC0392B"/><x14:colorAxis rgb="FF000000"/><x14:colorMarkers rgb="FFD00000"/><x14:colorFirst rgb="FFD00000"/><x14:colorLast rgb="FFD00000"/><x14:colorHigh rgb="FFD00000"/><x14:colorLow rgb="FFD00000"/><x14:sparklines>${items}</x14:sparklines></x14:sparklineGroup>`;
+      }
+      xml += `<extLst><ext uri="{05C60535-1F16-4fd2-B633-F4F36F0B64E0}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:sparklineGroups xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main">${g}</x14:sparklineGroups></ext></extLst>`;
+    }
     xml += '</worksheet>';
     zip.file(`xl/worksheets/sheet${n + 1}.xml`, xml);
     if (rels.length) zip.file(`xl/worksheets/_rels/sheet${n + 1}.xml.rels`, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels.join('')}</Relationships>`);

@@ -169,6 +169,10 @@ export function registerCommands(app) {
   C('sortAsc', 'Sort A → Z', 'ترتيب أ → ي', (o) => sortBy(o, true), { icon: 'sortAsc' });
   C('sortDesc', 'Sort Z → A', 'ترتيب ي → أ', (o) => sortBy(o, false), { icon: 'sortDesc' });
   C('sortRange', 'Sort range…', 'ترتيب النطاق…', () => D.sortDialog(app), { icon: 'sort' });
+  C('sparkline', 'Sparkline…', 'مخطط مصغّر…', () => import('./sparkline.js').then(m => m.sparklineDialog(app)), { icon: 'sparkline' });
+  C('sparklineClear', 'Remove sparklines', 'إزالة المخططات المصغّرة', () => import('./sparkline.js').then(m => m.removeSparklines(app.doc, app.sheet, app.ranges.map(normRange)) && app.grid.invalidate()), { icon: 'trash', enabled: () => app.sheet.sparks.length > 0 });
+  C('pivot', 'Pivot table…', 'جدول محوري…', () => import('./pivot.js').then(m => m.pivotDialog(app)), { icon: 'pivot' });
+  C('pivotRefresh', 'Refresh pivot table', 'تحديث الجدول المحوري', () => import('./pivot.js').then(m => m.refreshPivot(app)), { icon: 'refresh', enabled: () => !!app.sheet.pivot });
   C('filter', 'Create a filter', 'إنشاء تصفية', () => {
     const s = sh(); if (s.filter) { doc().structural('Remove filter', () => { restoreRows(s); s.filter = null; }); app.emit('selection'); return; }
     let g = last(); if (g.r1 === g.r2 && g.c1 === g.c2 || g.r2 === MAXR - 1) { const reg = sel().region(); if (reg) g = reg; else { toast(t('Select the cells with your data first.', 'حدّد الخلايا التي تحتوي بياناتك أولاً.')); return; } }

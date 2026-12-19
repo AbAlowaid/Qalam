@@ -102,4 +102,24 @@ const st = d.wb.styles; const bad = st.get(st.intern({ c: '"><img src=x onerror=
   assert.equal(hv(3), 'none', 'text "5" is not the number 5'); assert.equal(hv(4).code, '#N/A'); assert.equal(hv(5), 0, 'whole-column lookup'); assert.equal(hv(6), 50); assert.equal(hv(7), 990, "VLOOKUP exact, case-insensitive");
   n++;
 }
+// find and replace: every sheet, regular expressions with capture groups, plain text is literal, one undo step
+{
+  const f = new Doc(); const a = f.wb.sheets[0]; const b = f.addSheet('Second'); const c = f.addSheet('Third');
+  const put = (sh, r, col, t) => f.setInput(sh, r, col, t);
+  put(a, 0, 0, 'Price USD 5'); put(a, 1, 0, 'usd only'); put(b, 0, 0, 'Total USD'); put(c, 0, 0, 'نص USD عربي'); put(a, 2, 0, '=A1&"!"'); put(a, 3, 0, 'order-123'); put(b, 1, 0, 'order-456');
+  let hits = f.find(null, 'usd', {}); assert.equal(hits.length, 5, 'finds across all three sheets, ignoring case, including a formula whose result shows the text');
+  assert.equal(f.find(a, 'usd', {}).length, 3, 'one sheet only when asked');
+  const before = f.wb.sheets.map(s => [...s.cells].map(([k, x]) => k + ':' + x.v).join());
+  assert.equal(f.replaceIn(hits, 'usd', '$&$1', {}), 4, 'the formula result is not text to replace'); assert.equal(a.getCell(0, 0).v, 'Price $&$1 5', 'plain text replacement is literal');
+  assert.equal(c.getCell(0, 0).v, 'نص $&$1 عربي', 'Arabic text around the match is kept');
+  f.undo(); assert.deepEqual(f.wb.sheets.map(s => [...s.cells].map(([k, x]) => k + ':' + x.v).join()), before, 'all sheets come back with one undo');
+  hits = f.find(null, '^order-(\\d+)$', { regex: true }); assert.equal(hits.length, 2);
+  assert.equal(f.replaceIn(hits, '^order-(\\d+)$', 'No. $1', { regex: true }), 2); assert.equal(a.getCell(3, 0).v, 'No. 123'); assert.equal(b.getCell(1, 0).v, 'No. 456', 'capture groups work');
+  assert.deepEqual(f.find(null, '(', { regex: true }), [], 'an invalid pattern finds nothing and does not throw');
+  // formulas are matched only when asked, and a spilled result is never overwritten
+  assert.equal(f.find(a, 'A1&', { inFormulas: true }).length, 1); assert.equal(f.find(a, 'A1&', {}).length, 0);
+  const sp = new Doc(); const ss = sp.wb.sheets[0]; sp.setInput(ss, 0, 0, '=SEQUENCE(3,1,1,1)');
+  const sh = sp.find(null, '2', {}); assert.equal(sh.length, 1); assert.equal(sp.replaceIn(sh, '2', '9', {}), 0); assert.equal(ss.getCell(1, 0).v, 2, 'a spilled cell is left to its formula');
+  n++;
+}
 console.log(`engine: ${n} checks passed`);

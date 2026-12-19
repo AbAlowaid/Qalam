@@ -3,6 +3,7 @@
 // borders, conditional formats, selection, and custom scrollbars.
 import { sheetIsDark } from './i18n.js';
 import { tablePart, tableLook } from './table-style.js';
+import { drawSparkline, sparkValues } from './sparkline.js';
 import { MAXR, MAXC, colName, E, isErr } from './engine/values.js';
 import { rangeContains } from './engine/model.js';
 import { makeCF } from './cf.js';
@@ -192,6 +193,7 @@ export class Grid {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, H);
     this.cfx = makeCF(this.doc, sheet);
+    this.sparkAt = sheet.sparks.length ? new Map(sheet.sparks.map(s => [s.r * MAXC + s.c, s])) : null;
     this.tables = [...this.doc.wb.tables.values()].filter(t => t.sheet === sheet.id); if (!this._tblCache || this._tblSheet !== sheet || this._tblVer !== this.doc.wb.tables.size + ':' + this.colors.dark) { this._tblCache = new WeakMap(); this._tblSheet = sheet; this._tblVer = this.doc.wb.tables.size + ':' + this.colors.dark; }
     this._frame = { merges: sheet.merges.filter(m => true), covered: new Map() };
     const z = this.z, f = this.frozen, fz = this.frozenSize();
@@ -286,6 +288,7 @@ export class Grid {
     }
     for (const it of items) this.drawBorders(it);
     for (const it of items) this.drawContent(it, rg);
+    if (this.sparkAt && this.sparkAt.size) for (const it of items) { const sp = this.sparkAt.get(it.k); if (sp) drawSparkline(ctx, it.rect, sp, sparkValues(this.doc, sheet, sp), { accent: C.accent, ink: C.text, rtl: this.rtl, z, negative: C.error }); }
     ctx.restore();
   }
 

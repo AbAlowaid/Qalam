@@ -87,6 +87,8 @@ export class Sheet {
     this.cf = [];                  // conditional formatting rules
     this.dv = [];                  // data validation rules
     this.charts = []; this.images = [];
+    this.pivot = null;             // { src: {sheet,r1,c1,r2,c2}, rowCol, colCol, valCol, fn, totals }: how this sheet's pivot table was made
+    this.sparks = [];              // in-cell mini charts: { r, c, src: {r1,c1,r2,c2,sheet?}, type, color, ... }
     this.links = new Map(); this.notes = new Map();
     this.groups = { rows: new Map(), cols: new Map() }; // outline levels
     this.sel = { r: 0, c: 0, ranges: [{ r1: 0, c1: 0, r2: 0, c2: 0 }] }; this.scroll = { x: 0, y: 0 };

@@ -99,6 +99,9 @@
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": [
           ".xlsx"
         ],
+        "application/vnd.oasis.opendocument.spreadsheet": [
+          ".ods"
+        ],
         "text/csv": [
           ".csv"
         ],

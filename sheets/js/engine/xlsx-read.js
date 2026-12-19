@@ -114,6 +114,7 @@ export async function readXlsx(data, JSZip, opts = {}) {
   }
   const bv = kid(kid(wbx, 'bookViews'), 'workbookView'); if (bv && bv.a.activeTab) wb.active = Math.min(+bv.a.activeTab, wb.sheets.length - 1);
   const needCalc = [], filters = [];
+  const pendingSparks = [];
   const notes = [], protectedSheets = [], richText = { found: /<r>\s*<rPr/.test(await text('xl/sharedStrings.xml') || '') };
 
   for (const { sh, path } of sheets) {
@@ -217,6 +218,16 @@ export async function readXlsx(data, JSZip, opts = {}) {
       const si = kid(tx, 'tableStyleInfo');
       wb.tables.set(name.toUpperCase(), { name, sheet: sh.id, r1: g.r1, c1: g.c1, r2: g.r2, c2: g.c2, headers: tx.a.headerRowCount !== '0', totals: +(tx.a.totalsRowCount || 0) > 0, style: si && si.a.name || '', opts: si ? { rows: si.a.showRowStripes === '1', cols: si.a.showColumnStripes === '1', first: si.a.showFirstColumn === '1', last: si.a.showLastColumn === '1' } : null });
     }
+    // sparklines (Excel 2010 extension)
+    for (const ext of kids(kid(root, 'extLst'), 'ext')) for (const grp of kids(kid(ext, 'sparklineGroups'), 'sparklineGroup')) {
+      const type = grp.a.type === 'column' ? 'column' : grp.a.type === 'stacked' ? 'winloss' : 'line';
+      const cs = kid(grp, 'colorSeries'); const color = cs && /^[0-9a-f]{8}$/i.test(cs.a.rgb || '') ? '#' + cs.a.rgb.slice(2).toUpperCase() : null;
+      for (const sp of kids(kid(grp, 'sparklines'), 'sparkline')) {
+        const f = textOf(kid(sp, 'f')).trim(), at = parseCell((textOf(kid(sp, 'sqref')) || '').trim().split(/\s+/)[0] || '');
+        const m = /^(?:'((?:[^']|'')+)'|([^!]+))!(.+)$/.exec(f); const g = parseRange(m ? m[3] : f);
+        if (at && g && (g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1) <= 400) pendingSparks.push({ sh, sp: { r: at.r, c: at.c, src: { r1: g.r1, c1: g.c1, r2: g.r2, c2: g.c2 }, type, color }, name: m ? (m[1] ? m[1].replace(/''/g, "'") : m[2]) : null });
+      }
+    }
     // data validation
     for (const dv of kids(kid(root, 'dataValidations'), 'dataValidation')) {
       const ranges = (dv.a.sqref || '').split(/\s+/).map(parseRange).filter(Boolean);
@@ -300,6 +311,10 @@ export async function readXlsx(data, JSZip, opts = {}) {
     f.cols[c] = { type: 'values', hide };
   }
   for (const sh of wb.sheets) if (sh.filter) sh.filter.hiddenRows = [...new Set(sh.filter.hiddenRows)];
+  for (const { sh, sp, name } of pendingSparks) {
+    const from = name && name.toLowerCase() !== sh.name.toLowerCase() ? wb.sheetByName(name) : sh; if (!from) continue;
+    if (from !== sh) sp.src.sheet = from.id; sh.sparks.push(sp);
+  }
   // Things in the file that Daftar does not keep, so the person is told instead of finding out later.
   const parts = Object.keys(zip.files);
   const has = re => parts.some(p => re.test(p));

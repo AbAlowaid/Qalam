@@ -54,7 +54,7 @@ export async function renderHome(app, host) {
     el('div', { class: 'w-actions' },
       el('button', { class: 'btn primary big', type: 'button', onclick: () => F.pickAndOpen(app) }, el('span', { html: icon('open') }), t('Open a file', 'فتح ملف')),
       el('button', { class: 'btn big', type: 'button', onclick: () => app.newDocument('blank') }, el('span', { html: icon('plus') }), t('New spreadsheet', 'جدول جديد'))),
-    el('p', { class: 'w-formats', text: t('Opens .xlsx, .csv and .tsv files. Or drop a file here.', 'يفتح ملفات ‎.xlsx و‎.csv و‎.tsv. أو أفلت ملفاً هنا.') }),
+    el('p', { class: 'w-formats', text: t('Opens .xlsx, .ods, .csv and .tsv files. Or drop a file here.', 'يفتح ملفات ‎.xlsx و‎.ods و‎.csv و‎.tsv. أو أفلت ملفاً هنا.') }),
     el('ul', { class: 'w-features', 'aria-label': t('What Daftar does', 'ما يقدمه دفتر') }, ...[
       ['fx', t('Formulas', 'الصيغ')], ['chart', t('Charts', 'الرسوم البيانية')], ['filter', t('Filters and sorting', 'التصفية والترتيب')], ['calendar', t('Hijri dates', 'التاريخ الهجري')],
     ].map(([ic, label]) => el('li', {}, el('span', { html: icon(ic, '', 18) }), el('span', { text: label })))));

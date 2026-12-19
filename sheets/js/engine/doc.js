@@ -117,7 +117,7 @@ export class Doc {
       sheets: this.wb.sheets.map(s => ({
         s, name: s.name, rtl: s.rtl, cells: new Map(s.cells), colSize: s.colSize.clone(), rowSize: s.rowSize.clone(), colStyle: new Map(s.colStyle), rowStyle: new Map(s.rowStyle),
         merges: s.merges.map(m => ({ ...m })), freeze: { ...s.freeze }, filter: s.filter ? JSON.parse(JSON.stringify({ ...s.filter, cols: Object.fromEntries(Object.entries(s.filter.cols || {}).map(([k, v]) => [k, { ...v, hide: v.hide ? [...v.hide] : undefined }])) })) : null,
-        cf: JSON.parse(JSON.stringify(s.cf)), dv: JSON.parse(JSON.stringify(s.dv)), charts: JSON.parse(JSON.stringify(s.charts)), images: s.images.slice(),
+        cf: JSON.parse(JSON.stringify(s.cf)), dv: JSON.parse(JSON.stringify(s.dv)), charts: JSON.parse(JSON.stringify(s.charts)), images: s.images.slice(), pivot: s.pivot ? JSON.parse(JSON.stringify(s.pivot)) : null, sparks: JSON.parse(JSON.stringify(s.sparks)),
         links: new Map(s.links), notes: new Map(s.notes), visible: s.visible, tabColor: s.tabColor, ext: { ...s.ext, dirty: true },
         groups: { rows: new Map(s.groups.rows), cols: new Map(s.groups.cols) },
       })),
@@ -132,7 +132,7 @@ export class Doc {
       s.colStyle = new Map(x.colStyle); s.rowStyle = new Map(x.rowStyle); s.merges = x.merges.map(m => ({ ...m })); s.freeze = { ...x.freeze };
       s.filter = x.filter ? JSON.parse(JSON.stringify(x.filter)) : null;
       if (s.filter) for (const k of Object.keys(s.filter.cols || {})) if (s.filter.cols[k].hide) s.filter.cols[k].hide = new Set(s.filter.cols[k].hide);
-      s.cf = JSON.parse(JSON.stringify(x.cf)); s.dv = JSON.parse(JSON.stringify(x.dv)); s.charts = JSON.parse(JSON.stringify(x.charts)); s.images = x.images.slice();
+      s.cf = JSON.parse(JSON.stringify(x.cf)); s.dv = JSON.parse(JSON.stringify(x.dv)); s.charts = JSON.parse(JSON.stringify(x.charts)); s.images = x.images.slice(); s.pivot = x.pivot ? JSON.parse(JSON.stringify(x.pivot)) : null; s.sparks = JSON.parse(JSON.stringify(x.sparks));
       s.links = new Map(x.links); s.notes = new Map(x.notes); s.visible = x.visible; s.tabColor = x.tabColor; s.ext = { ...x.ext }; s.groups = { rows: new Map(x.groups.rows), cols: new Map(x.groups.cols) };
       s.version++;
     }
@@ -392,6 +392,13 @@ export class Doc {
       for (const ch of sheet.charts) { if (ch.anchor) { const g = range({ r1: ch.anchor.r, c1: ch.anchor.c, r2: ch.anchor.r, c2: ch.anchor.c }, a1, a2); if (g) { ch.anchor.r = g.r1; ch.anchor.c = g.c1; } } }
       for (const ch of sheet.charts) if (ch.series) for (const s of ch.series) for (const key of ['name', 'cats', 'vals']) if (s[key] && typeof s[key] === 'string') { const cp = compile(s[key]); if (cp.ast) s[key] = shiftFormula(s[key], cp.ast, sheet.name, sheet.name, axis, at, count); }
       for (const t of wb.tables.values()) if (t.sheet === sheet.id) { const g = range(t, a1, a2); if (g) Object.assign(t, g); }
+      // sparklines: the cell they sit in and the data they draw
+      sheet.sparks = sheet.sparks.map(sp => {
+        const at1 = range({ r1: sp.r, c1: sp.c, r2: sp.r, c2: sp.c }, a1, a2); const src = sp.src.sheet ? sp.src : range(sp.src, a1, a2);
+        return at1 && src ? { ...sp, r: at1.r1, c: at1.c1, src: sp.src.sheet ? sp.src : { r1: src.r1, c1: src.c1, r2: src.r2, c2: src.c2 } } : null;
+      }).filter(Boolean);
+      // a pivot table elsewhere remembers where its source data is
+      for (const s of wb.sheets) if (s.pivot && s.pivot.src.sheet === sheet.id) { const g = range(s.pivot.src, a1, a2); if (g) s.pivot.src = { ...s.pivot.src, r1: g.r1, c1: g.c1, r2: g.r2, c2: g.c2 }; }
     });
   }
 
@@ -512,9 +519,9 @@ export class Doc {
     let n = 0;
     this.run('Replace', () => {
       for (const h of hits) {
-        const cell = h.sheet.getCell(h.r, h.c); if (!cell) continue;
+        const cell = h.sheet.getCell(h.r, h.c); if (!cell || cell.of !== undefined) continue; // a spilled result is owned by its formula
         const cur = cell.f !== undefined ? '=' + cell.f : this.display(h.sheet, h.r, h.c).text;
-        const next = cur.replace(re, repl);
+        const next = regex ? cur.replace(re, repl) : cur.replace(re, () => repl); // plain text: "$&" and "$1" stay as typed
         if (next !== cur) { this.setInput(h.sheet, h.r, h.c, next); n++; }
       }
     });

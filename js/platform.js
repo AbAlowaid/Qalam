@@ -93,7 +93,7 @@ followPreferences(() => $("#langBtn").click(), () => $("#themeBtn").click());
 import { handoff } from '../sheets/js/store.js';
 async function openFile(file) {
   if (!file || $('#openFile').disabled) return;
-  const sheet = /\.(xlsx|xlsm|csv|tsv|daftar\.json)$/i.test(file.name);
+  const sheet = /\.(xlsx|xlsm|ods|csv|tsv|daftar\.json)$/i.test(file.name);
   if (!sheet && !/\.(pdf|docx|pptx|txt|png|jpe?g|webp)$/i.test(file.name)) {
     $('#openError').textContent = lang === 'ar' ? 'صيغة الملف غير مدعومة.' : 'Unsupported file type.';
     return;

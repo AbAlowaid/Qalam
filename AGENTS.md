@@ -46,8 +46,18 @@ node tests/daftar-mobile.mjs
 node tests/undo-redo.mjs
 node tests/text-recovery.mjs
 node tests/signature-tabs-print.mjs
+node tests/engine.mjs
+node tests/xlsx-compat.mjs
+node tests/ods.mjs
+node tests/bench-large.mjs --budget
+node tests/daftar-save.mjs
+node tests/daftar-pivot.mjs
+node tests/daftar-sparkline.mjs
+node tests/daftar-paste.mjs
 git diff --check
 ```
+
+The engine, `.xlsx`, `.ods` and large-workbook checks need no browser. When you change calculation, sorting, row insertion or file import, run them and keep the large-workbook budget passing.
 
 - Test the affected flows in English and Arabic, light and dark, desktop and touch. Compare header and action alignment at 320, 360, 768 and 1280px. Check narrow screens for clipped menus and page-level overflow. Verify the first visible frame after a cold load.
 - Add regression coverage for new behavior. Check the console and network for errors. Explain what was tested and what remains unverified.

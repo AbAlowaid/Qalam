@@ -61,20 +61,42 @@ export function copy(app, { cut = false } = {}, ev = null) {
   return true;
 }
 
-function parseHtmlTable(html, app) {
+// What a cell shows, the way a browser would lay it out: runs of white space collapse, <br> and block ends break lines.
+function cellTextOf(td) {
+  const walk = (node, out) => {
+    for (const n of node.childNodes) {
+      if (n.nodeType === 3) out.push(n.nodeValue.replace(/[ \t\r\n\f]+/g, ' '));
+      else if (n.nodeType === 1) {
+        const tag = n.tagName.toLowerCase(); if (tag === 'script' || tag === 'style' || tag === 'template') continue;
+        if (tag === 'br') { out.push('\n'); continue; }
+        const block = /^(p|div|li|tr|h[1-6])$/.test(tag); if (block && out.length && !/\n$/.test(out[out.length - 1])) out.push('\n');
+        walk(n, out); if (block && !/\n$/.test(out[out.length - 1] || '')) out.push('\n');
+      }
+    }
+  };
+  const out = []; walk(td, out);
+  return out.join('').replace(/\u00a0/g, ' ').split('\n').map(l => l.trim()).join('\n').replace(/^\n+|\n+$/g, '');
+}
+// Google Sheets keeps the real value next to the text it shows: {"1":3,"3":1234.5} number, {"1":2,"2":"x"} text, {"1":4,"4":1} boolean.
+function sheetsValue(td) {
+  const raw = td.getAttribute('data-sheets-value'); if (!raw) return null;
+  try { const v = JSON.parse(raw); if (v[1] === 3 && Number.isFinite(v[3])) return String(v[3]); if (v[1] === 4 && (v[4] === 0 || v[4] === 1)) return v[4] ? 'TRUE' : 'FALSE'; } catch { /* use the shown text */ }
+  return null;
+}
+
+export function parseHtmlTable(html, app) {
   const doc = new DOMParser().parseFromString(html, 'text/html'); const table = doc.querySelector('table'); if (!table) return null;
   const rows = []; const merges = []; const taken = [];
-  [...table.querySelectorAll('tr')].forEach((tr, r) => {
+  [...table.rows].forEach((tr, r) => {
     rows[r] = rows[r] || []; taken[r] = taken[r] || []; let c = 0;
     [...tr.children].forEach(td => {
       if (!/^t[dh]$/i.test(td.tagName)) return; while (taken[r][c]) c++;
-      const cs = parseInt(td.getAttribute('colspan') || '1', 10), rs = parseInt(td.getAttribute('rowspan') || '1', 10);
+      const cs = Math.min(parseInt(td.getAttribute('colspan') || '1', 10) || 1, 1000), rs = Math.min(parseInt(td.getAttribute('rowspan') || '1', 10) || 1, 100000);
       const style = td.style; const s = {};
       if (/bold|[7-9]00/.test(style.fontWeight)) s.b = true; if (style.fontStyle === 'italic') s.i = true; if (/underline/.test(style.textDecoration)) s.u = 1;
       const col = cssColor(style.color), bg = cssColor(style.backgroundColor); if (col && col !== '#000000') s.c = col; if (bg && bg !== '#FFFFFF') s.bg = bg;
       if (style.textAlign && /left|right|center|justify/.test(style.textAlign)) s.ha = style.textAlign[0];
-      const text = td.innerText !== undefined && td.innerText !== '' ? td.innerText : td.textContent;
-      rows[r][c] = { text: text.replace(/ /g, ' ').replace(/\s+$/g, '').replace(/^\s+/g, ''), s };
+      rows[r][c] = { text: sheetsValue(td) ?? cellTextOf(td), s };
       for (let i = 0; i < rs; i++) for (let j = 0; j < cs; j++) { taken[r + i] = taken[r + i] || []; taken[r + i][c + j] = true; if (i || j) { rows[r + i] = rows[r + i] || []; rows[r + i][c + j] = { text: '', s: {} }; } }
       if (cs > 1 || rs > 1) merges.push({ r1: r, c1: c, r2: r + rs - 1, c2: c + cs - 1 });
       c += cs;

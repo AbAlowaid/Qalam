@@ -18,7 +18,7 @@ export function toJSON(doc) {
       colDef: s.colSize.def, rowDef: s.rowSize.def, colSize: [...s.colSize.over], rowSize: [...s.rowSize.over], colStyle: [...s.colStyle], rowStyle: [...s.rowStyle],
       merges: s.merges, cf: s.cf, dv: s.dv, links: [...s.links], notes: [...s.notes], print: s.print, sel: s.sel, scroll: s.scroll, groups: { rows: [...s.groups.rows], cols: [...s.groups.cols] },
       filter: s.filter ? { ...s.filter, cols: Object.fromEntries(Object.entries(s.filter.cols || {}).map(([k, v]) => [k, { ...v, hide: v.hide ? [...v.hide] : undefined }])) } : null,
-      charts: s.charts, images: s.images.map(im => ({ ...im, data: b64(im.data) })),
+      pivot: s.pivot, sparks: s.sparks, charts: s.charts, images: s.images.map(im => ({ ...im, data: b64(im.data) })),
       cells: [...s.cells].filter(([, c]) => c.of === undefined).map(([k, c]) => { const o = [k]; const x = {}; if (c.v !== null && c.v !== undefined && c.f === undefined) x.v = enc(c.v); if (c.f !== undefined) { x.f = c.f; if (c.v !== null && c.v !== undefined) x.c = enc(c.v); } if (c.s) x.s = c.s; o.push(x); return o; }),
     })),
   };
@@ -33,7 +33,7 @@ export function fromJSON(j) {
   for (const [k, v] of j.tables || []) wb.tables.set(k, v);
   for (const s of j.sheets) {
     const sh = new Sheet(wb, s.name, s.id); wb.sheets.push(sh);
-    Object.assign(sh, { visible: s.visible, rtl: s.rtl, showGrid: s.showGrid, showHeaders: s.showHeaders, tabColor: s.tabColor, zoom: s.zoom, freeze: s.freeze, merges: s.merges, cf: s.cf, dv: s.dv, charts: s.charts || [], print: s.print || sh.print, sel: s.sel || sh.sel, scroll: s.scroll || sh.scroll });
+    Object.assign(sh, { visible: s.visible, rtl: s.rtl, showGrid: s.showGrid, showHeaders: s.showHeaders, tabColor: s.tabColor, zoom: s.zoom, freeze: s.freeze, merges: s.merges, cf: s.cf, dv: s.dv, charts: s.charts || [], print: s.print || sh.print, sel: s.sel || sh.sel, scroll: s.scroll || sh.scroll, pivot: s.pivot || null, sparks: s.sparks || [] });
     sh.colSize.setDefault(s.colDef); sh.rowSize.setDefault(s.rowDef);
     for (const [k, v] of s.colSize) sh.colSize.over.set(k, v); for (const [k, v] of s.rowSize) sh.rowSize.over.set(k, v);
     sh.colSize._keys = null; sh.rowSize._keys = null;
