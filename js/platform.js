@@ -1,4 +1,5 @@
 import { attachSwitcher } from './tool-switcher.js';
+import { canInstall, install, isIOS, onInstallChange } from './pwa.js';
 import { followPreferences, revealWhenFontsReady } from "./preferences.js";
 // Warraq home: language and theme (shared with every tool) and the list of tools.
 const get = k => { try { return localStorage.getItem(k); } catch { return null; } };
@@ -10,6 +11,7 @@ const MARK = '<svg viewBox="3 6 26 20" aria-hidden="true" focusable="false"><pat
 const ICON = {
   moon: '<path d="M16.5 11.5 A7 7 0 1 1 8.5 3.5 A5.5 5.5 0 0 0 16.5 11.5 Z"/>',
   sun: '<path d="M10 6.2 A3.8 3.8 0 1 1 9.99 6.2 Z M10 1.8 V3.6 M10 16.4 V18.2 M1.8 10 H3.6 M16.4 10 H18.2 M4.2 4.2 L5.5 5.5 M14.5 14.5 L15.8 15.8 M4.2 15.8 L5.5 14.5 M14.5 5.5 L15.8 4.2"/>',
+  download: '<path d="M10 3 V12.5 M6 9 L10 13 L14 9 M3.5 16.5 H16.5"/>',
   lock: '<path d="M4 9 H16 V17 H4 Z M6.5 9 V6.5 a3.5 3.5 0 0 1 7 0 V9"/>',
 };
 const svg = (d, s = 20) => `<svg class="ic" viewBox="0 0 20 20" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -29,6 +31,33 @@ const TOOLS = [
   { id: 'minbar', ar: 'منبر', en: 'Minbar', role: ['Presentations', 'العروض'], color: ['#B8620A', '#F0A24A'], href: null, desc: ['Slides that work right-to-left without extra effort.', 'شرائح تعمل من اليمين إلى اليسار بلا جهد إضافي.'] },
 ];
 
+const INSTALL = {
+  label: ['Install app', 'تثبيت التطبيق'],
+  title: ['Install Warraq', 'تثبيت وَرَّاق'],
+  iosTitle: ['Install Warraq on iPhone or iPad', 'تثبيت وَرَّاق على آيفون أو آيباد'],
+  ios: ['In Safari, tap the Share button, then choose Add to Home Screen. Warraq opens full screen like an app and keeps working without a connection.', 'في سفاري، اضغط زر المشاركة ثم اختر «إضافة إلى الشاشة الرئيسية». يُفتح وَرَّاق بملء الشاشة كأي تطبيق، ويواصل العمل دون اتصال.'],
+  other: ['Use your browser\'s menu and choose Install app, or Add to Home Screen. Warraq then opens in its own window and keeps working without a connection.', 'استخدم قائمة المتصفح واختر «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية». يُفتح وَرَّاق بعدها في نافذته الخاصة ويواصل العمل دون اتصال.'],
+  close: ['Close', 'إغلاق'],
+};
+function syncInstall() {
+  const i = lang === 'ar' ? 1 : 0, b = $('#installBtn');
+  b.hidden = !canInstall();
+  b.innerHTML = svg(ICON.download) + `<span class="label">${INSTALL.label[i]}</span>`;
+  b.setAttribute('aria-label', INSTALL.label[i]); b.title = INSTALL.label[i];
+}
+function showInstallHelp() {
+  const i = lang === 'ar' ? 1 : 0, ios = isIOS();
+  const d = document.createElement('dialog'); d.className = 'note-dialog'; d.setAttribute('aria-labelledby', 'noteTitle');
+  d.innerHTML = `<h2 id="noteTitle"></h2><p></p><button class="btn primary" type="button" autofocus></button>`;
+  d.querySelector('h2').textContent = (ios ? INSTALL.iosTitle : INSTALL.title)[i];
+  d.querySelector('p').textContent = (ios ? INSTALL.ios : INSTALL.other)[i];
+  const ok = d.querySelector('button'); ok.textContent = INSTALL.close[i]; ok.addEventListener('click', () => d.close());
+  d.addEventListener('close', () => d.remove());
+  document.body.append(d); d.showModal();
+}
+$('#installBtn').addEventListener('click', async () => { if (await install() === 'manual') showInstallHelp(); });
+onInstallChange(syncInstall);
+
 function render() {
   const i = lang === 'ar' ? 1 : 0, dark = theme === 'dark';
   document.querySelectorAll('[data-i]').forEach(e => { const s = STR[e.dataset.i]; if (s) e.textContent = s[i]; });
@@ -36,6 +65,7 @@ function render() {
   $('.brandline').setAttribute('aria-label', STR.brand[i]);
   $('#topMark').innerHTML = MARK;
   $('#themeBtn').innerHTML = svg(dark ? ICON.sun : ICON.moon); $('#themeBtn').setAttribute('aria-label', i ? 'فاتح أو داكن' : 'Light or dark');
+  syncInstall();
   const lb = $('#langBtn'); lb.textContent = i ? 'English' : 'العربية'; lb.lang = i ? 'en' : 'ar';
   $('#footNote').innerHTML = svg(ICON.lock, 16) + `<span>${i ? 'ملفاتك تبقى على هذا الجهاز.' : 'Your files stay on this device.'}</span>`;
   const row = $('#toolRow'); row.replaceChildren();

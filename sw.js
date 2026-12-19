@@ -2,7 +2,7 @@
 // Code, styles and pages: network first (so a new deploy shows up on the next open), cache when offline.
 // Fonts, libraries and icons rarely change: cache first.
 // PRECACHE lists the app shell; tests/pwa.mjs checks that it matches the files on disk.
-const VERSION = 'warraq-v14';
+const VERSION = 'warraq-v15';
 const PRECACHE = [
   "./",
   "index.html",
@@ -117,6 +117,9 @@ const PRECACHE = [
   "icons/icon-192.png",
   "icons/icon-512.png",
   "icons/icon-maskable-512.png",
+  "icons/icon-mono-512.png",
+  "icons/qalam-192.png",
+  "icons/daftar-192.png",
   "icons/daftar.svg",
   "icons/qalam.svg",
   "icons/warraq.svg",
@@ -135,7 +138,7 @@ self.addEventListener('install', e => {
 });
 
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(Promise.all([caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k)))), self.registration.navigationPreload ? self.registration.navigationPreload.enable().catch(() => {}) : null]).then(() => self.clients.claim()));
 });
 
 const STATIC = /\/(fonts|vendor|icons)\//;
@@ -148,21 +151,41 @@ async function cacheFirst(req) {
   return res;
 }
 
-async function networkFirst(req) {
+// Network first, so a new deploy shows up on the next open, but never make an installed app wait on a bad connection:
+// when a saved copy exists and the network has not answered within SLOW ms, open the saved copy and let the
+// request finish in the background so the next launch is current. Without a saved copy, wait for the network.
+const SLOW = 1500;
+// Once one request has been slow the connection is poor: for a while, answer straight from the saved copies
+// (still refreshing them in the background) instead of making every module of the page wait its own turn.
+let poorUntil = 0;
+async function networkFirst(e) {
+  const req = e.request;
   const cache = await caches.open(VERSION);
-  try {
-    const res = await Promise.race([fetch(req), new Promise((_, no) => setTimeout(() => no(new Error('slow')), 4000))]);
-    if (res.ok) cache.put(req, res.clone());
+  let saved = await cache.match(req, { ignoreSearch: true });
+  if (!saved && req.mode === 'navigate') {
+    // The shell is saved as sheets/index.html; a visit to /sheets/ or /sheets is the same page.
+    const u = new URL(req.url); const dir = u.pathname.endsWith('/') ? u.pathname : u.pathname + '/';
+    saved = await cache.match(dir + 'index.html') || null;
+  }
+  const net = (async () => {
+    const pre = req.mode === 'navigate' && e.preloadResponse ? await e.preloadResponse : null;
+    const res = pre || await fetch(req);
+    if (res.ok) await cache.put(req, res.clone());
     return res;
-  } catch {
-    const hit = await cache.match(req, { ignoreSearch: true });
-    if (hit) return hit;
+  })();
+  e.waitUntil(net.catch(() => {}));
+  if (saved) {
+    if (Date.now() < poorUntil) return saved;
+    try {
+      const res = await Promise.race([net, new Promise((_, no) => setTimeout(() => no(new Error('slow')), SLOW))]);
+      return res.ok || res.status === 404 ? res : saved;
+    } catch { poorUntil = Date.now() + 30000; return saved; }
+  }
+  try { return await net; } catch {
     if (req.mode === 'navigate') {
-      const u = new URL(req.url);
-      if (u.pathname.endsWith('/')) { const page = await cache.match(u.pathname + 'index.html'); if (page) return page; }
       const shell = await cache.match('index.html'); if (shell) return shell;
     }
-    return fetch(req); // slow but online: wait for the real answer
+    return new Response('Offline', { status: 503, statusText: 'Offline', headers: { 'Content-Type': 'text/plain' } });
   }
 }
 
@@ -171,5 +194,5 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== location.origin) return;
-  e.respondWith(STATIC.test(url.pathname) ? cacheFirst(req) : networkFirst(req));
+  e.respondWith(STATIC.test(url.pathname) ? cacheFirst(req) : networkFirst(e));
 });

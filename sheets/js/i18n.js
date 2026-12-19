@@ -5,6 +5,11 @@ const set = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private m
 let lang = document.documentElement.lang === 'ar' ? 'ar' : 'en';
 let theme = document.documentElement.dataset.theme;
 const listeners = new Set();
+// The sheet can follow the interface or stay light or dark on its own.
+const getSet = k => { try { return localStorage.getItem(k); } catch { return null; } };
+let sheetMode = ['light', 'dark'].includes(getSet('daftar.sheetTheme')) ? getSet('daftar.sheetTheme') : 'match';
+export const getSheetMode = () => sheetMode;
+export const sheetIsDark = () => (sheetMode === 'match' ? theme : sheetMode) === 'dark';
 
 export const getLang = () => lang;
 export const getTheme = () => theme;
@@ -16,10 +21,13 @@ export const onChange = fn => { listeners.add(fn); return () => listeners.delete
 export function apply() {
   const h = document.documentElement;
   h.lang = lang; h.dir = lang === 'ar' ? 'rtl' : 'ltr'; h.setAttribute('data-theme', theme);
+  const st = document.getElementById('stage');
+  if (st) { if (sheetMode === 'match') { st.removeAttribute('data-theme'); st.removeAttribute('data-tool'); } else { st.setAttribute('data-theme', sheetMode); st.setAttribute('data-tool', 'daftar'); } }
   const m = document.querySelector('meta[name=theme-color]'); if (m) m.setAttribute('content', theme === 'dark' ? '#172226' : '#FBF8F1');
 }
 export function setLang(l) { lang = l; set('qalam.lang', l); apply(); listeners.forEach(f => f('lang')); }
 export function setTheme(x) { theme = x; set('qalam.theme', x); apply(); listeners.forEach(f => f('theme')); }
+export function setSheetMode(x) { sheetMode = ['light', 'dark'].includes(x) ? x : 'match'; if (sheetMode === 'match') { try { localStorage.removeItem('daftar.sheetTheme'); } catch { /* private mode */ } } else set('daftar.sheetTheme', sheetMode); apply(); listeners.forEach(f => f('theme')); }
 export const toggleLang = () => setLang(lang === 'ar' ? 'en' : 'ar');
 export const toggleTheme = () => setTheme(theme === 'dark' ? 'light' : 'dark');
 

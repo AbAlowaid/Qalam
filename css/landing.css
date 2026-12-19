@@ -108,3 +108,6 @@ html.boot body { visibility: hidden; }
   .app[data-view="editor"] .tool-label { display: none; }
 }
 @media print { #toolLinks { display: none; } }
+
+/* The install button keeps its words on wide screens and shrinks to its icon on phones. */
+@media (max-width: 560px) { #installBtn .label { display: none; } #installBtn { min-width: 44px; padding-inline: 10px; } }

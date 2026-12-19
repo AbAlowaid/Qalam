@@ -4,7 +4,7 @@ import { formatValue } from './engine/numfmt.js';
 import { compile } from './engine/parser.js';
 import { PALETTE, seriesColor } from './engine/xlsx-charts.js';
 import { esc } from './util.js';
-import { isAr } from './i18n.js';
+import { isAr, sheetIsDark } from './i18n.js';
 import { worldIfLoaded, loadWorld, matchCountry } from './geo/match.js';
 
 export function resolveRef(app, ref, homeSheet) {
@@ -73,7 +73,7 @@ function mapBody(ch, s, w, h, pad, C, dark) {
 }
 
 export function renderChart(app, ch, w, h, home, { animate = false } = {}) {
-  const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+  const dark = sheetIsDark();
   const C = { text: dark ? '#ECE7DA' : '#17262E', muted: dark ? '#9DB0B5' : '#5B6970', grid: dark ? '#2F4249' : '#E3DFD4', bg: dark ? '#142026' : '#FFFFFF' };
   // Avoid allocating a huge SVG for a whole column or an imported oversized range.
   let points = 0;

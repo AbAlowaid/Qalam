@@ -1,6 +1,7 @@
 // The grid: a canvas renderer for very large sheets. Only visible cells are drawn.
 // Handles freeze panes, right-to-left sheets (mirrored), zoom, merged cells, text overflow, wrapping,
 // borders, conditional formats, selection, and custom scrollbars.
+import { sheetIsDark } from './i18n.js';
 import { MAXR, MAXC, colName, E, isErr } from './engine/values.js';
 import { rangeContains } from './engine/model.js';
 import { makeCF } from './cf.js';
@@ -37,8 +38,8 @@ export class Grid {
   takeTyping() { const v = this.catcher.value; this.catcher.value = ''; if (v && !this.app.editor.active) { const a = this.sel.active; this.app.startEdit(a.r, a.c, { text: v, mode: 'enter' }); } }
 
   readTheme() {
-    const cs = getComputedStyle(document.documentElement); const g = n => cs.getPropertyValue(n).trim();
-    const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+    const cs = getComputedStyle(this.host); const g = n => cs.getPropertyValue(n).trim();
+    const dark = sheetIsDark();
     this.colors = {
       bg: dark ? '#111B1F' : '#FFFFFF', grid: dark ? '#2A3A40' : '#E3DFD4', text: dark ? '#ECE7DA' : '#17262E', textMuted: dark ? '#8EA0A5' : '#7A8589',
       headBg: dark ? '#1A282D' : '#F4F0E6', headText: dark ? '#A5B1B3' : '#5B6970', headLine: dark ? '#2F4249' : '#D8D3C6', headSelBg: dark ? '#26413A' : '#DCEBE1', headSelText: dark ? '#CFEFDF' : '#12513A',

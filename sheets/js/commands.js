@@ -2,8 +2,10 @@
 import { MAXR, MAXC, colName, cellName, rangeName, parseRange } from './engine/values.js';
 import { normRange } from './engine/model.js';
 import { FORMATS } from './engine/numfmt.js';
-import { t, isAr, toggleLang, toggleTheme } from './i18n.js';
-import { toast, confirmDialog, closePops } from './ui-kit.js';
+import { t, isAr, toggleLang, toggleTheme, getSheetMode, setSheetMode } from './i18n.js';
+import { toast, confirmDialog, closePops, dialog } from './ui-kit.js';
+import { el } from './util.js';
+import { install, isIOS } from '../../js/pwa.js';
 import { applyFilter, restoreRows } from './marks.js';
 import * as D from './dialogs.js';
 import * as F from './files.js';
@@ -24,6 +26,11 @@ export function registerCommands(app) {
   const st = () => app.activeStyle();
 
   // ---- file ----------------------------------------------------------------------------------------------------------------------------
+  C('install', 'Install app', 'تثبيت التطبيق', async () => {
+    const r = await install();
+    if (r === 'accepted') toast(t('Warraq is installed', 'تم تثبيت وَرَّاق'));
+    else if (r === 'manual') dialog({ icon: 'download', title: isIOS() ? t('Install Warraq on iPhone or iPad', 'تثبيت وَرَّاق على آيفون أو آيباد') : t('Install Warraq', 'تثبيت وَرَّاق'), body: el('p', { text: isIOS() ? t('In Safari, tap the Share button, then choose Add to Home Screen.', 'في سفاري، اضغط زر المشاركة ثم اختر «إضافة إلى الشاشة الرئيسية».') : t('Use your browser\'s menu and choose Install app, or Add to Home Screen.', 'استخدم قائمة المتصفح واختر «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية».'), style: { lineHeight: 1.6 } }), buttons: [{ label: t('OK', 'حسناً'), primary: true }] });
+  }, { icon: 'download' });
   C('home', 'All spreadsheets', 'كل الجداول', () => app.goHome(), { icon: 'home' });
   C('new', 'New spreadsheet', 'جدول جديد', () => app.newDocument(), { icon: 'plus', keys: 'Alt+Shift+N' });
   C('open', 'Open file…', 'فتح ملف…', () => F.pickAndOpen(app), { icon: 'open', keys: 'Ctrl+O' });
@@ -178,6 +185,9 @@ export function registerCommands(app) {
   C('recalc', 'Recalculate', 'إعادة الحساب', () => { app.doc.calc.fullRecalc(); app.grid.invalidate(); toast(t('Recalculated.', 'تمت إعادة الحساب.'), { ms: 1200 }); }, { keys: 'F9' });
   C('spellNumbers', 'Spell out numbers…', 'كتابة الأرقام بالحروف…', () => D.spellDialog(app), { icon: 'spark' });
   C('hijriTool', 'Hijri date converter…', 'محوّل التاريخ الهجري…', () => D.hijriDialog(app), { icon: 'calendar' });
+  C('sheetMatch', 'Sheet follows the interface', 'الجدول مثل الواجهة', () => setSheetMode('match'), { icon: 'sliders', active: () => getSheetMode() === 'match' });
+  C('sheetLight', 'Light sheet', 'جدول فاتح', () => setSheetMode('light'), { icon: 'sun', active: () => getSheetMode() === 'light' });
+  C('sheetDark', 'Dark sheet', 'جدول داكن', () => setSheetMode('dark'), { icon: 'moon', active: () => getSheetMode() === 'dark' });
   C('streetMap', 'Street map…', 'خريطة الشوارع…', () => import('./geo/streetmap.js').then(m => m.openStreetMap(app)), { icon: 'pin' });
   C('settings', 'Settings…', 'الإعدادات…', () => D.settingsDialog(app), { icon: 'sliders' });
   C('shortcuts', 'Keyboard shortcuts', 'اختصارات لوحة المفاتيح', () => D.shortcutsDialog(app), { icon: 'keys', keys: 'Ctrl+/' });

@@ -29,14 +29,17 @@
 @font-face { font-family: "Caveat"; font-weight: 400; src: url(../../fonts/caveat-400.ttf) format("truetype"); font-display: swap; }
 @font-face { font-family: "Dancing Script"; font-weight: 400; src: url(../../fonts/dancing-400.ttf) format("truetype"); font-display: swap; }
 
-:root { --cell-bg: #FFFFFF; --sb: color-mix(in srgb, var(--ink) 26%, transparent); --sb-h: color-mix(in srgb, var(--ink) 46%, transparent); --tb-h: 40px; }
-[data-theme="dark"] { --cell-bg: #111B1F; }
+:root { --tb-h: 40px; }
+/* Defined per theme scope so the sheet can differ from the interface around it. */
+:root, [data-theme="light"] { --cell-bg: #FFFFFF; --tk-num: #2563C9; --tk-str: #2E7D32; }
+[data-theme="dark"] { --cell-bg: #111B1F; --tk-num: #8FB4FF; --tk-str: #8FD39A; }
+:root, [data-theme] { --sb: color-mix(in srgb, var(--ink) 26%, transparent); --sb-h: color-mix(in srgb, var(--ink) 46%, transparent); }
 html, body { height: 100%; overflow: hidden; }
 html.boot body { visibility: hidden; }
 body { overscroll-behavior: none; }
 
 /* ---- shell ---- */
-.app { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto auto minmax(0, 1fr) auto; height: 100dvh; background: var(--paper); position: relative; padding-inline: var(--sal) var(--sar); }
+.app { padding-inline: var(--sal) var(--sar); display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto auto minmax(0, 1fr) auto; height: 100dvh; background: var(--paper); position: relative; padding-inline: var(--sal) var(--sar); }
 .app[data-view="home"] { grid-template-rows: auto minmax(0, 1fr); }
 .app[data-view="home"] > .menubar, .app[data-view="home"] > .tool-strip, .app[data-view="home"] > .fbar, .app[data-view="home"] > .work, .app[data-view="home"] > .sheetbar { display: none; }
 .app[data-view="editor"] > .home { display: none; }
@@ -104,11 +107,10 @@ body { overscroll-behavior: none; }
 .ce-under { color: var(--ink); pointer-events: none; }
 .ce-input { background: transparent; color: transparent; caret-color: var(--ink); resize: none; outline: 0; }
 .ce-input::selection { background: var(--accent-soft); color: transparent; }
-.tk-ref { font-weight: 600; } .tk-fn { color: var(--accent); font-weight: 600; } .tk-num { color: #2563C9; } .tk-str { color: #2E7D32; } .tk-err { color: var(--bad); } .tk-name { color: #7A4BC8; }
-[data-theme="dark"] .tk-num { color: #8FB4FF; } [data-theme="dark"] .tk-str { color: #8FD39A; }
+.tk-ref { font-weight: 600; } .tk-fn { color: var(--accent); font-weight: 600; } .tk-num { color: var(--tk-num); } .tk-str { color: var(--tk-str); } .tk-err { color: var(--bad); } .tk-name { color: #7A4BC8; }
 
 /* ---- stage & grid ---- */
-.stage { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; background: var(--cell-bg); contain: layout paint style; }
+.stage { color: var(--ink); position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; background: var(--cell-bg); contain: layout paint style; }
 .grid-canvas { position: absolute; inset: 0; display: block; outline: none; touch-action: none; user-select: none; -webkit-user-select: none; }
 .grid-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .grid-layer > * { pointer-events: none; } .grid-layer > .objects, .grid-layer > .marks { position: absolute; inset: 0; }

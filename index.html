@@ -26,6 +26,10 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/warraq.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Warraq">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="stylesheet" href="css/warraq.css">
   <link rel="stylesheet" href="css/platform.css">
   <link rel="stylesheet" href="css/landing.css">
@@ -38,6 +42,7 @@
   <header class="top">
     <a class="brandline" href="./" aria-label="Warraq"><span class="mark" id="topMark"></span><span class="wm" data-i="brand">Warraq</span></a>
     <span class="grow"></span>
+    <button class="btn quiet" id="installBtn" type="button" hidden></button>
     <button class="btn quiet icon" id="themeBtn" type="button"></button>
     <button class="btn quiet" id="langBtn" type="button"></button>
   </header>

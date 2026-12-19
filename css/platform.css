@@ -53,3 +53,8 @@ a.card:hover { border-color: var(--c); }
   .mini { max-width: 136px; padding: min(3%,14px); }
   .soon { gap: 8px; } .soon h3 span { display: none; }
 }
+
+/* Install help for browsers that cannot show their own install prompt. */
+.note-dialog { max-width: min(420px, calc(100vw - 32px)); padding: 22px; border: 1px solid var(--line-strong); border-radius: var(--radius-xl); background: var(--paper); color: var(--ink); box-shadow: var(--shadow-2); }
+.note-dialog::backdrop { background: rgba(10, 16, 18, 0.5); }
+.note-dialog h2 { margin: 0 0 8px; font-size: 18px; } .note-dialog p { margin: 0 0 18px; line-height: 1.65; color: var(--ink-2); } .note-dialog .btn { margin-inline-start: auto; display: flex; }
