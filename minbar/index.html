@@ -1,0 +1,61 @@
+<!doctype html>
+<html translate="no" data-theme="light" data-tool="minbar" class="boot">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#FBF8F1">
+  <script>
+    // Apply the saved theme and language before the first paint. Shared with the other Warraq tools.
+    (function () {
+      var h = document.documentElement, get = function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } };
+      var theme = get('qalam.theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      var lang = get('qalam.lang') || ((navigator.language || 'en').toLowerCase().indexOf('ar') === 0 ? 'ar' : 'en');
+      document.title = lang === 'ar' ? 'منبر · وَرَّاق' : 'Minbar · Warraq';
+      h.setAttribute('data-theme', theme); h.lang = lang; h.dir = lang === 'ar' ? 'rtl' : 'ltr';
+      document.querySelector('meta[name=theme-color]').setAttribute('content', theme === 'dark' ? '#172226' : '#FBF8F1');
+      // Start fetching the heading face for the saved language now, so the first screen is not drawn twice.
+      ['plexar-400', 'plexar-500', lang === 'ar' ? 'amiri-400' : 'tinos-400'].forEach(function (n) { var l = document.createElement('link'); l.rel = 'preload'; l.as = 'font'; l.type = 'font/ttf'; l.crossOrigin = ''; l.href = '../fonts/' + n + '.ttf'; document.head.appendChild(l); });
+      setTimeout(function () { h.classList.remove('boot'); }, 2500);
+    })();
+  </script>
+  <meta name="description" content="Minbar (منبر) makes presentations in Arabic and English. Open and save PowerPoint files, with right-to-left slides, shapes and tables. Everything stays on your device.">
+  <meta name="color-scheme" content="light dark">
+  <link rel="preload" as="font" href="../fonts/plexar-600.ttf" type="font/ttf" crossorigin>
+  <link rel="modulepreload" href="js/main.js">
+  <link rel="manifest" href="../manifest.webmanifest">
+  <link rel="icon" href="../icons/minbar.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Minbar">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="stylesheet" href="../css/warraq.css">
+  <link rel="stylesheet" href="css/minbar.css">
+  <link rel="stylesheet" href="../css/landing.css">
+  <script src="../vendor/jszip.min.js" defer></script>
+  <script type="module" src="js/main.js"></script>
+</head>
+<body>
+<a class="skip-link" href="#canvas">Skip to the slide</a>
+<noscript><p style="padding:24px">Minbar needs JavaScript to run.</p></noscript>
+<div id="app" class="app" data-view="home">
+  <header class="top" id="top"></header>
+  <nav class="menubar" id="menubar" aria-label="Menus"></nav>
+  <div class="tool-strip">
+    <div class="tool-history" id="toolHistory"></div>
+    <div class="tool-scroll"><div class="toolbar" id="toolbar"></div></div>
+  </div>
+  <div class="work show-film" id="work">
+    <aside class="film" id="film" aria-label="Slides"></aside>
+    <div class="center">
+      <main class="canvas" id="canvas" tabindex="-1" aria-label="Slide"></main>
+      <section class="notes-pane" id="notesPane" aria-label="Speaker notes"><textarea id="notesBox" dir="auto"></textarea></section>
+    </div>
+    <aside class="insp" id="insp" aria-label="Format panel"></aside>
+  </div>
+  <footer class="statusbar" id="statusbar"></footer>
+  <section class="home" id="home" aria-label="Minbar home"></section>
+  <div class="drop-veil" aria-hidden="true"><div><b>Drop a file to open it</b><small>.pptx · .txt · .md</small></div></div>
+</div>
+</body>
+</html>

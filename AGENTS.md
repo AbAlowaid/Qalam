@@ -9,6 +9,8 @@ Warraq is an Arabic and English document platform. Before changing an interface,
 | Warraq | `/` | Warraq | وَرَّاق | `icons/warraq.svg` | Neutral ink |
 | Qalam | `/pdf/` | Qalam · Warraq | قلم · وَرَّاق | `icons/qalam.svg` | `#BF3B24` and `#F07456` |
 | Daftar | `/sheets/` | Daftar · Warraq | دفتر · وَرَّاق | `icons/daftar.svg` | `#1B7A53` and `#4CC38A` |
+| Midad | `/midad/` | Midad · Warraq | مداد · وَرَّاق | `icons/midad.svg` | `#2D5FA8` and `#7FAEF0` |
+| Minbar | `/minbar/` | Minbar · Warraq | منبر · وَرَّاق | `icons/minbar.svg` | `#B8620A` and `#F0A24A` |
 
 - Use **وَرَّاق** in Arabic and **Warraq** in English. Preserve the diacritics. The shared caret and wordmark link to the platform. Place the localized tool name beside them on a tool's start screen.
 - Give each editor a recognizable favicon and a localized title. An open document may replace the platform part of the title. Keep the tool name visible. Update both the initial HTML and any script that changes the title.
@@ -61,10 +63,14 @@ node tests/midad.mjs
 node tests/midad-save.mjs
 node tests/midad-docx.mjs
 node tests/midad-edit.mjs
+node tests/minbar.mjs
+node tests/minbar-save.mjs
+node tests/minbar-pptx.mjs
+node tests/minbar-edit.mjs
 git diff --check
 ```
 
-`tests/midad-docx.mjs` also runs `tests/tools/check-docx.py` on the exported file when `MIDAD_PYTHON` (or `python3`) has `lxml`; `python-docx` adds an independent reader. The engine, `.xlsx`, `.ods` and large-workbook checks need no browser. When you change calculation, sorting, row insertion or file import, run them and keep the large-workbook budget passing.
+`tests/minbar-pptx.mjs` also runs `tests/tools/check-pptx.py` on the exported file and imports files from `tests/tools/make-pptx.py` when `MIDAD_PYTHON` (or `python3`) has `lxml` and `python-pptx`. `tests/midad-docx.mjs` also runs `tests/tools/check-docx.py` on the exported file when `MIDAD_PYTHON` (or `python3`) has `lxml`; `python-docx` adds an independent reader. The engine, `.xlsx`, `.ods` and large-workbook checks need no browser. When you change calculation, sorting, row insertion or file import, run them and keep the large-workbook budget passing.
 
 - Test the affected flows in English and Arabic, light and dark, desktop and touch. Compare header and action alignment at 320, 360, 768 and 1280px. Check narrow screens for clipped menus and page-level overflow. Verify the first visible frame after a cold load.
 - Add regression coverage for new behavior. Check the console and network for errors. Explain what was tested and what remains unverified.

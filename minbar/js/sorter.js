@@ -1,0 +1,164 @@
+// The filmstrip: a thumbnail of every slide, to select, reorder and manage them. Thumbnails are redrawn only for slides that changed.
+import { renderSlide, fitAll } from './render.js';
+import * as M from './model.js';
+import { t, isAr, num } from '../../sheets/js/i18n.js';
+import { el } from '../../sheets/js/util.js';
+import { icon } from './icons.js';
+
+const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+export class Filmstrip {
+  constructor(ed, host) {
+    this.ed = ed; this.host = host;
+    this.list = el('ol', { class: 'film-list', role: 'listbox', 'aria-multiselectable': 'true', 'aria-label': t('Slides', 'الشرائح') });
+    host.append(this.list);
+    this.cache = new Map(); this.k = 0.2; this.drag = null; this.anchor = 0; this.onMenu = null; this.onAdd = null;
+    this.timer = 0;
+    new ResizeObserver(() => this.measure()).observe(host);
+    ed.on('load', () => { this.cache.clear(); this.render(); });
+    ed.on('slide', () => this.sync());
+    ed.on('slides', () => this.sync());
+    ed.on('change', () => this.later());
+    ed.on('history', () => this.later());
+    this.bind();
+  }
+  later() { clearTimeout(this.timer); this.timer = setTimeout(() => this.render(), 160); }
+  sig() { const d = this.ed.deck; return JSON.stringify([d.colors, d.dir, d.size, d.deco, d.head, d.body, d.footer, d.trans]); }
+  measure() {
+    const [W] = this.ed.deck.size;
+    const frame = this.list.querySelector('.tframe');
+    const w = frame ? frame.clientWidth : Math.max(60, this.host.clientWidth - 56);
+    const k = w / W;
+    if (Math.abs(k - this.k) > 0.002) { this.k = k; this.list.style.setProperty('--k', String(k)); }
+  }
+  render() {
+    const ed = this.ed, deck = ed.deck, [W, H] = deck.size, sig0 = this.sig();
+    if (sig0 !== this.sig0) { this.cache.clear(); this.sig0 = sig0; }
+    const ids = new Set(deck.slides.map(s => s.id));
+    for (const id of [...this.cache.keys()]) if (!ids.has(id)) this.cache.delete(id);
+    const items = deck.slides.map((s, i) => {
+      const sig = JSON.stringify(s) + i + deck.slides.length;
+      let c = this.cache.get(s.id);
+      if (!c) { c = { li: el('li', { class: 'thumb', role: 'option', tabindex: '-1' }), sig: '' }; this.cache.set(s.id, c); }
+      if (c.sig !== sig) {
+        c.sig = sig;
+        const frame = el('div', { class: 'tframe' });
+        frame.style.aspectRatio = W + ' / ' + H;
+        const scale = el('div', { class: 'tscale' });
+        scale.style.width = W + 'px'; scale.style.height = H + 'px';
+        const slide = renderSlide(s, deck, { images: ed.images, mode: 'thumb', index: i, total: deck.slides.length, lang: document.documentElement.lang });
+        scale.append(slide);
+        frame.append(scale);
+        const title = M.deckTitle({ slides: [s] });
+        const n = el('span', { class: 'tnum', 'aria-hidden': 'true', text: isAr() ? num(i + 1) : String(i + 1) });
+        c.li.replaceChildren(n, frame, s.hide ? el('span', { class: 'thide', title: t('Hidden slide', 'شريحة مخفية'), html: icon('eye', '', 14) }) : '');
+        c.li.dataset.hidden = s.hide ? '1' : '';
+        c.li.setAttribute('aria-label', t(`Slide ${i + 1}`, `الشريحة ${num(i + 1)}`) + (title ? ': ' + title : '') + (s.hide ? t(' (hidden)', ' (مخفية)') : ''));
+        c.fit = () => fitAll(scale);
+      }
+      c.li.dataset.id = s.id; c.li.dataset.i = String(i);
+      return c;
+    });
+    this.list.replaceChildren(...items.map(c => c.li));
+    this.measure();
+    for (const c of items) if (c.fit) { c.fit(); c.fit = null; }
+    this.sync();
+  }
+  sync() {
+    const ed = this.ed, sel = new Set(ed.slides);
+    [...this.list.children].forEach((li, i) => {
+      const on = sel.has(i);
+      li.setAttribute('aria-selected', String(on));
+      li.classList.toggle('current', i === ed.cur);
+      li.tabIndex = i === ed.cur ? 0 : -1;
+    });
+    const cur = this.list.children[ed.cur];
+    if (cur) { const r = cur.getBoundingClientRect(), h = this.host.getBoundingClientRect(); if (r.top < h.top || r.bottom > h.bottom) cur.scrollIntoView({ block: 'nearest', behavior: reduced() ? 'instant' : 'smooth' }); }
+  }
+  indexOf(target) { const li = target.closest && target.closest('.thumb'); return li ? +li.dataset.i : -1; }
+  bind() {
+    const L = this.list, ed = this.ed;
+    L.addEventListener('pointerdown', e => {
+      if (e.button > 0) return;
+      const i = this.indexOf(e.target); if (i < 0) return;
+      const mod = e.ctrlKey || e.metaKey;
+      if (e.shiftKey) { const a = Math.min(this.anchor, i), b = Math.max(this.anchor, i); ed.selectSlides(Array.from({ length: b - a + 1 }, (_, n) => a + n), i); }
+      else if (mod) { const s = new Set(ed.slides); if (s.has(i) && s.size > 1) s.delete(i); else s.add(i); this.anchor = i; ed.selectSlides([...s], i); }
+      else { if (!ed.slides.includes(i)) ed.goSlide(i); else if (i !== ed.cur) ed.selectSlides(ed.slides, i); this.anchor = i; }
+      this.sync();
+      if (e.pointerType === 'touch') { this.drag = { i, x: e.clientX, y: e.clientY, id: e.pointerId, pending: true, touch: true, timer: setTimeout(() => this.beginDrag(), 380) }; }
+      else this.drag = { i, x: e.clientX, y: e.clientY, id: e.pointerId, pending: true };
+    });
+    addEventListener('pointermove', e => {
+      const d = this.drag; if (!d || d.id !== e.pointerId) return;
+      if (d.pending) {
+        if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > (d.touch ? 12 : 5)) { if (d.touch) { clearTimeout(d.timer); this.drag = null; } else this.beginDrag(); }
+        return;
+      }
+      this.dragMove(e);
+    });
+    const up = e => { const d = this.drag; if (!d || d.id !== e.pointerId) return; clearTimeout(d.timer); this.drag = null; if (!d.pending) this.endDrag(d, e.type === 'pointercancel'); };
+    addEventListener('pointerup', up); addEventListener('pointercancel', up);
+    L.addEventListener('contextmenu', e => { const i = this.indexOf(e.target); if (i < 0) return; e.preventDefault(); if (!ed.slides.includes(i)) ed.goSlide(i); this.sync(); this.onMenu && this.onMenu(e, i); });
+    L.addEventListener('keydown', e => this.key(e));
+    L.addEventListener('dblclick', () => ed.emit('focusstage'));
+    this.host.addEventListener('contextmenu', e => { if (e.target === this.host || e.target === this.list) { e.preventDefault(); this.onMenu && this.onMenu(e, -1); } });
+  }
+  beginDrag() {
+    const d = this.drag; if (!d) return;
+    d.pending = false;
+    const li = this.list.children[d.i];
+    d.ghost = el('div', { class: 'film-ghost', 'aria-hidden': 'true', text: String(this.ed.slides.length > 1 ? this.ed.slides.length : d.i + 1) });
+    d.line = el('div', { class: 'film-drop', 'aria-hidden': 'true' });
+    document.body.append(d.ghost); this.host.append(d.line);
+    li.classList.add('dragging');
+    this.host.classList.add('dragging');
+    if (d.touch) navigator.vibrate && navigator.vibrate(8);
+  }
+  dragMove(e) {
+    const d = this.drag; if (!d || !d.ghost) return;
+    d.ghost.style.left = e.clientX + 12 + 'px'; d.ghost.style.top = e.clientY + 8 + 'px';
+    const items = [...this.list.children], hostR = this.host.getBoundingClientRect();
+    // auto-scroll near the edges
+    if (e.clientY < hostR.top + 36) this.host.scrollTop -= 14; else if (e.clientY > hostR.bottom - 36) this.host.scrollTop += 14;
+    let to = items.length;
+    for (let n = 0; n < items.length; n++) { const r = items[n].getBoundingClientRect(); if (e.clientY < r.top + r.height / 2) { to = n; break; } }
+    d.to = to;
+    const ref = items[Math.min(to, items.length - 1)].getBoundingClientRect();
+    const y = (to >= items.length ? ref.bottom + 4 : ref.top - 4) - hostR.top + this.host.scrollTop;
+    d.line.style.top = y + 'px';
+  }
+  endDrag(d, cancelled) {
+    d.ghost && d.ghost.remove(); d.line && d.line.remove();
+    this.host.classList.remove('dragging');
+    const li = this.list.children[d.i]; if (li) li.classList.remove('dragging');
+    if (cancelled || d.to == null) return;
+    const ed = this.ed, moving = ed.slides.includes(d.i) ? [...ed.slides] : [d.i];
+    // the drop position counts slides that stay in place before it
+    const before = moving.filter(i => i < d.to).length;
+    const to = d.to - before;
+    const same = moving.every((m, n) => m === to + n);
+    if (!same) ed.moveSlides(moving, to);
+  }
+  key(e) {
+    const ed = this.ed;
+    if (e.target.closest('input, textarea')) return;
+    const i = ed.cur, n = ed.count, k = e.key;
+    const mod = e.ctrlKey || e.metaKey;
+    if ((e.altKey || (mod && e.shiftKey)) && (k === 'ArrowUp' || k === 'ArrowDown')) { e.preventDefault(); ed.moveSlideBy(k === 'ArrowUp' ? -1 : 1); return; }
+    if (k === 'ArrowDown' || k === 'ArrowUp' || k === 'ArrowRight' || k === 'ArrowLeft') {
+      e.preventDefault();
+      const d = (k === 'ArrowDown' || k === 'ArrowRight') !== (k === 'ArrowLeft' && false) ? 1 : -1;
+      const next = Math.min(n - 1, Math.max(0, i + (k === 'ArrowUp' || k === 'ArrowLeft' ? -1 : 1)));
+      void d;
+      if (e.shiftKey) { const a = Math.min(this.anchor, next), b = Math.max(this.anchor, next); ed.selectSlides(Array.from({ length: b - a + 1 }, (_, m) => a + m), next); }
+      else { this.anchor = next; ed.goSlide(next); }
+      this.sync(); const li = this.list.children[next]; li && li.focus({ preventScroll: true });
+      return;
+    }
+    if (k === 'Home' || k === 'End') { e.preventDefault(); const to = k === 'Home' ? 0 : n - 1; this.anchor = to; ed.goSlide(to); this.sync(); this.list.children[to].focus({ preventScroll: true }); return; }
+    if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); ed.deleteSlides(); return; }
+    if (k === 'Enter') { e.preventDefault(); ed.emit('focusstage'); return; }
+    if (k === 'ContextMenu' || (e.shiftKey && k === 'F10')) { e.preventDefault(); const li = this.list.children[i]; const r = li.getBoundingClientRect(); this.onMenu && this.onMenu({ clientX: r.left + 20, clientY: r.top + 20, preventDefault() {} }, i); }
+  }
+}

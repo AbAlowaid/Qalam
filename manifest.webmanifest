@@ -57,6 +57,24 @@
       ]
     },
     {
+      "name": "Minbar · Presentations",
+      "short_name": "Minbar",
+      "description": "Open the presentation maker",
+      "url": "./minbar/?source=shortcut",
+      "icons": [
+        {
+          "src": "icons/minbar-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        },
+        {
+          "src": "icons/minbar.svg",
+          "sizes": "any",
+          "type": "image/svg+xml"
+        }
+      ]
+    },
+    {
       "name": "Qalam · PDF editor",
       "short_name": "Qalam",
       "description": "Open the PDF editor",
@@ -113,6 +131,9 @@
         ],
         "application/vnd.openxmlformats-officedocument.presentationml.presentation": [
           ".pptx"
+        ],
+        "application/vnd.openxmlformats-officedocument.presentationml.slideshow": [
+          ".ppsx"
         ],
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": [
           ".xlsx"

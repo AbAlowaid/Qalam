@@ -51,14 +51,14 @@ try {
   // the shell lists exactly what the worker precaches
   const sw = fs.readFileSync('sw.js', 'utf8'); const list = [...sw.match(/const PRECACHE = \[([\s\S]*?)\n\];/)[1].matchAll(/"([^"]+)"/g)].map(x => x[1]).filter(x => x !== './');
   for (const f of list) assert(fs.existsSync(f), 'precached file exists: ' + f);
-  for (const must of ['icons/icon-mono-512.png', 'icons/qalam-192.png', 'icons/daftar-192.png', 'icons/midad-192.png', 'midad/index.html', 'midad/js/main.js', 'sheets/js/consent.js', 'js/pwa.js']) assert(list.includes(must), must + ' is precached');
+  for (const must of ['icons/icon-mono-512.png', 'icons/qalam-192.png', 'icons/daftar-192.png', 'icons/midad-192.png', 'icons/minbar-192.png', 'icons/minbar.svg', 'midad/index.html', 'midad/js/main.js', 'minbar/index.html', 'minbar/js/main.js', 'minbar/css/minbar.css', 'sheets/js/consent.js', 'js/pwa.js']) assert(list.includes(must), must + ' is precached');
   console.log('PASS the precache list matches the files on disk');
 
   // ---- pages: head tags that make installed windows and home-screen icons right ----
   const ctx = await browser.newContext({ viewport: { width: 1200, height: 760 } });
   const page = await ctx.newPage(); page.setDefaultTimeout(10000);
   page.on('pageerror', e => errors.push(e.message)); page.on('console', m2 => { if (m2.type() === 'error' && !/Failed to load resource|offline/i.test(m2.text())) errors.push(m2.text()); });
-  const pages = [['/', 'Warraq'], ['/pdf/', 'Qalam'], ['/sheets/', 'Daftar'], ['/midad/', 'Midad']];
+  const pages = [['/', 'Warraq'], ['/pdf/', 'Qalam'], ['/sheets/', 'Daftar'], ['/midad/', 'Midad'], ['/minbar/', 'Minbar']];
   for (const [path, name] of pages) {
     await page.goto(pbase + path + q); await page.waitForSelector('html:not(.boot)');
     const head = await page.evaluate(() => ({ manifest: document.querySelector('link[rel=manifest]')?.href, touch: document.querySelector('link[rel=apple-touch-icon]')?.href, cap: document.querySelector('meta[name=apple-mobile-web-app-capable]')?.content, title: document.querySelector('meta[name=apple-mobile-web-app-title]')?.content, theme: document.querySelector('meta[name=theme-color]')?.content, vp: document.querySelector('meta[name=viewport]')?.content }));
@@ -76,7 +76,7 @@ try {
   await ctx.setOffline(true);
   for (const [path, name] of pages) {
     await page.goto(pbase + path + q); await page.waitForSelector('html:not(.boot)');
-    const title = await page.title(); assert(title.includes(name) || /وَرَّاق|قلم|دفتر|مداد/.test(title), `${path} offline title: ${title}`);
+    const title = await page.title(); assert(title.includes(name) || /وَرَّاق|قلم|دفتر|مداد|منبر/.test(title), `${path} offline title: ${title}`);
     assert.equal(await page.evaluate(() => document.fonts.status), 'loaded', path + ' fonts load offline');
   }
   // a Daftar document works offline, and the Street map explains that it needs a connection
@@ -84,7 +84,7 @@ try {
   await page.evaluate(() => daftar.newDocument('blank')); await page.waitForFunction(() => document.querySelector('#app').dataset.view === 'editor');
   await page.evaluate(() => { daftar.doc.setInput(daftar.sheet, 0, 0, '=1+2'); daftar.sel.set([{ r1: 0, c1: 0, r2: 0, c2: 0 }], { r: 0, c: 0 }); });
   await page.goto(pbase + '/pdf' + q); await page.waitForSelector('html:not(.boot)'); // no trailing slash still opens the page
-  console.log('PASS all three pages reload offline with their fonts, and a route without a slash opens');
+  console.log('PASS all five pages reload offline with their fonts, and a route without a slash opens');
   await ctx.setOffline(false);
 
   // ---- a slow network does not hold an installed app hostage ----

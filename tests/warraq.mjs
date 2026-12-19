@@ -16,7 +16,8 @@ try {
   const pdf = await context.newPage();
   const sheet = await context.newPage();
   const midad = await context.newPage();
-  await Promise.all([pdf.goto(base + '/pdf/'), sheet.goto(base + '/sheets/'), midad.goto(base + '/midad/')]);
+  const minbar = await context.newPage();
+  await Promise.all([pdf.goto(base + '/pdf/'), sheet.goto(base + '/sheets/'), midad.goto(base + '/midad/'), minbar.goto(base + '/minbar/')]);
   for (const lang of ['en', 'ar']) {
     if (lang === 'ar') {
       await page.click('#langBtn');
@@ -24,7 +25,7 @@ try {
     }
     for (const width of [1280, 768, 360, 320]) {
       let origin;
-      for (const p of [page, pdf, sheet, midad]) {
+      for (const p of [page, pdf, sheet, midad, minbar]) {
         await p.setViewportSize({ width, height: 820 });
         await p.waitForSelector('html[lang=' + lang + '] a:is(.brandline,.brand)');
         const info = await p.evaluate(async () => {

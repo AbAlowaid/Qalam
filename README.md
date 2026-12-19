@@ -7,9 +7,9 @@ Office tools that read Arabic properly. Warraq is a set of editors for PDF files
 | PDF editor | **قلم · Qalam** (`/pdf/`) | .pdf, and Word, PowerPoint and Excel files as editable pages | Live |
 | Spreadsheets | **دفتر · Daftar** (`/sheets/`) | .xlsx, .csv, .tsv | Live |
 | Documents | **مداد · Midad** (`/midad/`) | .docx, .txt, .html | Live |
-| Presentations | **منبر · Minbar** | .pptx | Planned |
+| Presentations | **منبر · Minbar** (`/minbar/`) | .pptx, .ppsx, text outlines | Live |
 
-The home page (`/`) opens local files in the appropriate editor. All the start pages share the Warraq wordmark, typography and layout. Qalam uses red accents, Daftar green and Midad blue. Theme and language changes carry across open tabs. Daftar lets you search, rename and duplicate recent spreadsheets on this device.
+The home page (`/`) opens local files in the appropriate editor. All the start pages share the Warraq wordmark, typography and layout. Qalam uses red accents, Daftar green, Midad blue and Minbar amber. Theme and language changes carry across open tabs. Daftar lets you search, rename and duplicate recent spreadsheets on this device.
 
 
 ## Run it
@@ -31,6 +31,10 @@ index.html, css/platform.css, js/platform.js   Warraq home page
 css/warraq.css                                  shared tokens, fonts, buttons, menus, dialogs
 pdf/index.html + js/, css/app.css               Qalam (PDF editor)
 sheets/                                         Daftar (spreadsheet)
+minbar/                                         Minbar (presentations)
+  js/model.js, render.js, editor.js, stage.js   deck model, slide drawing, editing and history, the stage with handles and direct typing
+  js/pptx-read.js, pptx-write.js, files.js      .pptx reader and writer, outlines, printing
+  js/present.js, sorter.js, inspector.js        the show, slide panel, format panel
 midad/                                          Midad (word processor)
   js/model.js, docx-read.js, docx-write.js      document model, .docx reader and writer (DOM-light, tested in the browser)
   js/editor.js, layout.js, tables.js            editing, history, pages and zoom, tables
@@ -52,6 +56,18 @@ vendor/, fonts/, icons/                         shared libraries, fonts and icon
 - **What is not kept** when a .docx is opened is listed right after opening: comments, tracked changes, footnotes, equations, text boxes and shapes, pictures behind text, pictures in headers and footers, tab stops in headers and footers, columns and section changes.
 
 Page breaks on screen are approximate. Blocks and table rows are moved whole to the next page, so a single paragraph taller than a page runs past the page edge, and Word or LibreOffice may break pages in slightly different places. Layout is checked by reopening exports, not by comparing against Word.
+
+## Minbar (منبر): presentations
+
+- **PowerPoint files**: opens and saves .pptx (and opens .ppsx and .potx). Text with runs, sizes, colours and fonts, bullets and numbering, paragraph direction, shapes with fill, outline and rotation, lines and arrows, tables with merged cells, pictures with cropping, speaker notes, slide backgrounds, transitions, hidden slides and slide numbers. Text outlines (.txt, .md) become a deck. A deck prints, or saves as PDF, through the browser's print dialog, one slide per page.
+- **Right to left that works**: a deck has a direction. Layouts, columns, bullets and the slide number follow it, and switching it mirrors the slide in one undo step. Each paragraph still takes its own direction from its text. Templates (pitch, lesson, report, event) are written in Arabic or English rather than translated.
+- **Editing**: click to select, drag to move, corner handles resize (Shift keeps proportions), a handle rotates, guides snap to other objects and the slide centre, arrow keys nudge, and a drag is one undo step that Escape cancels. Type straight into a placeholder or double-click any text; right-click for cut, copy, paste, order, align and table actions. Slides reorder by dragging a thumbnail or with Alt plus the arrow keys.
+- **Format panel**: arrange, fill, outline, opacity, shadow, picture crop and mask, table options, slide layout, background and transition, and deck theme, colours, fonts, size (16:9, 16:10, 4:3), direction and footer.
+- **Presenting**: F5 starts the show, Shift+F5 from this slide. Arrow keys follow the deck direction, hidden slides are skipped, and there are a laser pointer, a pen, a black or white screen, speaker notes and a timer. Taps and swipes work on phones. Transitions are skipped under reduced motion.
+- **Local first**: decks autosave to the browser's IndexedDB and appear on the start screen. A save only counts for the edit it was made from. Nothing is sent anywhere.
+- **What is not kept** when a .pptx is opened is listed right after opening: charts, SmartArt, animations, audio and video, embedded objects, gradient and picture fills (reduced to a colour), vertical text, bent connectors (drawn straight) and unsupported picture formats. Old .ppt, .pps, Keynote and OpenDocument presentations are refused with an explanation.
+
+Fidelity is checked by reopening exports with python-pptx and lxml and by importing files that python-pptx wrote. It has not been compared against Microsoft PowerPoint, LibreOffice Impress or Keynote, so expect small differences in text wrapping and spacing in those programs.
 
 ## Daftar (دفتر): the spreadsheet
 
