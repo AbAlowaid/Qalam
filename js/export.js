@@ -11,7 +11,7 @@ import { familyForText } from './fonts.js';
 import { FontEmbedder, shapeLine, lineOps } from './textengine.js';
 import { layoutText, effectiveDir, physicalAlign } from './textlayout.js';
 import { showOps, analyzePage, rewriteStream, pageContentBytes } from './pdfops.js';
-import { smoothSegments, arrowHead, MARK_PRIMS, markWidth, shapeInner, shapeTextObj, corners, trianglePts } from './objects.js';
+import { signatureCommands, smoothSegments, arrowHead, MARK_PRIMS, markWidth, shapeInner, shapeTextObj, corners, trianglePts } from './objects.js';
 import { qrRuns } from './qr.js';
 import { recompressImages } from './compress.js';
 
@@ -72,6 +72,11 @@ export function pdfFileName() {
 export async function exportPdf(opts = {}) {
   const pages = opts.pages ? opts.pages.map(i => state.pages[i]).filter(Boolean) : state.pages;
   const out = await PDFDocument.create();
+  // Native PDF print viewers can honor these presets. Printer paper size
+  // and hardware margins remain controlled by the printer/print dialog.
+  const printPrefs = out.catalog.getOrCreateViewerPreferences();
+  printPrefs.setPrintScaling(PDFLib.PrintScaling.None);
+  printPrefs.setPickTrayByPDFSize(true);
   const emb = new FontEmbedder(out);
   const warnings = { badChars: new Set(), covered: false, removed: 0 };
   const ctx = out.context;
@@ -237,6 +242,8 @@ export async function exportPdf(opts = {}) {
         if ((o.opacity ?? 1) < 1) body.push(`${gsName(o.opacity, null)} gs`);
         body.push(`${f(o.w)} 0 0 ${f(-o.h)} 0 ${f(o.h)} cm`, `${name} Do`);
         withLocal(o, body);
+      } else if (o.type === 'signature') {
+        withLocal(o, signatureBody(o, gsName));
       } else if (o.type === 'path') {
         withLocal(o, pathBody(o, gsName));
       } else if (o.type === 'shape') {
@@ -342,6 +349,17 @@ async function imageName(out, page, o) {
 
 function strokeSetup(o) {
   return [`${rgb(o.stroke)} RG`, `${f(o.width)} w`, '1 J', '1 j'];
+}
+
+function signatureBody(o, gsName) {
+  const body = [];
+  if ((o.opacity ?? 1) < 1) body.push(`${gsName(o.opacity, null)} gs`);
+  body.push(...strokeSetup(o));
+  if (o.filled) body.push(`${rgb(o.stroke)} rg`);
+  const operators = { M: 'm', L: 'l', C: 'c', Z: 'h' };
+  for (const [op, ...args] of signatureCommands(o)) body.push([...args.map(f), operators[op]].join(' '));
+  body.push(o.filled ? (o.width > 0 ? 'B' : 'f') : 'S');
+  return body;
 }
 
 function pathBody(o, gsName) {

@@ -43,6 +43,16 @@ export function makeQr(o = {}) {
 export function makeLink(o = {}) {
   return { id: uid(), type: 'link', x: 0, y: 0, w: 100, h: 20, rot: 0, ...DEFAULTS.link, ...o };
 }
+export function makeSignature(o = {}) {
+  return { id: uid(), type: 'signature', x: 0, y: 0, w: 120, h: 40, rot: 0,
+    paths: [], filled: false, stroke: '#12233B', width: 1, opacity: 1, ...o };
+}
+
+// Convert normalized commands to page-local points, independent of resize.
+export function signatureCommands(o) {
+  return o.paths.map(([op, ...args]) => [op, ...args.map((v, i) => v * (i % 2 ? o.h : o.w))]);
+}
+
 export function makeImage(o = {}) {
   return { id: uid(), type: 'image', x: 0, y: 0, w: 100, h: 100, rot: 0, opacity: 1, asset: null, ...o };
 }
@@ -222,7 +232,7 @@ export function updateObjectEl(el, obj, { editing = false } = {}) {
       s.width = obj.w + 'px'; s.height = obj.h + 'px';
       el.title = obj.url;
       break;
-    case 'path': case 'shape': case 'markup': case 'mark': case 'qr': {
+    case 'signature': case 'path': case 'shape': case 'markup': case 'mark': case 'qr': {
       s.width = Math.max(obj.w, 0) + 'px'; s.height = Math.max(obj.h, 0) + 'px';
       s.opacity = String(obj.opacity ?? 1);
       s.minWidth = obj.type === 'path' ? '10px' : ''; s.minHeight = obj.type === 'path' ? '10px' : '';
@@ -290,7 +300,13 @@ function drawSvg(svg, o) {
     svg.appendChild(svgEl('path', { d: qrRuns(o).map(([x, y, l]) => `M${x} ${y}h${l}v1h-${l}z`).join(''), fill: o.color, 'shape-rendering': 'crispEdges' }));
     return;
   }
-  if (o.type === 'path') {
+  if (o.type === 'signature') {
+    const d = signatureCommands(o).map(([op, ...args]) => op + args.map(n2).join(' ')).join(' ');
+    svg.appendChild(svgEl('path', {
+      d, fill: o.filled ? o.stroke : 'none', stroke: o.width > 0 ? o.stroke : 'none',
+      'stroke-width': o.width, 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+    }));
+  } else if (o.type === 'path') {
     const d = pathData(o);
     svg.appendChild(svgEl('path', { d, fill: 'none', stroke: o.stroke, 'stroke-width': o.width, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
     if (o.kind === 'arrow' && o.pts.length === 2) {

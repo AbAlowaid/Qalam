@@ -76,9 +76,9 @@ ok('Backspace deletes a picture', (await count('image')) === 0);
 await page.click('[data-tool=sign]'); await page.click('#signDialog [role=tab]:nth-of-type(2)'); await page.waitForTimeout(200);
 await page.fill('#signDialog input[type=text]', 'Ali'); await page.waitForTimeout(300);
 await page.click('#signDialog button.primary'); await page.waitForTimeout(500);
-ok('signature placed', (await count('image')) === 1);
+ok('signature placed', (await count('signature')) === 1);
 await page.keyboard.press('Backspace'); await page.waitForTimeout(100);
-ok('Backspace deletes a signature', (await count('image')) === 0);
+ok('Backspace deletes a signature', (await count('signature')) === 0);
 
 // ---- text objects: copy, paste, Ctrl+P
 const addText = async (fx, fy, text) => {

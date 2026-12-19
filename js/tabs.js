@@ -14,6 +14,26 @@ let env = null;
 let drag = null;          // a tab being dragged to a new place
 let suppressClick = false;
 
+function closeNewTabMenu(refocus = false) {
+  const menu = $('newTabMenu'), button = $('tabAdd');
+  if (!menu || menu.hidden) return;
+  menu.hidden = true;
+  button?.setAttribute('aria-expanded', 'false');
+  if (refocus) button?.focus({ preventScroll: true });
+}
+
+function openNewTabMenu(button) {
+  const menu = $('newTabMenu');
+  if (!menu.hidden) { closeNewTabMenu(true); return; }
+  menu.hidden = false;
+  const rect = button.getBoundingClientRect();
+  const left = document.documentElement.dir === 'rtl' ? rect.right - menu.offsetWidth : rect.left;
+  menu.style.left = Math.max(8, Math.min(left, innerWidth - menu.offsetWidth - 8)) + 'px';
+  menu.style.top = rect.bottom + 4 + 'px';
+  button.setAttribute('aria-expanded', 'true');
+  menu.querySelector('button').focus({ preventScroll: true });
+}
+
 export const tabsEnabled = () => matchMedia('(min-width: 861px) and (any-pointer: fine)').matches;
 
 const shown = n => (n || t('blankName')).replace(/\.pdf$/i, '');
@@ -77,6 +97,7 @@ export async function closeTab(id) {
 export function render() {
   const bar = $('docTabs');
   if (!bar || drag) return;
+  closeNewTabMenu();
   const on_ = tabsEnabled() && entries.length > 0;
   bar.hidden = !on_;
   document.getElementById('app').classList.toggle('has-tabs', on_);
@@ -107,7 +128,13 @@ export function render() {
   const add = document.createElement('button');
   add.type = 'button'; add.className = 'doctab-add'; add.id = 'tabAdd'; add.innerHTML = icon('plus');
   add.setAttribute('aria-label', t('tab.new')); add.title = t('tab.new');
-  add.addEventListener('click', () => env.newTab());
+  add.setAttribute('aria-haspopup', 'menu');
+  add.setAttribute('aria-expanded', 'false');
+  add.setAttribute('aria-controls', 'newTabMenu');
+  add.addEventListener('click', () => openNewTabMenu(add));
+  add.addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); openNewTabMenu(add); }
+  });
   frag.appendChild(add);
   bar.replaceChildren(frag);
   const cur = bar.querySelector('.doctab.on');
@@ -173,7 +200,36 @@ function nudgeTab(id, dir) {
 
 export function initTabs(environment) {
   env = environment;
-  const bar = $('docTabs');
+  const bar = $('docTabs'), menu = $('newTabMenu');
+  $('newTabBlank').addEventListener('click', () => {
+    closeNewTabMenu();
+    env.newTabBlank();
+  });
+  $('newTabFile').addEventListener('click', () => {
+    closeNewTabMenu(true);
+    env.newTabFile();
+  });
+  document.addEventListener('pointerdown', e => {
+    if (!menu.contains(e.target) && !e.target.closest('#tabAdd')) closeNewTabMenu();
+  }, true);
+  document.addEventListener('focusin', e => {
+    if (!menu.contains(e.target) && !e.target.closest('#tabAdd')) closeNewTabMenu();
+  });
+  menu.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeNewTabMenu(true); return; }
+    const buttons = [...menu.querySelectorAll('button')];
+    const index = buttons.indexOf(document.activeElement);
+    let next;
+    if (e.key === 'ArrowDown') next = (index + 1) % buttons.length;
+    else if (e.key === 'ArrowUp') next = (index - 1 + buttons.length) % buttons.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = buttons.length - 1;
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+    buttons[next].focus();
+  });
+  bar.addEventListener('scroll', () => closeNewTabMenu(), { passive: true });
   bar.addEventListener('keydown', e => {
     const tabs = [...bar.querySelectorAll('.doctab')];
     const i = tabs.indexOf(document.activeElement.closest && document.activeElement.closest('.doctab'));

@@ -88,7 +88,7 @@ await page.keyboard.press('Escape'); await page.waitForTimeout(200);
 ok('Escape closes dialog', (await page.locator('#signDialog[open]').count()) === 0);
 await page.click('[data-tool=sign]'); await page.click('#tabType'); await page.fill('#signText', 'Sara'); await page.waitForTimeout(300);
 await page.click('#signUse'); await page.waitForTimeout(500);
-ok('typed signature placed on page', (await page.evaluate(() => Object.values(window.__qalam.state.objects).flat().some(o => o.type === 'image'))));
+ok('typed signature placed on page', (await page.evaluate(() => Object.values(window.__qalam.state.objects).flat().some(o => o.type === 'signature'))));
 
 // object actions on the selection
 const act = async (label) => { await page.click(`#contextbar button[aria-label="${label}"]`); await page.waitForTimeout(150); };

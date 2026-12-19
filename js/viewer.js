@@ -789,7 +789,7 @@ async function startGroupScale(e, pv, handle) {
       o.w = g.w * k; o.h = g.h * k;
       if (g.pts) o.pts = g.pts.map(p => [p[0] * k, p[1] * k]);
       if (g.rects) o.rects = g.rects.map(r => ({ x: r.x * k, y: r.y * k, w: r.w * k, h: r.h * k }));
-      if ((o.type === 'path' || o.type === 'shape') && g.width != null) o.width = Math.max(o.type === 'shape' && g.width === 0 ? 0 : 0.5, Math.round(g.width * k * 10) / 10);
+      if ((o.type === 'path' || o.type === 'shape' || o.type === 'signature') && g.width != null) o.width = Math.max((o.type === 'shape' || o.type === 'signature') && g.width === 0 ? 0 : 0.5, Math.round(g.width * k * 10) / 10);
       if (o.type === 'text' || (o.type === 'shape' && o.text)) o.size = Math.max(4, Math.round(g.size * k * 10) / 10);
       if (o.type === 'text') { if (!g.auto) o.w = g.w * k; syncTextSize(o); }
       o.x = anchor.x + (g.c.x - anchor.x) * k - o.w / 2;
@@ -1294,14 +1294,14 @@ function startHandleDrag(e, pv, handle) {
   }
 
   // resize in the object's own axes, keeping the opposite side fixed
-  const o0 = { x: obj.x, y: obj.y, w: obj.w, h: obj.h, rot: obj.rot || 0, size: obj.size };
+  const o0 = { x: obj.x, y: obj.y, w: obj.w, h: obj.h, rot: obj.rot || 0, size: obj.size, width: obj.width };
   const pts0 = obj.pts ? obj.pts.map(p => p.slice()) : null;
   const rects0 = obj.rects ? obj.rects.map(r => ({ ...r })) : null;
   const c0 = { x: o0.x + o0.w / 2, y: o0.y + o0.h / 2 };
   const hx = h.includes('e') ? 1 : h.includes('w') ? -1 : 0;
   const hy = h.includes('s') ? 1 : h.includes('n') ? -1 : 0;
   const isText = obj.type === 'text';
-  const keep = obj.type === 'image' || obj.type === 'qr' || obj.type === 'mark' || isText; // marks keep their look: size only, never stretched
+  const keep = obj.type === 'signature' || obj.type === 'image' || obj.type === 'qr' || obj.type === 'mark' || isText; // marks keep their look: size only, never stretched
   const startPt = clientToBase(pv, e.clientX, e.clientY);
 
   drag(e, ev => {
@@ -1337,6 +1337,7 @@ function startHandleDrag(e, pv, handle) {
       if (pts0) obj.pts = pts0.map(p => [p[0] * (w / (o0.w || 1)), p[1] * (hh / (o0.h || 1))]);
       if (rects0) obj.rects = rects0.map(r => ({ x: r.x * (w / (o0.w || 1)), y: r.y * (hh / (o0.h || 1)), w: r.w * (w / (o0.w || 1)), h: r.h * (hh / (o0.h || 1)) }));
       obj.w = w; obj.h = hh;
+      if (obj.type === 'signature') obj.width = o0.width * (w / o0.w);
     }
     // anchor: the point opposite the handle stays where it was
     const anchorLocal0 = [hx === 1 ? 0 : hx === -1 ? o0.w : o0.w / 2, hy === 1 ? 0 : hy === -1 ? o0.h : o0.h / 2];

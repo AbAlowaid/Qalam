@@ -18,7 +18,7 @@ import { registerWorker, onLaunchFiles, lockPageZoom } from './pwa.js';
 import { initSignDialog } from './sign.js';
 import { exportPdf, pdfFileName } from './export.js';
 import { ensureStyleReady } from './fonts.js';
-import { makeText, makeQr } from './objects.js';
+import { makeText, makeQr, makeSignature } from './objects.js';
 import { buildQr } from './qr.js';
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
@@ -202,6 +202,8 @@ async function dropIntoDocument(files) {
 }
 
 function newBlank() {
+  endEdit(); flushNudge();
+  setTool('select');
   makeRoom();
   select(null);
   resetDocument(t('blankName'));
@@ -343,6 +345,7 @@ async function printDoc() {
     await Promise.all(Object.values(state.objects).flat().filter(o => o.type === 'text' || o.type === 'shape').map(o => ensureStyleReady(o.family, o.bold, o.italic)));
     const { bytes } = await exportPdf();
     url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+    toast(t('print.actual'), { ms: 6000 });
     if (matchMedia('(pointer: coarse)').matches) {
       // Phone and tablet browsers print from their own PDF viewer.
       const w = window.open(url, '_blank');
@@ -462,7 +465,14 @@ initLang();
 hydrateIcons();
 applyI18n();
 
-const openSign = initSignDialog(({ bytes, w, h }) => {
+const openSign = initSignDialog(({ signature, bytes, w, h }) => {
+  if (signature) {
+    const p = state.pages[viewer.currentPage] || state.pages[0];
+    if (!p) return;
+    const k = Math.min(0.28, p.w * 0.5 / signature.w, p.h * 0.4 / signature.h);
+    placeObjectCentered(o => makeSignature({ ...signature, ...o, width: signature.width * k }), signature.w * k, signature.h * k);
+    return;
+  }
   const id = registerAsset(bytes, 'image/png', w, h);
   placeImageObject(id, w * 0.28, h * 0.28);
 }, toast);
@@ -510,7 +520,8 @@ initTabs({
   confirmDiscard: name => confirmDialog(t('tab.discardTitle'), t('tab.discardBody', { name: (name || '').replace(/\.pdf$/i, '') }), t('discardOk')),
   release: releaseSnapshot,
   clearAll: () => { select(null); resetDocument(''); syncPages(); renderThumbs(); updateShell(); ui.rail.setEnabled(false); },
-  newTab: () => $('fileInput').click(),
+  newTabFile: () => $('fileInput').click(),
+  newTabBlank: newBlank,
 });
 updateShell();
 

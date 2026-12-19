@@ -1,9 +1,10 @@
 // Signature dialog: draw, type or upload a signature, keep it on this device.
-// Produces a transparent PNG trimmed to its ink.
+// Drawn and typed signatures retain their vector paths. Uploaded images remain PNGs.
 
 import { t, getLang } from './i18n.js';
 import { historyDirection } from './edit-history.js';
 import { icon } from './icons.js';
+import { drawnSignature, typedSignature, signaturePreview } from './signature.js';
 import { SIGNATURE_FONTS, ensureSignatureFont, ARABIC_RE } from './fonts.js';
 
 const INK = '#12233B';
@@ -45,8 +46,20 @@ export function initSignDialog(onPlace, toast) {
   const tabs = ['Draw', 'Type', 'Upload'].map(n => ({ name: n.toLowerCase(), tab: $('tab' + n), panel: $('panel' + n) }));
   let active = 'draw';
   let strokes = [];
+  let ink = INK, drawWidth = 4, typeWidth = 0;
+  const colorInput = $('signColor'), widthInput = $('signWidth');
+  const syncInk = () => {
+    colorInput.value = ink;
+    widthInput.min = active === 'type' ? '0' : '1';
+    widthInput.max = active === 'type' ? '10' : '18';
+    widthInput.step = '0.5';
+    widthInput.value = active === 'type' ? typeWidth : drawWidth;
+    $('signWidthValue').textContent = widthInput.value;
+    $('signInkControls').style.visibility = active === 'upload' ? 'hidden' : '';
+    $('signInkControls').inert = active === 'upload';
+  };
   // The drawing has its own undo history: one step per stroke (or per Clear).
-  let hist = [[]], hi = 0, drawing = false;
+  let hist = [], hi = 0, drawing = false;
   const tabsEl = dlg.querySelector('.tabs'), stage = dlg.querySelector('.tab-stage');
   const undoBtn = $('signUndo'), redoBtn = $('signRedo');
   const syncHistory = () => {
@@ -54,11 +67,19 @@ export function initSignDialog(onPlace, toast) {
     undoBtn.disabled = onDraw ? hi <= 0 : !onType;
     redoBtn.disabled = onDraw ? hi >= hist.length - 1 : !onType;
   };
-  const snapshot = () => { hist = hist.slice(0, hi + 1); hist.push(strokes.map(s => s.slice())); hi = hist.length - 1; syncHistory(); };
+  const snapshot = () => {
+    const next = { strokes: structuredClone(strokes), ink, width: drawWidth };
+    if (JSON.stringify(hist[hi]) === JSON.stringify(next)) return;
+    hist = hist.slice(0, hi + 1);
+    hist.push(next); hi = hist.length - 1; syncHistory();
+  };
   const goHistory = to => {
     if (to < 0 || to >= hist.length) return;
-    hi = to; strokes = hist[hi].map(s => s.slice());
-    redraw(); syncHistory();
+    hi = to;
+    strokes = structuredClone(hist[hi].strokes);
+    ink = hist[hi].ink;
+    drawWidth = hist[hi].width;
+    redraw(); syncInk(); syncHistory();
   };
   const textHistory = cmd => { textIn.focus(); document.execCommand(cmd); renderStyles(); };
   const undo = () => { if (active === 'draw') goHistory(hi - 1); else if (active === 'type') textHistory('undo'); };
@@ -80,7 +101,9 @@ export function initSignDialog(onPlace, toast) {
       x.panel.hidden = !on;
       if (on && focus) x.tab.focus();
     }
+    syncInk();
     if (name === 'type') renderStyles();
+    else if (name === 'draw') redraw();
     syncHistory();
   }
   tabs.forEach((x, i) => {
@@ -99,9 +122,9 @@ export function initSignDialog(onPlace, toast) {
   // ---- draw ----
   function redraw() {
     ctx.clearRect(0, 0, pad.width, pad.height);
-    ctx.strokeStyle = INK; ctx.fillStyle = INK; ctx.lineWidth = 4; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.strokeStyle = ink; ctx.fillStyle = ink; ctx.lineWidth = drawWidth; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     for (const s of strokes) {
-      if (s.length === 1) { ctx.beginPath(); ctx.arc(s[0][0], s[0][1], 2.2, 0, Math.PI * 2); ctx.fill(); continue; }
+      if (s.length === 1) { ctx.beginPath(); ctx.arc(s[0][0], s[0][1], drawWidth / 2, 0, Math.PI * 2); ctx.fill(); continue; }
       ctx.beginPath();
       ctx.moveTo(s[0][0], s[0][1]);
       for (let i = 1; i < s.length - 1; i++) {
@@ -113,12 +136,27 @@ export function initSignDialog(onPlace, toast) {
       ctx.stroke();
     }
   }
+  const refreshInk = () => {
+    syncInk();
+    if (active === 'draw') redraw();
+    else applyTypedInk();
+  };
+  colorInput.addEventListener('input', () => { ink = colorInput.value; refreshInk(); });
+  widthInput.addEventListener('input', () => {
+    if (active === 'draw') drawWidth = Number(widthInput.value);
+    else typeWidth = Number(widthInput.value);
+    refreshInk();
+  });
+  for (const control of [colorInput, widthInput]) {
+    control.addEventListener('change', () => { if (active === 'draw') snapshot(); });
+  }
   const padPoint = e => {
     const r = pad.getBoundingClientRect();
     return [(e.clientX - r.left) * pad.width / r.width, (e.clientY - r.top) * pad.height / r.height];
   };
   pad.addEventListener('pointerdown', e => {
     e.preventDefault();
+    if (drawing) return;
     pad.setPointerCapture(e.pointerId);
     strokes.push([padPoint(e)]);
     drawing = true;
@@ -149,33 +187,21 @@ export function initSignDialog(onPlace, toast) {
 
   // ---- type ----
   const textIn = $('signText'), stylesEl = $('signStyles');
-  async function renderTyped(styleId, text) {
-    const f = SIGNATURE_FONTS.find(x => x.id === styleId);
-    await ensureSignatureFont(styleId);
-    const size = 120;
-    const c = document.createElement('canvas');
-    const g = c.getContext('2d');
-    const rtl = ARABIC_RE.test(text);
-    g.font = `${size}px "${f.css}"`;
-    g.direction = rtl ? 'rtl' : 'ltr';
-    const w = Math.ceil(g.measureText(text).width) + 80;
-    c.width = Math.min(w, 4000); c.height = size * 2;
-    const g2 = c.getContext('2d');
-    g2.font = `${size}px "${f.css}"`;
-    g2.direction = rtl ? 'rtl' : 'ltr';
-    g2.textAlign = 'left';
-    g2.textBaseline = 'alphabetic';
-    g2.fillStyle = INK;
-    g2.fillText(text, 40, size * 1.25);
-    return trim(c);
+  function applyTypedInk() {
+    stylesEl.style.setProperty('--sign-color', ink);
+    stylesEl.style.setProperty('--sign-outline', (typeWidth * 28 / 120) + 'px');
   }
+  let styleGeneration = 0;
   async function renderStyles() {
+    const generation = ++styleGeneration;
     const text = textIn.value.trim() || t('sign.namePh');
     const script = sigScript();
     document.querySelectorAll('#sigScript button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.script === script)));
     const ids = SIGNATURE_FONTS.filter(f => f.script === script).map(f => f.id);
     if (!ids.includes(typedStyle)) typedStyle = ids[0];
     await Promise.all(ids.map(ensureSignatureFont));
+    if (generation !== styleGeneration) return;
+    applyTypedInk();
     stylesEl.replaceChildren();
     for (const id of ids) {
       const f = SIGNATURE_FONTS.find(x => x.id === id);
@@ -236,6 +262,11 @@ export function initSignDialog(onPlace, toast) {
       const img = new Image(); img.alt = ''; img.src = s.url;
       use.appendChild(img);
       use.addEventListener('click', async () => {
+        if (s.signature) {
+          dlg.close();
+          onPlace({ signature: s.signature });
+          return;
+        }
         const bytes = await (await fetch(s.url)).arrayBuffer();
         dlg.close();
         onPlace({ bytes: new Uint8Array(bytes), w: s.w, h: s.h });
@@ -250,26 +281,37 @@ export function initSignDialog(onPlace, toast) {
     });
   }
 
-  async function produce() {
-    let canvas = null;
-    if (active === 'draw') canvas = strokes.length ? trim(pad) : null;
-    else if (active === 'type') { const text = textIn.value.trim(); canvas = text ? await renderTyped(typedStyle, text) : null; }
-    else canvas = uploaded;
-    return canvas;
-  }
-
   $('signForm').addEventListener('submit', async e => {
     e.preventDefault();
-    const canvas = await produce();
-    if (!canvas) { toast(t('sign.empty'), { error: true }); return; }
-    const bytes = await toBytes(canvas);
-    if ($('signRemember').checked) {
-      const l = loadSaved();
-      l.unshift({ url: canvas.toDataURL('image/png'), w: canvas.width, h: canvas.height });
-      storeSaved(l);
-    }
-    dlg.close();
-    onPlace({ bytes, w: canvas.width, h: canvas.height });
+    const use = $('signUse');
+    if (use.disabled) return;
+    use.disabled = true;
+    try {
+      let signature = null, canvas = null;
+      if (active === 'draw') signature = drawnSignature(strokes);
+      else if (active === 'type' && textIn.value.trim()) signature = await typedSignature(typedStyle, textIn.value.trim());
+      else if (active === 'upload') canvas = uploaded;
+      if (signature) {
+        signature.stroke = ink;
+        signature.width = active === 'type' ? typeWidth : drawWidth;
+        canvas = signaturePreview(signature, signature.stroke, signature.width);
+      }
+      if (!canvas) { toast(t(active === 'type' && textIn.value.trim() ? 'sign.failed' : 'sign.empty'), { error: true }); return; }
+      // The thumbnail is kept for local reuse. The original paths remain
+      // available so a remembered signature can be styled again later.
+      const bytes = signature ? null : await toBytes(canvas);
+      if (!dlg.open) return;
+      if ($('signRemember').checked) {
+        const list = loadSaved();
+        list.unshift({ url: canvas.toDataURL('image/png'), w: canvas.width, h: canvas.height, ...(signature ? { signature } : {}) });
+        storeSaved(list);
+      }
+      dlg.close();
+      onPlace(signature ? { signature } : { bytes, w: canvas.width, h: canvas.height });
+    } catch (err) {
+      console.error(err);
+      toast(t('sign.failed'), { error: true });
+    } finally { use.disabled = false; }
   });
   $('signCancel').addEventListener('click', () => dlg.close());
   // Pressing outside the window closes it. Both the press and the release must land on the backdrop,
@@ -279,7 +321,12 @@ export function initSignDialog(onPlace, toast) {
   dlg.addEventListener('click', e => { if (pressedOutside && e.target === dlg) dlg.close(); pressedOutside = false; });
 
   return async function open() {
-    strokes = []; hist = [[]]; hi = 0; drawing = false; uploaded = null; textIn.value = '';
+    strokes = []; ink = INK; drawWidth = 4; typeWidth = 0;
+    hist = [{ strokes: [], ink, width: drawWidth }]; hi = 0;
+    drawing = false; uploaded = null; textIn.value = ''; scriptPick = null;
+    // A taller pad on phones gives a finger enough room without stretching
+    // the points when they are placed onto the page.
+    pad.width = matchMedia('(max-width: 600px)').matches ? 420 : 640;
     $('signUploadPreview').replaceChildren();
     redraw();
     renderSaved();

@@ -663,9 +663,11 @@ function build() {
     } else if (textual) {
       if (o && o.type === 'text' && o.stamp) parts.push(...dateControls(() => o.stamp, p => { const st = { ...o.stamp, ...p }; st.iso = st.iso || todayISO(); st.lang = st.lang || getLang(); patchSelection({ stamp: st, text: formatStamp(st, getLang()), dir: stampDir(st, getLang()) }); }));
       parts.push(...textControls());
-    } else if (o && o.type === 'path') {
-      parts.push(group(swatches(PALETTE, () => o.stroke, (c, commit) => applyPatch({ stroke: c }, commit), t('color'))));
-      parts.push(group(rangeCtl(t('width'), 1, 24, 0.5, () => o.width, (v, c) => applyPatch({ width: v }, c), v => v + 'pt')));
+    } else if (o && (o.type === 'path' || o.type === 'signature')) {
+      const signature = o.type === 'signature';
+      const colors = group(swatches(PALETTE, () => o.stroke, (c, commit) => applyPatch({ stroke: c }, commit), t('color')));
+      const thickness = group(rangeCtl(signature ? t('sign.thickness') : t('width'), signature ? (o.filled ? 0 : 0.25) : 1, 24, signature ? 0.25 : 0.5, () => o.width, (v, c) => applyPatch({ width: v }, c), v => v + 'pt'));
+      parts.push(...(signature && touchUI() ? [thickness, colors] : [colors, thickness]));
       parts.push(opacityCtl(() => o.opacity ?? 1, (v, c) => applyPatch({ opacity: v }, c)));
     } else if (o && o.type === 'shape') {
       parts.push(group(labelOf(t('stroke')), swatches(PALETTE, () => o.stroke, (c, commit) => applyPatch({ stroke: c }, commit), t('stroke'))));

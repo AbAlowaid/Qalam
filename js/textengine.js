@@ -34,8 +34,8 @@ export async function loadChain(family, bold, italic) {
 // Shape one visual line. Returns glyph runs in left-to-right visual order.
 //   text: logical text of the line
 //   style: { family, bold, italic, size, dir: 'ltr'|'rtl' }
-export async function shapeLine(text, style) {
-  const chain = await loadChain(style.family, style.bold, style.italic);
+export async function shapeLine(text, style, chain = null) {
+  chain ||= await loadChain(style.family, style.bold, style.italic);
   const size = style.size;
   const unsupported = new Set();
   if (!text) return { runs: [], width: 0, unsupported };
