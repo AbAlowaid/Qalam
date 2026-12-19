@@ -76,30 +76,59 @@ const mergeP = (a, b) => {
   return o;
 };
 
-// Text of a header or footer paragraph, without what a page-number field displayed (the field is recorded as a setting).
-function hfText(par) {
-  let out = '';
-  const fields = [];
-  const pageField = f => /PAGE|NUMPAGES/.test(f.instr);
-  const walk = node => {
-    for (const c of node.children) {
-      const n = c.localName;
-      if (n === 'fldSimple') { if (!/PAGE|NUMPAGES/.test(attr(c, 'instr') || '')) walk(c); continue; }
-      if (n === 'r') {
-        for (const x of c.children) {
-          const m = x.localName;
-          if (m === 'fldChar') { const t = attr(x, 'fldCharType'); if (t === 'begin') fields.push({ instr: '', res: false }); else if (t === 'separate' && fields.length) fields.at(-1).res = true; else if (t === 'end') fields.pop(); }
-          else if (m === 'instrText') { if (fields.length) fields.at(-1).instr += x.textContent; }
-          else if (m === 't') { const f = fields.at(-1); if (!(f && f.res && pageField(f))) out += x.textContent; }
-          else if (m === 'tab') out += ' ';
-        }
-        continue;
+// A header or footer part as paragraphs of HTML: text with bold, italic and underline, the paragraph's direction and alignment,
+// and the page number and page count as the tokens {page} and {pages}. Pictures and tab stops are not kept.
+function readHf(part, note) {
+  const out = [];
+  let size = 0, tabs = false;
+  for (const p of kids(part, 'p')) {
+    const pp = readPPr(kid(p, 'pPr'));
+    const rtl = !!pp.bidi;
+    let align = null;
+    if (pp.jc === 'center') align = 'center'; else if (pp.jc === 'both') align = 'justify';
+    else if (pp.jc === 'left' || pp.jc === 'start') align = rtl ? 'start' : 'left';
+    else if (pp.jc === 'right' || pp.jc === 'end') align = rtl ? 'end' : 'right';
+    const block = makeBlock('p', { dir: rtl ? 'rtl' : 'ltr', align });
+    const fields = [];
+    const run = r => {
+      const rp = readRPr(kid(r, 'rPr'));
+      if (!size && rp.sz) size = rp.sz;
+      const st = {};
+      if (rp.b) st.b = true; if (rp.i) st.i = true; if (rp.u) st.u = true; if (rp.s) st.s = true;
+      if (rp.color && rp.color !== '#000000') st.color = rp.color;
+      for (const c of r.children) {
+        const n = c.localName;
+        if (n === 'fldChar') {
+          const t = attr(c, 'fldCharType');
+          if (t === 'begin') fields.push({ instr: '', res: false, page: false });
+          else if (t === 'separate' && fields.length) {
+            const f = fields.at(-1); f.res = true;
+            const m = /\b(NUMPAGES|PAGE)\b/.exec(f.instr);
+            if (m) { f.page = true; addText(block, m[1] === 'PAGE' ? '{page}' : '{pages}', st); }
+          } else if (t === 'end') fields.pop();
+        } else if (n === 'instrText') { if (fields.length) fields.at(-1).instr += c.textContent; }
+        else if (fields.some(f => f.page && f.res) || fields.some(f => !f.res)) { /* the shown result of a page field, or a field code */ }
+        else if (n === 't') addText(block, c.textContent, st);
+        else if (n === 'tab') { tabs = true; addText(block, '\u2003\u2003', st); }
+        else if (n === 'noBreakHyphen') addText(block, '\u2011', st);
       }
-      walk(c);
-    }
-  };
-  walk(par);
-  return out;
+    };
+    const walk = node => {
+      for (const c of node.children) {
+        const n = c.localName;
+        if (n === 'r') run(c);
+        else if (n === 'fldSimple') {
+          const m = /\b(NUMPAGES|PAGE)\b/.exec(attr(c, 'instr') || '');
+          if (m) addText(block, m[1] === 'PAGE' ? '{page}' : '{pages}', {}); else walk(c);
+        } else if (n === 'hyperlink' || n === 'ins' || n === 'smartTag' || n === 'sdt' || n === 'sdtContent') walk(c);
+      }
+    };
+    walk(p);
+    out.push(finishBlock(block));
+  }
+  if (tabs) note('hf-tabs', 'Tab stops in headers and footers became spaces.', 'تحولت علامات الجدولة في الترويسة والتذييل إلى مسافات.');
+  const html = out.map(b => b.outerHTML).join('');
+  return { html: /<br>\s*<\/p>/.test(html) && !out.some(b => b.textContent.trim()) ? '' : html, size };
 }
 export async function readDocx(bytes, JSZip, images, opts = {}) {
   const zip = await JSZip.loadAsync(bytes);
@@ -236,21 +265,26 @@ export async function readDocx(bytes, JSZip, images, opts = {}) {
       const ps = all(body, 'p'), rtl = ps.filter(p => kid(kid(p, 'pPr'), 'bidi')).length;
       if (ps.length && rtl > ps.length / 2) settings.dir = 'rtl';
     }
-    const part = async type => {
-      const ref = kids(sect, type + 'Reference').find(r => attr(r, 'type') === 'default') || kids(sect, type + 'Reference')[0];
+    const part = async (type, refType) => {
+      const refs = kids(sect, type + 'Reference');
+      const ref = refs.find(r => attr(r, 'type') === refType) || (refType === 'default' ? refs[0] : null);
       const rel = ref && rels.get(R && (ref.getAttributeNS(R, 'id') || ref.getAttribute('r:id')));
       if (!rel) return null;
       const t = await text(rel.target);
       return t ? parse(t) : null;
     };
+    const titlePg = !!kid(sect, 'titlePg');
+    settings.hfFirst = titlePg;
     for (const type of ['header', 'footer']) {
-      const p = await part(type);
-      if (!p) continue;
-      const hasPage = /PAGE/.test(all(p, 'instrText').map(i => i.textContent).join(' ')) || all(p, 'fldSimple').some(f => /PAGE/.test(attr(f, 'instr') || ''));
-      const t = all(p, 'p').map(hfText).filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
-      if (type === 'footer' && hasPage) settings.pageNumbers = true;
-      if (t) settings[type] = t.slice(0, 300);
-      if (all(p, 'drawing').length) note('hf-pictures', 'Pictures in headers and footers are not kept.', 'لا تُحفظ الصور في الترويسة والتذييل.');
+      for (const [refType, key] of [['default', type], ['first', type + 'First']]) {
+        if (refType === 'first' && !titlePg) continue;
+        const p = await part(type, refType);
+        if (!p) continue;
+        const { html, size } = readHf(p, note);
+        if (html) settings[key] = html.slice(0, 6000);
+        if (size && refType === 'default') settings.hfSize = Math.max(6, Math.min(24, size));
+        if (all(p, 'drawing').length) note('hf-pictures', 'Pictures in headers and footers are not kept.', 'لا تُحفظ الصور في الترويسة والتذييل.');
+      }
     }
   }
   if (/<w:footnoteReference|<w:endnoteReference/.test(docText)) note('footnotes', 'Footnotes and endnotes are not kept.', 'لا تُحفظ الحواشي السفلية وحواشي النهاية.');
@@ -258,7 +292,6 @@ export async function readDocx(bytes, JSZip, images, opts = {}) {
   if (/<w:del[ >]/.test(docText)) note('revisions', 'Tracked changes: deleted text is removed and inserted text is kept as normal text.', 'التعديلات المتعقبة: يُحذف النص المحذوف ويبقى النص المضاف نصاً عادياً.');
   if (/<m:oMath/.test(docText)) note('math', 'Equations are kept as plain text.', 'تُحفظ المعادلات نصاً عادياً.');
   if (/<w:txbxContent|<v:textbox|<w:object|<c:chart|<dgm:/.test(docText)) note('shapes', 'Text boxes, shapes, charts and embedded objects are not kept.', 'لا تُحفظ مربعات النص والأشكال والرسوم والكائنات المضمنة.');
-  if (/<wp:anchor/.test(docText)) note('floating', 'Floating pictures are placed in the line of text.', 'توضع الصور العائمة ضمن سطر النص.');
   if (/<w:fldChar|<w:fldSimple/.test(docText)) note('fields', 'Fields such as page numbers and tables of contents are kept as the text they showed.', 'تُحفظ الحقول مثل أرقام الصفحات وفهارس المحتويات كنص كما كانت تظهر.');
 
   // ---- pictures ----
@@ -419,7 +452,21 @@ export async function readDocx(bytes, JSZip, images, opts = {}) {
               let w = ext ? num(ext.getAttribute('cx')) / 9525 : 0;
               if (w > textWidthPx) w = textWidthPx;
               const dp = all(c, 'docPr')[0];
-              addImage(cur, id, dp ? (dp.getAttribute('descr') || dp.getAttribute('title') || '') : '', w);
+              let hpx = ext ? num(ext.getAttribute('cy')) / 9525 : 0;
+              const rawW = ext ? num(ext.getAttribute('cx')) / 9525 : 0;
+              if (rawW > textWidthPx && rawW) hpx *= textWidthPx / rawW;
+              const anchor = all(c, 'anchor')[0];
+              let wrap = null;
+              if (anchor) {
+                const kinds = [...anchor.children].map(k => k.localName);
+                const posH = kid(anchor, 'positionH');
+                const al = posH && kid(posH, 'align') ? kid(posH, 'align').textContent.trim() : '';
+                const off = posH && kid(posH, 'posOffset') ? num(kid(posH, 'posOffset').textContent) / 9525 : null;
+                if (kinds.includes('wrapTopAndBottom')) wrap = 'center';
+                else if (kinds.some(k => /^wrap(Square|Tight|Through)$/.test(k))) wrap = al === 'right' ? 'right' : al === 'center' ? 'center' : al === 'left' ? 'left' : (off !== null && off + w / 2 > textWidthPx / 2 ? 'right' : 'left');
+                if (anchor.getAttribute('behindDoc') === '1' || kinds.includes('wrapNone') || !wrap) { wrap = null; note('floating', 'Pictures placed freely on the page, or behind the text, are placed in the line of text.', 'توضع الصور الحرة أو الموضوعة خلف النص ضمن سطر النص.'); }
+              }
+              addImage(cur, id, dp ? (dp.getAttribute('descr') || dp.getAttribute('title') || '') : '', w, { height: hpx, wrap });
             }
           }
         } else if (n === 'sym') {

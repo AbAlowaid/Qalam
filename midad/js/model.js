@@ -21,7 +21,7 @@ export function defaultSettings(lang = 'en') {
     dir: ar ? 'rtl' : 'ltr', size: ar ? 14 : 12, font: 'Arial', lineHeight: 1.5, spaceAfter: 8,
     page: { size: 'A4', w: PAGE_SIZES.A4[0], h: PAGE_SIZES.A4[1], landscape: false },
     margins: [72, 72, 72, 72], // top, right, bottom, left (points, physical like Word)
-    header: '', footer: '', pageNumbers: false, lang,
+    header: '', footer: '', headerFirst: '', footerFirst: '', hfFirst: false, hfSize: 10, lang,
   };
 }
 export function pageBox(s) {
@@ -226,11 +226,14 @@ export function addText(block, text, st = {}) {
   block._run = { key, host: inner };
 }
 export function addBreak(block) { block.append(document.createElement('br')); block._run = null; }
-export function addImage(block, id, alt = '', width = 0) {
+export const WRAPS = new Set(['left', 'right', 'center']);
+export function addImage(block, id, alt = '', width = 0, o = {}) {
   const img = document.createElement('img');
   img.setAttribute('data-id', id);
   if (alt) img.setAttribute('alt', clean(alt).slice(0, 500));
   if (width > 8 && width < 5000) img.setAttribute('width', String(Math.round(width)));
+  if (o.height > 8 && o.height < 8000) img.setAttribute('height', String(Math.round(o.height)));
+  if (WRAPS.has(o.wrap)) img.setAttribute('data-wrap', o.wrap);
   block.append(img);
   block._run = null;
   return img;
@@ -552,10 +555,12 @@ function scrubInline(parent, images) {
     if (t === 'img') {
       const id = n.getAttribute('data-id');
       if (!id || !images || !images.has(id)) { n.remove(); continue; }
-      const w = parseFloat(n.getAttribute('width'));
+      const w = parseFloat(n.getAttribute('width')), hh = parseFloat(n.getAttribute('height')), wrap = n.getAttribute('data-wrap');
       setAttrs(n, { 'data-id': () => true, alt: () => true });
       n.setAttribute('src', images.url(id));
       if (w > 8 && w < 5000) n.setAttribute('width', String(Math.round(w)));
+      if (hh > 8 && hh < 8000 && w > 8) n.setAttribute('height', String(Math.round(hh)));
+      if (WRAPS.has(wrap)) n.setAttribute('data-wrap', wrap);
       if (n.hasAttribute('alt')) n.setAttribute('alt', clean(n.getAttribute('alt')).slice(0, 500));
       continue;
     }
@@ -653,6 +658,8 @@ export function serialize(root) {
   return root.innerHTML
     .replace(/<tr class="pgsp"[^>]*>.*?<\/tr>/g, '')
     .replace(/ class="picked"/g, '')
+    .replace(/ class="csel"/g, '')
+    .replace(/ class=""/g, '')
     .replace(STRIP_SRC, '')
     .replace(/ data-n="[^"]*"/g, '')
     .replace(/ data-pg="[^"]*"/g, '')

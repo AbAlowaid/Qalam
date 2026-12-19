@@ -2,6 +2,7 @@
 // bidi paragraphs, rtl runs, complex-script font and size properties, and bidiVisual tables.
 import { blockKind, inlineState, splitScripts, firstStrong, normColor, parseStyle, toPt, pageBox, STYLE_SCALE, STYLE_COLOR, paragraphFormat, levelFormat, roundTo, safeHref } from './model.js';
 import { cleanFont } from './fonts.js';
+import { hasHf, cleanHf } from './headerfooter.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -72,6 +73,8 @@ export async function writeDocx(root, settings, images, JSZip, info = {}) {
     x += extra;
     return x ? `<w:rPr>${x}</w:rPr>` : '';
   }
+  let hfMode = false;
+  const fieldRuns = (instr, st) => { const pr = rPr(st, false); return `<w:r>${pr}<w:fldChar w:fldCharType="begin"/></w:r><w:r>${pr}<w:instrText xml:space="preserve"> ${instr} </w:instrText></w:r><w:r>${pr}<w:fldChar w:fldCharType="separate"/></w:r><w:r>${pr}<w:t>1</w:t></w:r><w:r>${pr}<w:fldChar w:fldCharType="end"/></w:r>`; };
   const textRun = (text, st, rtl) => {
     const parts = text.split('\t');
     let inner = '';
@@ -82,9 +85,20 @@ export async function writeDocx(root, settings, images, JSZip, info = {}) {
     const m = media.get(img.getAttribute('data-id'));
     if (!m) return '';
     const wPx = widthPx || m.w;
-    const cx = Math.round(wPx * 9525), cy = Math.round(wPx * (m.h / m.w) * 9525);
+    const hAttr = parseFloat(img.getAttribute('height'));
+    const hPx = hAttr > 0 ? hAttr : wPx * (m.h / m.w);
+    const cx = Math.round(wPx * 9525), cy = Math.round(hPx * 9525);
     const id = ++docPrN, alt = esc(img.getAttribute('alt') || '');
-    return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${id}" name="Picture ${id}" descr="${alt}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${id}" name="${esc(m.name)}" descr="${alt}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${m.rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+    const wrap = img.getAttribute('data-wrap');
+    const graphic = `<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${id}" name="${esc(m.name)}" descr="${alt}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${m.rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>`;
+    const common = `<wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>`;
+    const props = `<wp:docPr id="${id}" name="Picture ${id}" descr="${alt}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>`;
+    if (wrap === 'left' || wrap === 'right' || wrap === 'center') {
+      const dist = Math.round(12 * 9525);
+      const wrapEl = wrap === 'center' ? '<wp:wrapTopAndBottom/>' : '<wp:wrapSquare wrapText="bothSides"/>';
+      return `<w:r><w:drawing><wp:anchor distT="${Math.round(4 * 9525)}" distB="${Math.round(8 * 9525)}" distL="${wrap === 'right' ? dist : 0}" distR="${wrap === 'left' ? dist : 0}" simplePos="0" relativeHeight="${251658240 + id}" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="0"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:align>${wrap}</wp:align></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>${common}${wrapEl}${props}${graphic}</wp:anchor></w:drawing></w:r>`;
+    }
+    return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">${common.replace('<wp:effectExtent l="0" t="0" r="0" b="0"/>', '')}${props}${graphic}</wp:inline></w:drawing></w:r>`;
   }
   // The runs of one paragraph, grouped into hyperlinks.
   function runsOf(block, blockRtl) {
@@ -107,6 +121,14 @@ export async function writeDocx(root, settings, images, JSZip, info = {}) {
       if (it.t === 'br') return '<w:r><w:br/></w:r>';
       if (it.t === 'img') return drawing(it.el, parseFloat(it.el.getAttribute('width')) || 0);
       let x = '';
+      if (hfMode) { // the page number and count become Word fields
+        const st = it.st.size ? it.st : { ...it.st, size: settings.hfSize || 10 };
+        for (const part of it.text.split(/(\{pages?\})/)) {
+          if (part === '{page}' || part === '{pages}') x += fieldRuns(part === '{page}' ? 'PAGE' : 'NUMPAGES', st);
+          else for (const seg of splitScripts(part, blockRtl)) x += textRun(seg.text, st, seg.rtl);
+        }
+        return x;
+      }
       for (const seg of splitScripts(it.text, blockRtl)) x += textRun(seg.text, it.st, seg.rtl);
       return x;
     };
@@ -231,19 +253,30 @@ export async function writeDocx(root, settings, images, JSZip, info = {}) {
   const body = blocks(root);
 
   // ---- header and footer ----
-  const hdrRel = settings.header ? addRel(R + '/header', 'header1.xml') : null;
-  const ftrRel = settings.footer || settings.pageNumbers ? addRel(R + '/footer', 'footer1.xml') : null;
-  const rtlDoc = settings.dir === 'rtl';
-  const plainPara = (text, jcCenter = true) => {
-    const rtl = (firstStrong(text) || settings.dir) === 'rtl';
-    let runs = '';
-    for (const seg of splitScripts(text, rtl)) runs += textRun(seg.text, { size: Math.max(8, base - 2) }, seg.rtl);
-    return `<w:p><w:pPr>${rtl ? '<w:bidi/>' : ''}${jcCenter ? '<w:jc w:val="center"/>' : ''}</w:pPr>${runs}</w:p>`;
+  // Each is a few paragraphs; the page number and count are Word fields. A different first page is a second pair of parts.
+  const hfParas = html => {
+    const tpl = globalThis.document.createElement('template'); // `document` below is the Word part
+    tpl.innerHTML = cleanHf(html);
+    hfMode = true;
+    let x = '';
+    for (const p of tpl.content.children) x += paragraph(p);
+    hfMode = false;
+    return x || '<w:p/>';
   };
-  const header = hdrRel ? `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr ${NSDECL}>${plainPara(settings.header)}</w:hdr>` : null;
-  const footer = ftrRel ? `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr ${NSDECL}>${settings.footer ? plainPara(settings.footer) : ''}${settings.pageNumbers ? `<w:p><w:pPr>${rtlDoc ? '<w:bidi/>' : ''}<w:jc w:val="center"/></w:pPr><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>` : ''}</w:ftr>` : null;
+  const hdrs = [], ftrs = [];
+  const parts = [];
+  const addPart = (kind, type, html, name) => {
+    if (!hasHf(html)) return null;
+    const rid = addRel(R + '/' + kind, name);
+    parts.push({ name, xml: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:${kind === 'header' ? 'hdr' : 'ftr'} ${NSDECL}>${hfParas(html)}</w:${kind === 'header' ? 'hdr' : 'ftr'}>`, kind });
+    return `<w:${kind}Reference w:type="${type}" r:id="${rid}"/>`;
+  };
+  const refs = [addPart('header', 'default', settings.header, 'header1.xml'), addPart('footer', 'default', settings.footer, 'footer1.xml')];
+  if (settings.hfFirst) refs.push(addPart('header', 'first', settings.headerFirst, 'header2.xml'), addPart('footer', 'first', settings.footerFirst, 'footer2.xml'));
+  void hdrs; void ftrs;
+  const rtlDoc = settings.dir === 'rtl';
 
-  const sect = `<w:sectPr>${hdrRel ? `<w:headerReference w:type="default" r:id="${hdrRel}"/>` : ''}${ftrRel ? `<w:footerReference w:type="default" r:id="${ftrRel}"/>` : ''}<w:pgSz w:w="${tw(box.w)}" w:h="${tw(box.h)}"${settings.page.landscape ? ' w:orient="landscape"' : ''}/><w:pgMar w:top="${tw(mt)}" w:right="${tw(mr)}" w:bottom="${tw(mb)}" w:left="${tw(ml)}" w:header="708" w:footer="708" w:gutter="0"/><w:cols w:space="708"/>${rtlDoc ? '<w:bidi/>' : ''}</w:sectPr>`;
+  const sect = `<w:sectPr>${refs.filter(Boolean).join('')}<w:pgSz w:w="${tw(box.w)}" w:h="${tw(box.h)}"${settings.page.landscape ? ' w:orient="landscape"' : ''}/><w:pgMar w:top="${tw(mt)}" w:right="${tw(mr)}" w:bottom="${tw(mb)}" w:left="${tw(ml)}" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="708"/>${settings.hfFirst ? '<w:titlePg/>' : ''}${rtlDoc ? '<w:bidi/>' : ''}</w:sectPr>`;
   const document = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${NSDECL}><w:body>${body}${sect}</w:body></w:document>`;
 
   // ---- numbering ----
@@ -296,15 +329,14 @@ ${hStyle('Subtitle', 'Subtitle', STYLE_SCALE.subtitle, '<w:spacing w:after="200"
   // ---- package ----
   const zip = new JSZip();
   const types = [...new Set([...media.values()].map(m => m.name.split('.').pop()))].map(e => `<Default Extension="${e}" ContentType="image/${e}"/>`).join('');
-  zip.file('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${types}<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>${numbering ? '<Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>' : ''}${header ? '<Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>' : ''}${footer ? '<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>' : ''}<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/></Types>`);
+  zip.file('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${types}<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>${numbering ? '<Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>' : ''}${parts.map(p => `<Override PartName="/word/${p.name}" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.${p.kind}+xml"/>`).join('')}<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/></Types>`);
   zip.file('_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/><Relationship Id="rId3" Type="${R}/extended-properties" Target="docProps/app.xml"/></Relationships>`);
   zip.file('word/_rels/document.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels.map(r => `<Relationship Id="${r.id}" Type="${r.type}" Target="${esc(r.target)}"${r.external ? ' TargetMode="External"' : ''}/>`).join('')}</Relationships>`);
   zip.file('word/document.xml', document);
   zip.file('word/styles.xml', styles);
   zip.file('word/settings.xml', settingsXml);
   if (numbering) zip.file('word/numbering.xml', numbering);
-  if (header) zip.file('word/header1.xml', header);
-  if (footer) zip.file('word/footer1.xml', footer);
+  for (const p of parts) zip.file('word/' + p.name, p.xml);
   for (const m of media.values()) zip.file('word/media/' + m.name, m.bytes);
   const now = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
   zip.file('docProps/core.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${esc(info.title || '')}</dc:title><dcterms:created xsi:type="dcterms:W3CDTF">${now}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${now}</dcterms:modified></cp:coreProperties>`);

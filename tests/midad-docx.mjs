@@ -36,7 +36,7 @@ const RICH = `<p data-st="title" dir="rtl">عنوان المستند</p><p data-
 <p dir="rtl" data-list="number-ar" data-lvl="0" data-lid="Lc">أولاً</p><p dir="rtl" data-list="number-ar" data-lvl="0" data-lid="Lc">ثانياً</p>
 <table dir="rtl" data-hdr="1"><colgroup><col style="width:30%"><col style="width:70%"></colgroup><tbody><tr><td style="background-color:#FFE699"><p dir="rtl">رأس</p></td><td><p dir="rtl">Head</p></td></tr><tr><td colspan="2"><p dir="rtl">مدمجة</p></td></tr><tr><td rowspan="2"><p dir="rtl">R</p></td><td><p dir="rtl">x</p></td></tr><tr><td><p dir="rtl">y</p></td></tr></tbody></table>
 <p dir="rtl">بعد الجدول</p><hr class="pb"><p dir="ltr">After page break</p>`;
-const SETTINGS = { dir: 'rtl', header: 'ترويسة', footer: 'Footer', pageNumbers: true, page: { size: 'Letter', w: 612, h: 792, landscape: true }, margins: [54, 72, 54, 90] };
+const SETTINGS = { dir: 'rtl', header: '<p dir="rtl" style="text-align:center"><b>ترويسة</b> Header</p>', footer: '<p dir="ltr" style="text-align:right">Page {page} of {pages}</p>', headerFirst: '<p dir="ltr">Cover</p>', footerFirst: '', hfFirst: true, hfSize: 9, page: { size: 'Letter', w: 612, h: 792, landscape: true }, margins: [54, 72, 54, 90] };
 const shapeIn = html => {
   const d = new DOMParser().parseFromString('<body>' + html + '</body>', 'text/html').body;
   return [...d.children].map(b => {
@@ -70,7 +70,8 @@ try {
   assert.match(back.html, /color:#FF0000/i); assert.match(back.html, /background-color:#FFFF00/i); assert.match(back.html, /font-size:20pt/); assert.match(back.html, /Cairo/);
   assert.match(back.html, /line-height:2/); assert.match(back.html, /margin-inline-start:36pt/); assert.match(back.html, /text-align:center/);
   const S = back.settings;
-  assert.deepEqual([S.dir, S.header, S.footer, S.pageNumbers, S.page.w, S.page.h, S.page.landscape, S.margins], ['rtl', 'ترويسة', 'Footer', true, 612, 792, true, [54, 72, 54, 90]]);
+  assert.deepEqual([S.dir, S.page.w, S.page.h, S.page.landscape, S.margins], ['rtl', 612, 792, true, [54, 72, 54, 90]]);
+  assert.deepEqual([S.header, S.footer, S.headerFirst, S.hfFirst, S.hfSize], [SETTINGS.header, SETTINGS.footer, SETTINGS.headerFirst, true, 9], 'header and footer: text, marks, alignment, direction, page fields, a different first page and size come back');
   console.log('PASS a rich Arabic and English document survives export and reopening');
 
   // ---- an independent reader accepts the package ------------------------------------------------------------------------

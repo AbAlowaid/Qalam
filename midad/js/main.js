@@ -45,6 +45,7 @@ for (const strip of [dom.toolbar, dom.menubar]) {
 // Commands: one place for the label, keys and action of everything the menus, toolbar and shortcuts can do.
 const cmds = new Map();
 let fmt = ed.formatState();
+let painter = null; // formatting copied with the format painter
 const C = (id, en, ar, run, o = {}) => cmds.set(id, { id, en, ar, run, ...o });
 const cmdLabel = c => (isAr() ? c.ar : c.en);
 const go = (id, anchor) => { const c = cmds.get(id); if (c && !(c.enabled && !c.enabled())) c.run(anchor); };
@@ -101,6 +102,13 @@ function registerCommands() {
   C('superscript', 'Superscript', 'رمز علوي', A('superscript'), { icon: 'superscript', active: () => fmt.sup });
   C('subscript', 'Subscript', 'رمز سفلي', A('subscript'), { icon: 'subscript', active: () => fmt.sub });
   C('clearFormat', 'Clear formatting', 'مسح التنسيق', A('clearFormatting'), { icon: 'clearFmt', keys: MOD + '\\' });
+  C('caseUpper', 'UPPERCASE', 'أحرف كبيرة', () => ed.changeCase('upper'), { icon: 'caseIcon', enabled: hasDoc });
+  C('caseLower', 'lowercase', 'أحرف صغيرة', () => ed.changeCase('lower'), { icon: 'caseIcon', enabled: hasDoc });
+  C('caseTitle', 'Capitalize Each Word', 'تكبير أول كل كلمة', () => ed.changeCase('title'), { icon: 'caseIcon', enabled: hasDoc });
+  C('caseSentence', 'Sentence case', 'أول الجملة كبير', () => ed.changeCase('sentence'), { icon: 'caseIcon', enabled: hasDoc });
+  C('painter', 'Copy formatting', 'نسخ التنسيق', () => togglePainter(), { icon: 'painter', enabled: hasDoc, active: () => !!painter });
+  C('painterApply', 'Apply copied formatting', 'تطبيق التنسيق المنسوخ', () => applyPainter(), { enabled: () => hasDoc() && !!painter });
+  C('outline', 'Document outline', 'مخطط المستند', () => outlineMenu(), { icon: 'outline', enabled: hasDoc });
   C('sizeUp', 'Increase font size', 'تكبير الخط', () => stepSize(1), { icon: 'plus', keys: MOD + 'Shift+.' });
   C('sizeDown', 'Decrease font size', 'تصغير الخط', () => stepSize(-1), { icon: 'minus', keys: MOD + 'Shift+,' });
   C('alignLeft', 'Align left', 'محاذاة لليسار', () => ed.setAlign('left'), { icon: 'alignLeft', keys: MOD + 'L', active: () => fmt.align === 'left' });
@@ -128,7 +136,20 @@ function registerCommands() {
   C('link', 'Link…', 'رابط…', () => linkDialog(), { icon: 'link', keys: MOD + 'K', enabled: hasDoc, active: () => !!fmt.link });
   C('unlink', 'Remove link', 'إزالة الرابط', A('removeLink'), { enabled: () => hasDoc() && !!fmt.link });
   C('picture', 'Picture…', 'صورة…', () => pickPicture(), { icon: 'image', enabled: hasDoc });
-  C('pictureProps', 'Picture details…', 'تفاصيل الصورة…', () => pictureProps(), { icon: 'image', enabled: () => hasDoc() && !!ed.selectedImage() });
+  C('pictureProps', 'Picture details…', 'تفاصيل الصورة…', () => pictureProps(), { icon: 'sliders', enabled: () => hasDoc() && !!ed.selectedImage() });
+  const hasPic = () => hasDoc() && !!ed.selectedImage();
+  const withPic = fn => { const img = ed.selectedImage(); if (img) fn(img); };
+  for (const [k, en, ar, ic] of [['inline', 'In line with text', 'ضمن سطر النص', 'wrapInline'], ['left', 'Wrap text around, picture on the left', 'التفاف النص، الصورة على اليسار', 'wrapLeft'], ['right', 'Wrap text around, picture on the right', 'التفاف النص، الصورة على اليمين', 'wrapRight'], ['center', 'Break text above and below', 'النص أعلى الصورة وأسفلها', 'wrapCenter']]) {
+    C('picWrap-' + k, en, ar, () => withPic(img => ed.setImage(img, { wrap: k })), { icon: ic, enabled: hasPic, active: () => fmt.wrap === k });
+  }
+  C('picReset', 'Reset picture size', 'استعادة حجم الصورة', () => withPic(img => ed.resetImage(img)), { icon: 'refresh', enabled: hasPic });
+  C('picReplace', 'Replace picture…', 'استبدال الصورة…', () => withPic(img => pickPicture(img)), { icon: 'replace', enabled: hasPic });
+  C('picDelete', 'Delete picture', 'حذف الصورة', () => withPic(img => ed.removeImage(img)), { icon: 'trash', enabled: hasPic });
+  C('editHeader', 'Edit header', 'تعديل الترويسة', () => ed.hf.enter('header', ed.layout.pageAtView()), { icon: 'pageHeader', enabled: hasDoc });
+  C('editFooter', 'Edit footer', 'تعديل التذييل', () => ed.hf.enter('footer', ed.layout.pageAtView()), { icon: 'pageFooter', enabled: hasDoc });
+  C('pageNumber', 'Page number', 'رقم الصفحة', () => { if (ed.hf.active) ed.hf.insertField('page'); else { ed.hf.enter('footer', ed.layout.pageAtView()); if (!ed.settings.footer) { ed.hf.align('center'); ed.hf.insertField('page'); } } }, { icon: 'pageNum', enabled: hasDoc });
+  C('pageCount', 'Number of pages', 'عدد الصفحات', () => { if (ed.hf.active) ed.hf.insertField('pages'); }, { enabled: () => hasDoc() && ed.hf.active });
+  C('hfClose', 'Close header and footer', 'إغلاق الترويسة والتذييل', () => ed.hf.exit(true), { icon: 'close', enabled: () => hasDoc() && ed.hf.active });
   C('table', 'Table…', 'جدول…', (a) => tablePicker(a), { icon: 'table', enabled: () => hasDoc() && !fmt.cell });
   C('pageBreak', 'Page break', 'فاصل صفحة', A('pageBreak'), { icon: 'pageBreak', keys: MOD + 'Enter', enabled: () => hasDoc() && !fmt.cell });
   C('specialChars', 'Special characters…', 'رموز خاصة…', (a) => charsMenu(a), { icon: 'lang', enabled: hasDoc });
@@ -137,6 +158,11 @@ function registerCommands() {
   C('time', 'Time', 'الوقت', () => ed.insertText(new Intl.DateTimeFormat(isAr() ? 'ar-SA-nu-arab' : 'en-GB', { timeStyle: 'short' }).format(new Date())), { enabled: hasDoc });
   for (const [op, en, ar] of [['rowAbove', 'Insert row above', 'إدراج صف أعلى'], ['rowBelow', 'Insert row below', 'إدراج صف أسفل'], ['colBefore', 'Insert column before', 'إدراج عمود قبل'], ['colAfter', 'Insert column after', 'إدراج عمود بعد'], ['delRow', 'Delete row', 'حذف الصف'], ['delCol', 'Delete column', 'حذف العمود'], ['delTable', 'Delete table', 'حذف الجدول'], ['header', 'Header row', 'صف العنوان'], ['borders', 'Show or hide borders', 'إظهار الحدود أو إخفاؤها'], ['equalize', 'Equal column widths', 'أعمدة متساوية العرض']]) {
     C('t-' + op, en, ar, () => ed.tableOp(op), { enabled: () => hasDoc() && fmt.cell });
+  }
+  C('t-merge', 'Merge cells', 'دمج الخلايا', () => ed.tableOp('merge'), { icon: 'merge', enabled: () => hasDoc() && fmt.cell && fmt.cells > 1 });
+  C('t-split', 'Split merged cell', 'فصل الخلية المدمجة', () => ed.tableOp('split'), { icon: 'unmerge', enabled: () => hasDoc() && fmt.cell && fmt.merged });
+  for (const [v, en, ar, ic] of [['top', 'Align cell to the top', 'محاذاة الخلية للأعلى', 'vTop'], ['middle', 'Center cell vertically', 'توسيط الخلية عمودياً', 'vMid'], ['bottom', 'Align cell to the bottom', 'محاذاة الخلية للأسفل', 'vBottom']]) {
+    C('t-v' + v, en, ar, () => ed.tableOp('valign', v), { icon: ic, enabled: () => hasDoc() && fmt.cell, active: () => fmt.valign === v });
   }
   C('t-rtl', 'Table right-to-left', 'الجدول من اليمين لليسار', () => ed.tableOp('dir', 'rtl'), { enabled: () => hasDoc() && fmt.cell });
   C('t-ltr', 'Table left-to-right', 'الجدول من اليسار لليمين', () => ed.tableOp('dir', 'ltr'), { enabled: () => hasDoc() && fmt.cell });
@@ -167,13 +193,14 @@ function convertDigits(arabic) {
   const n = ed.convertDigits(arabic);
   toast(n ? t('Digits changed.', 'تم تغيير الأرقام.') : t('No digits to change.', 'لا توجد أرقام لتغييرها.'), { ms: 2000 });
 }
-function pickPicture() {
+function pickPicture(replace) {
   const inp = document.createElement('input');
   inp.type = 'file'; inp.accept = 'image/png,image/jpeg,image/gif,image/webp';
   inp.addEventListener('change', async () => {
     const f = inp.files && inp.files[0];
     if (!f) return;
-    if (!await ed.insertImage(f)) toast(t('That isn\'t a picture Midad can use. Use PNG, JPEG, GIF or WebP.', 'هذه ليست صورة يمكن لمداد استخدامها. استخدم PNG أو JPEG أو GIF أو WebP.'), { kind: 'bad', ms: 5000 });
+    const ok = replace && replace.isConnected ? await ed.replaceImageFile(replace, f) : await ed.insertImage(f);
+    if (!ok) toast(t('That isn\'t a picture Midad can use. Use PNG, JPEG, GIF or WebP.', 'هذه ليست صورة يمكن لمداد استخدامها. استخدم PNG أو JPEG أو GIF أو WebP.'), { kind: 'bad', ms: 5000 });
   });
   inp.click();
 }
@@ -195,6 +222,7 @@ function field(label, node) { return el('label', {}, el('span', { text: label })
 function select(options, value) { const s = el('select', { class: 'select' }, ...options.map(([v, l]) => el('option', { value: v, text: l, selected: String(v) === String(value) ? true : null }))); return s; }
 
 function pageSetup() {
+  let ref = null;
   const s = ed.settings, pg = s.page;
   const size = select([...Object.keys(PAGE_SIZES).map(k => [k, k]), ['Custom', t('Custom', 'مخصص')]], pg.size);
   const orient = select([['portrait', t('Portrait', 'عمودي')], ['landscape', t('Landscape', 'أفقي')]], pg.landscape ? 'landscape' : 'portrait');
@@ -208,21 +236,17 @@ function pageSetup() {
   const sz = el('input', { class: 'input', type: 'number', min: '6', max: '96', step: '0.5', value: String(s.size), dir: 'ltr' });
   const lh = select([[1, t('Single', 'مفرد')], [1.15, '1.15'], [1.5, '1.5'], [2, t('Double', 'مزدوج')]], [1, 1.15, 1.5, 2].includes(s.lineHeight) ? s.lineHeight : 1.5);
   const after = el('input', { class: 'input', type: 'number', min: '0', max: '72', step: '1', value: String(s.spaceAfter), dir: 'ltr' });
-  const header = el('input', { class: 'input', type: 'text', maxlength: 200, value: s.header, dir: 'auto' });
-  const footer = el('input', { class: 'input', type: 'text', maxlength: 200, value: s.footer, dir: 'auto' });
-  const nums = el('input', { type: 'checkbox', checked: s.pageNumbers ? true : null });
   const body = el('div', { class: 'stack' },
     el('div', { class: 'grid2' }, field(t('Paper size', 'حجم الورق'), size), field(t('Orientation', 'الاتجاه'), orient)),
     el('div', { class: 'grid2' }, field(t('Margins', 'الهوامش'), preset)),
     el('div', { class: 'grid2' }, field(t('Top (cm)', 'أعلى (سم)'), mt), field(t('Bottom (cm)', 'أسفل (سم)'), mb), field(t('Left (cm)', 'يسار (سم)'), ml), field(t('Right (cm)', 'يمين (سم)'), mr)),
     el('div', { class: 'grid2' }, field(t('Text direction', 'اتجاه النص'), dir), field(t('Font', 'الخط'), font), field(t('Font size (pt)', 'حجم الخط (نقطة)'), sz), field(t('Line spacing', 'تباعد الأسطر'), lh), field(t('Space after paragraphs (pt)', 'المسافة بعد الفقرات (نقطة)'), after)),
-    el('div', { class: 'grid2' }, field(t('Header', 'الترويسة'), header), field(t('Footer', 'التذييل'), footer)),
-    el('label', { class: 'check-row' }, nums, el('span', { text: t('Show page numbers in the footer', 'إظهار أرقام الصفحات في التذييل') })),
+    el('div', { class: 'grid2' }, el('button', { class: 'btn', type: 'button', onclick: () => { ref && ref.close(null); setTimeout(() => ed.hf.enter('header', 0), 30); }, html: icon('pageHeader') + '<span>' + t('Edit header…', 'تعديل الترويسة…') + '</span>' }), el('button', { class: 'btn', type: 'button', onclick: () => { ref && ref.close(null); setTimeout(() => ed.hf.enter('footer', 0), 30); }, html: icon('pageFooter') + '<span>' + t('Edit footer…', 'تعديل التذييل…') + '</span>' })),
     el('p', { class: 'mini-note', text: t('Paper size and margins are real sizes: a page prints at the size you choose whatever the zoom.', 'حجم الورق والهوامش بأحجام حقيقية: تُطبع الصفحة بالحجم الذي تختاره مهما كان التكبير.') }));
-  dlg({ title: t('Page setup', 'إعداد الصفحة'), icon: 'sliders', body, wide: true, buttons: [{ label: t('Cancel', 'إلغاء') }, { label: t('Apply', 'تطبيق'), primary: true, run() {
+  ref = dlg({ title: t('Page setup', 'إعداد الصفحة'), icon: 'sliders', body, wide: true, buttons: [{ label: t('Cancel', 'إلغاء') }, { label: t('Apply', 'تطبيق'), primary: true, run() {
     const m = [mt, mr, mb, ml].map(n => clamp(ptOf(parseFloat(n.value) || 0), 0, 400));
     const dims = PAGE_SIZES[size.value] || [pg.w, pg.h];
-    ed.setSettings({ dir: dir.value, font: font.value, size: clamp(parseFloat(sz.value) || s.size, 6, 96), lineHeight: +lh.value, spaceAfter: clamp(parseFloat(after.value) || 0, 0, 72), margins: m, header: header.value.trim(), footer: footer.value.trim(), pageNumbers: nums.checked, page: { size: size.value, w: dims[0], h: dims[1], landscape: orient.value === 'landscape' } });
+    ed.setSettings({ dir: dir.value, font: font.value, size: clamp(parseFloat(sz.value) || s.size, 6, 96), lineHeight: +lh.value, spaceAfter: clamp(parseFloat(after.value) || 0, 0, 72), margins: m, page: { size: size.value, w: dims[0], h: dims[1], landscape: orient.value === 'landscape' } });
     ed.focus();
   } }] });
 }
@@ -249,9 +273,31 @@ function linkDialog() {
 function pictureProps() {
   const img = ed.selectedImage();
   if (!img) return;
+  const z = ed.layout.zoom || 1, r = img.getBoundingClientRect();
+  const ratio0 = r.width / (r.height || 1);
   const alt = el('input', { class: 'input', type: 'text', maxlength: 500, dir: 'auto', value: img.getAttribute('alt') || '' });
-  const w = el('input', { class: 'input', type: 'number', min: '16', max: '4000', step: '1', dir: 'ltr', value: String(Math.round(img.getBoundingClientRect().width / ed.layout.zoom)) });
-  dlg({ title: t('Picture', 'الصورة'), icon: 'image', body: el('div', { class: 'stack' }, field(t('Description for screen readers', 'وصف لقارئات الشاشة'), alt), field(t('Width (pixels)', 'العرض (بكسل)'), w)), buttons: [{ label: t('Cancel', 'إلغاء') }, { label: t('Apply', 'تطبيق'), primary: true, run() { ed.imgSel = img; ed.setImage(img, { alt: alt.value, width: parseFloat(w.value) }); } }] });
+  const w = el('input', { class: 'input', type: 'number', min: '16', max: '4000', step: '1', dir: 'ltr', value: String(Math.round(r.width / z)) });
+  const h = el('input', { class: 'input', type: 'number', min: '16', max: '8000', step: '1', dir: 'ltr', value: String(Math.round(r.height / z)) });
+  const lock = el('input', { type: 'checkbox', checked: true });
+  w.addEventListener('input', () => { if (lock.checked && +w.value > 0) h.value = String(Math.round(+w.value / ratio0)); });
+  h.addEventListener('input', () => { if (lock.checked && +h.value > 0) w.value = String(Math.round(+h.value * ratio0)); });
+  let wrap = img.getAttribute('data-wrap') || 'inline';
+  const wraps = el('div', { class: 'seg', role: 'radiogroup', 'aria-label': t('Wrapping', 'التفاف النص') });
+  const wb = [];
+  for (const k of ['inline', 'left', 'right', 'center']) {
+    const c = cmds.get('picWrap-' + k);
+    const b = el('button', { class: 'tb', type: 'button', role: 'radio', 'aria-checked': String(wrap === k), title: cmdLabel(c), 'aria-label': cmdLabel(c), html: icon(c.icon), onclick: () => { wrap = k; wb.forEach(([x, kk]) => x.setAttribute('aria-checked', String(kk === k))); } });
+    wb.push([b, k]); wraps.append(b);
+  }
+  const body = el('div', { class: 'stack' },
+    field(t('Description for screen readers', 'وصف لقارئات الشاشة'), alt),
+    el('div', { class: 'grid2' }, field(t('Width (pixels)', 'العرض (بكسل)'), w), field(t('Height (pixels)', 'الارتفاع (بكسل)'), h)),
+    el('label', { class: 'check-row' }, lock, el('span', { text: t('Keep proportions', 'الحفاظ على النسب') })),
+    field(t('Wrapping', 'التفاف النص'), wraps));
+  dlg({ title: t('Picture', 'الصورة'), icon: 'image', body, buttons: [
+    { label: t('Reset size', 'استعادة الحجم'), run() { ed.resetImage(img); } },
+    { label: t('Cancel', 'إلغاء') },
+    { label: t('Apply', 'تطبيق'), primary: true, run() { ed.setImage(img, { alt: alt.value, width: parseFloat(w.value), height: parseFloat(h.value), wrap }); } }] });
 }
 function tablePicker(anchor) {
   const MAXR = 8, MAXC = 8;
@@ -430,17 +476,17 @@ function menuDefs() {
   return [
     [t('File', 'ملف'), () => [c('new'), c('open'), { sep: true }, sub(t('Download', 'تنزيل'), [c('downloadDocx'), c('downloadHtml'), c('downloadTxt')], { icon: 'download' }), c('print'), { sep: true }, c('pageSetup'), c('rename'), c('copyDoc'), c('docInfo'), { sep: true }, c('home'), c('deleteDoc'), ...(canInstall() ? [{ sep: true }, c('install')] : [])]],
     [t('Edit', 'تحرير'), () => [c('undo'), c('redo'), { sep: true }, c('cut'), c('copy'), c('paste'), c('pastePlain'), { sep: true }, c('selectAll'), c('find'), c('replace')]],
-    [t('View', 'عرض'), () => [ck('layoutPrint'), ck('layoutWeb'), { sep: true }, c('zoomIn'), c('zoomOut'), c('zoom100'), c('zoomFit'), { sep: true }, ck('spell')]],
-    [t('Insert', 'إدراج'), () => [c('link'), c('picture'), c('table'), c('pageBreak'), { sep: true }, c('dateGreg'), c('dateHijri'), c('time'), { sep: true }, { label: cmdLabel(cmds.get('specialChars')), icon: 'lang', run: () => charsMenu(dom.menubar.children[3]) }]],
+    [t('View', 'عرض'), () => [ck('layoutPrint'), ck('layoutWeb'), { sep: true }, c('zoomIn'), c('zoomOut'), c('zoom100'), c('zoomFit'), { sep: true }, c('outline'), ck('spell')]],
+    [t('Insert', 'إدراج'), () => [c('link'), c('picture'), c('table'), c('pageBreak'), { sep: true }, c('editHeader'), c('editFooter'), c('pageNumber'), { sep: true }, c('dateGreg'), c('dateHijri'), c('time'), { sep: true }, { label: cmdLabel(cmds.get('specialChars')), icon: 'lang', run: () => charsMenu(dom.menubar.children[3]) }]],
     [t('Format', 'تنسيق'), () => [
-      subI('textColor', t('Text', 'النص'), [ck('bold'), ck('italic'), ck('underline'), ck('strike'), ck('superscript'), ck('subscript'), { sep: true }, c('sizeUp'), c('sizeDown'), c('clearFormat')]),
+      subI('textColor', t('Text', 'النص'), [ck('bold'), ck('italic'), ck('underline'), ck('strike'), ck('superscript'), ck('subscript'), { sep: true }, c('sizeUp'), c('sizeDown'), { sep: true }, c('caseUpper'), c('caseLower'), c('caseTitle'), c('caseSentence'), { sep: true }, c('painter'), c('painterApply'), c('clearFormat')]),
       subI('heading', t('Paragraph style', 'نمط الفقرة'), ['p', 'h1', 'h2', 'h3', 'title', 'subtitle', 'quote'].map(k => ({ ...it('style-' + k), icon: undefined, checked: cmds.get('style-' + k).active() }))),
       subI('alignLeft', t('Align', 'محاذاة'), [ck('alignLeft'), ck('alignCenter'), ck('alignRight'), ck('alignJustify')]),
       subI('rtl', t('Direction', 'الاتجاه'), [ck('dirRtl'), ck('dirLtr'), c('dirAuto')]),
       subI('bulletList', t('Lists', 'القوائم'), [c('bullets'), c('numbers'), c('numbersAr'), c('numbersLetters'), c('numbersRoman'), { sep: true }, c('indentMore'), c('indentLess')]),
       subI('lineSpacing', t('Spacing', 'التباعد'), [...[1, 1.15, 1.5, 2].map(v => it('lh-' + v)), { sep: true }, c('spaceBefore'), c('spaceAfter'), c('spaceClear')]),
     ]],
-    [t('Table', 'جدول'), () => [c('table'), { sep: true }, c('t-rowAbove'), c('t-rowBelow'), c('t-colBefore'), c('t-colAfter'), { sep: true }, c('t-delRow'), c('t-delCol'), c('t-delTable'), { sep: true }, c('t-header'), c('t-borders'), c('t-equalize'), c('t-shade'), c('t-rtl'), c('t-ltr')]],
+    [t('Table', 'جدول'), () => [c('table'), { sep: true }, c('t-rowAbove'), c('t-rowBelow'), c('t-colBefore'), c('t-colAfter'), { sep: true }, c('t-delRow'), c('t-delCol'), c('t-delTable'), { sep: true }, c('t-merge'), c('t-split'), subI('vMid', t('Cell alignment', 'محاذاة الخلية'), ['t-vtop', 't-vmiddle', 't-vbottom'].map(id => ({ ...it(id), icon: undefined, checked: !!cmds.get(id).active() }))), { sep: true }, c('t-header'), c('t-borders'), c('t-equalize'), c('t-shade'), c('t-rtl'), c('t-ltr')]],
     [t('Tools', 'أدوات'), () => [c('stats'), c('digitsAr'), c('digitsWest')]],
     [t('Help', 'مساعدة'), () => [c('shortcuts'), c('about')]],
   ];
@@ -476,6 +522,147 @@ function cmdBtn(id, { label, cls = '', text } = {}) {
   bindTip(b, () => label || cmdLabel(c), c.keys);
   synced.push(() => { b.disabled = !!(c.enabled && !c.enabled()); if (c.active) b.setAttribute('aria-pressed', String(!!c.active())); });
   return b;
+}
+// Right-click menus: what you can do with the text, picture or table under the pointer. Shift + right-click keeps the browser's own menu (spelling suggestions).
+function formatRow(ids) {
+  const row = el('div', { class: 'ctx-row', role: 'group', 'aria-label': t('Quick formatting', 'تنسيق سريع') });
+  for (const id of ids) {
+    const c = cmds.get(id);
+    const b = el('button', { class: 'tb', type: 'button', 'aria-label': cmdLabel(c), 'aria-pressed': c.active ? String(!!c.active()) : undefined, html: icon(c.icon), onclick: () => { closePops(); go(id); } });
+    bindTip(b, () => cmdLabel(c), c.keys);
+    row.append(b);
+  }
+  return { node: row };
+}
+function contextItems(img) {
+  const c = id => it(id);
+  if (img) {
+    return [c('cut'), c('copy'), c('paste'), { sep: true },
+      subI('wrapInline', t('Wrap text', 'التفاف النص'), ['inline', 'left', 'right', 'center'].map(k => ({ ...it('picWrap-' + k), checked: !!cmds.get('picWrap-' + k).active() }))),
+      c('picReset'), c('picReplace'), c('pictureProps'), { sep: true }, c('picDelete')];
+  }
+  const inCell = !!fmt.cell;
+  const items = [
+    formatRow(['bold', 'italic', 'underline', 'strike', 'alignLeft', 'alignCenter', 'alignRight', 'alignJustify', 'bullets', 'numbers']), { sep: true },
+    c('cut'), c('copy'), c('paste'), c('pastePlain'), { sep: true },
+    subI('textColor', t('Font', 'الخط'), [c('bold'), c('italic'), c('underline'), c('strike'), c('superscript'), c('subscript'), { sep: true }, c('sizeUp'), c('sizeDown'), c('clearFormat')]),
+    subI('alignLeft', t('Paragraph', 'الفقرة'), [c('alignLeft'), c('alignCenter'), c('alignRight'), c('alignJustify'), { sep: true }, c('dirRtl'), c('dirLtr'), { sep: true }, c('bullets'), c('numbers'), c('numbersAr'), { sep: true }, c('indentMore'), c('indentLess'), { sep: true }, ...[1, 1.15, 1.5, 2].map(v => it('lh-' + v))]),
+    subI('heading', t('Style', 'النمط'), ['p', 'h1', 'h2', 'h3', 'title', 'subtitle', 'quote'].map(k => ({ ...it('style-' + k), icon: undefined, checked: cmds.get('style-' + k).active() }))),
+    { sep: true },
+    fmt.link ? { label: t('Open link', 'فتح الرابط'), icon: 'globe', run: () => { const h = safeHref(fmt.link.getAttribute('href')); if (h && !h.startsWith('#')) window.open(h, '_blank', 'noopener,noreferrer'); } } : null,
+    c('link'), fmt.link ? c('unlink') : null,
+    subI('plus', t('Insert', 'إدراج'), [c('picture'), c('table'), c('pageBreak'), { sep: true }, c('dateGreg'), c('dateHijri'), c('time'), { label: cmdLabel(cmds.get('specialChars')), icon: 'lang', run: () => charsMenu(dom.canvas) }]),
+  ].filter(Boolean);
+  if (inCell) {
+    items.push({ sep: true },
+      subI('cells', t('Table', 'الجدول'), [
+        subI('insertRow', t('Insert row or column', 'إدراج صف أو عمود'), ['t-rowAbove', 't-rowBelow', 't-colBefore', 't-colAfter'].map(id => ({ ...it(id), icon: undefined }))),
+        subI('trash', t('Delete', 'حذف'), ['t-delRow', 't-delCol', 't-delTable'].map(id => ({ ...it(id), icon: undefined }))),
+        { sep: true }, c('t-merge'), c('t-split'),
+        subI('vMid', t('Cell alignment', 'محاذاة الخلية'), ['t-vtop', 't-vmiddle', 't-vbottom'].map(id => ({ ...it(id), icon: undefined, checked: !!cmds.get(id).active() }))),
+        c('t-shade'), { sep: true }, c('t-header'), c('t-borders'), c('t-equalize')]));
+  }
+  items.push({ sep: true }, c('selectAll'));
+  return items;
+}
+function onContextMenu(e) {
+  if (!hasDoc() || e.shiftKey || e.defaultPrevented) return;
+  const target = e.target;
+  if (!(target === dom.canvas || target === ed.page || ed.page.contains(target) || (target.closest && target.closest('.paper-wrap, .pgs')))) return;
+  if (target.closest && target.closest('.pic-bar, .pic-box')) return e.preventDefault();
+  const img = target.closest && ed.page.contains(target) ? target.closest('img') : null;
+  if (e.pointerType === 'touch' && !img) return; // a long press keeps the phone's own text handles
+  e.preventDefault();
+  if (img) ed.pics.select(img);
+  else {
+    ed.pics.deselect();
+    // Right-clicking outside the selection puts the caret where you clicked, as in other editors.
+    const r = ed.range();
+    const inside = r && !r.collapsed && [...r.getClientRects()].some(b => e.clientX >= b.left - 1 && e.clientX <= b.right + 1 && e.clientY >= b.top - 1 && e.clientY <= b.bottom + 1);
+    if (!inside && ed.page.contains(target)) ed.placeCaretAt(e.clientX, e.clientY);
+    ed.focus();
+  }
+  fmt = ed.formatState();
+  showMenu({ x: e.clientX, y: e.clientY }, contextItems(img), { focus: true, iconSpace: true, onClose: () => setTimeout(() => { const a = document.activeElement; if ((!a || a === document.body || a.closest('.menu')) && !document.querySelector('.veil')) ed.focus(); }, 0) });
+}
+dom.canvas.addEventListener('contextmenu', onContextMenu);
+// Copy the look of some text and apply it to other text. It stays armed until it is used or Escape is pressed.
+function togglePainter() {
+  if (painter) { painter = null; ed.page.classList.remove('painting'); refreshAll(); return; }
+  const f = ed.formatState();
+  painter = { bold: f.bold, italic: f.italic, underline: f.underline, strike: f.strike, sup: f.sup, sub: f.sub, font: f.font, size: f.size, color: f.color, bg: f.bg };
+  ed.page.classList.add('painting');
+  toast(t('Formatting copied. Select text to apply it, or choose Apply copied formatting.', 'نُسخ التنسيق. حدد نصاً لتطبيقه أو اختر «تطبيق التنسيق المنسوخ».'));
+  refreshAll();
+}
+function applyPainter() {
+  const p = painter; if (!p) return;
+  painter = null; ed.page.classList.remove('painting');
+  ed.group(() => {
+    for (const [k, fn] of [['bold', 'bold'], ['italic', 'italic'], ['underline', 'underline'], ['strike', 'strike'], ['sup', 'superscript'], ['sub', 'subscript']]) { if (ed.formatState()[k] !== p[k]) ed[fn](); }
+    const cur = ed.formatState();
+    if (cur.font !== p.font) ed.setFont(p.font);
+    if (cur.size !== p.size) ed.setSize(p.size);
+    if (cur.color !== p.color) ed.setColor(p.color);
+    if ((cur.bg || null) !== (p.bg || null)) ed.setHighlight(p.bg || 'transparent');
+  });
+  refreshAll();
+}
+ed.page.addEventListener('pointerup', () => { if (!painter) return; setTimeout(() => { const s = getSelection(); if (painter && s.rangeCount && !s.isCollapsed && ed.page.contains(s.anchorNode)) applyPainter(); }, 0); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && painter && !document.querySelector('.veil, .pop')) { painter = null; ed.page.classList.remove('painting'); refreshAll(); } });
+
+// The headings of the document, to jump between them.
+function outlineMenu() {
+  const heads = [...ed.page.children].filter(b => /^H[1-3]$/.test(b.tagName) || b.getAttribute('data-st') === 'title');
+  const items = heads.length ? heads.map(h => {
+    const lvl = h.tagName === 'H2' ? 1 : h.tagName === 'H3' ? 2 : 0;
+    const text = h.textContent.replace(/\s+/g, ' ').trim() || t('(empty heading)', '(عنوان فارغ)');
+    return { label: ' '.repeat(0) + text.slice(0, 60), node: undefined, indent: lvl, run: () => { h.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); ed.focus(); const r = document.createRange(); r.selectNodeContents(h); r.collapse(true); const s = getSelection(); s.removeAllRanges(); s.addRange(r); } };
+  }) : [{ label: t('No headings yet. Use Paragraph style to add some.', 'لا عناوين بعد. استخدم نمط الفقرة لإضافتها.'), disabled: true }];
+  const anchor = dom.menubar.children[2] || dom.menubar;
+  showMenu(anchor, items.map(i => i.indent ? { ...i, label: '\u2003'.repeat(i.indent) + i.label } : i), { focus: true });
+}
+// The strip that replaces the toolbar while a header or footer is open.
+function buildHfBar() {
+  const bar = $('hfBar'); if (!bar) return;
+  bar.setAttribute('aria-label', t('Header and footer', 'الترويسة والتذييل'));
+  ed.hf.labels = { header: t('Header', 'الترويسة'), footer: t('Footer', 'التذييل') };
+  const hf = ed.hf;
+  const btn = (icn, label, run, keys) => { const b = el('button', { class: 'tb', type: 'button', 'aria-label': label, html: icn ? icon(icn) : '', onclick: run }); bindTip(b, () => label, keys); return b; };
+  const sp = () => el('span', { class: 'sep', 'aria-hidden': 'true' });
+  const name = el('span', { class: 'tb-label', role: 'status' });
+  const sizeIn = el('span', { class: 'tb-text', dir: 'ltr' });
+  const first = el('input', { type: 'checkbox', onchange: () => hf.setFirstPage(first.checked) });
+  const text = (txt, label, run) => { const b = el('button', { class: 'tb', type: 'button', 'aria-label': label, onclick: run }, el('span', { class: 'tb-text', text: txt })); return b; };
+  const goto = el('button', { class: 'tb', type: 'button', onclick: () => hf.enter(hf.zone === 'header' ? 'footer' : 'header', hf.index) });
+  const close = el('button', { class: 'btn primary', type: 'button', onclick: () => hf.exit(true), text: t('Close', 'إغلاق') });
+  bar.replaceChildren(name, sp(),
+    btn(cmds.get('bold').icon, cmdLabel(cmds.get('bold')), () => hf.exec('bold'), MOD + 'B'), btn(cmds.get('italic').icon, cmdLabel(cmds.get('italic')), () => hf.exec('italic'), MOD + 'I'), btn(cmds.get('underline').icon, cmdLabel(cmds.get('underline')), () => hf.exec('underline'), MOD + 'U'), sp(),
+    btn('alignLeft', t('Align left', 'محاذاة لليسار'), () => hf.align('left')), btn('alignCenter', t('Center', 'توسيط'), () => hf.align('center')), btn('alignRight', t('Align right', 'محاذاة لليمين'), () => hf.align('right')),
+    btn('rtl', t('Right-to-left', 'من اليمين لليسار'), () => hf.dir('rtl')), btn('ltr', t('Left-to-right', 'من اليسار لليمين'), () => hf.dir('ltr')), sp(),
+    text(t('Page number', 'رقم الصفحة'), t('Insert page number', 'إدراج رقم الصفحة'), () => hf.insertField('page')), text(t('Page count', 'عدد الصفحات'), t('Insert number of pages', 'إدراج عدد الصفحات'), () => hf.insertField('pages')), sp(),
+    btn('sizeDown', t('Smaller text', 'تصغير النص'), () => hf.setSize((ed.settings.hfSize || 10) - 1)), sizeIn, btn('sizeUp', t('Larger text', 'تكبير النص'), () => hf.setSize((ed.settings.hfSize || 10) + 1)), sp(),
+    el('label', { class: 'check-row' }, first, el('span', { text: t('Different first page', 'صفحة أولى مختلفة') })), sp(), goto, close);
+  bar.addEventListener('pointerdown', e => { if (!/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) e.preventDefault(); });
+  const refresh = () => {
+    if (!hf.active) return;
+    name.textContent = (hf.zone === 'header' ? t('Header', 'الترويسة') : t('Footer', 'التذييل')) + (ed.settings.hfFirst && hf.index === 0 ? t(' · first page', ' · الصفحة الأولى') : '');
+    sizeIn.textContent = num(ed.settings.hfSize || 10) + ' pt';
+    first.checked = !!ed.settings.hfFirst;
+    goto.textContent = hf.zone === 'header' ? t('Go to footer', 'الانتقال إلى التذييل') : t('Go to header', 'الانتقال إلى الترويسة');
+  };
+  ed.hfRefresh = refresh;
+  refresh();
+}
+ed.on('hf', () => { if (ed.hfRefresh) ed.hfRefresh(); refreshAll(); });
+// The bar that floats over a selected picture.
+function buildPicBar() {
+  const bar = ed.pics.bar;
+  bar.setAttribute('aria-label', t('Picture', 'الصورة'));
+  const sp = () => el('span', { class: 'sep', 'aria-hidden': 'true' });
+  bar.replaceChildren(cmdBtn('picWrap-inline'), cmdBtn('picWrap-left'), cmdBtn('picWrap-right'), cmdBtn('picWrap-center'), sp(), cmdBtn('picReset'), cmdBtn('picReplace'), cmdBtn('pictureProps'), sp(), cmdBtn('picDelete'));
+  bar.addEventListener('pointerdown', e => { if (!/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) e.preventDefault(); });
+  ed.pics.last = ''; ed.pics.update();
 }
 function dropBtn(labelFn, build, { cls = '', icn, width, tip } = {}) {
   const b = el('button', { class: 'tb tb-drop ' + cls, type: 'button', 'aria-haspopup': 'menu', onclick: () => showMenu(b, build(), { focus: false, align: 'start' }) });
@@ -517,7 +704,7 @@ function buildToolbar() {
   synced.push(() => { if (document.activeElement !== sizeIn) sizeIn.value = String(Math.round(fmt.size * 10) / 10); });
   const lineBtn = dropBtn(() => '', () => [...[1, 1.15, 1.5, 2].map(v => ({ ...it('lh-' + v), icon: undefined, checked: Math.abs((fmt.lh || 0) - v) < 0.01 })), { sep: true }, it('spaceBefore'), it('spaceAfter'), it('spaceClear')], { icn: 'lineSpacing', cls: 'icon-drop', tip: t('Line spacing', 'تباعد الأسطر') });
   const listBtn = dropBtn(() => '', () => [it('numbers'), it('numbersAr'), it('numbersLetters'), it('numbersRoman')].map(x => ({ ...x, icon: undefined })), { icn: 'numberList', cls: 'icon-drop', tip: t('Numbered list', 'قائمة مرقمة') });
-  const tableMenu = dropBtn(() => '', () => ['t-rowAbove', 't-rowBelow', 't-colBefore', 't-colAfter', 't-delRow', 't-delCol', 't-header', 't-borders', 't-equalize', 't-shade', 't-delTable'].map(id => ({ ...it(id), icon: undefined })), { icn: 'cells', cls: 'icon-drop tb-table on-table', tip: t('Table tools', 'أدوات الجدول') });
+  const tableMenu = dropBtn(() => '', () => ['t-rowAbove', 't-rowBelow', 't-colBefore', 't-colAfter', 't-delRow', 't-delCol', 't-merge', 't-split', 't-vtop', 't-vmiddle', 't-vbottom', 't-header', 't-borders', 't-equalize', 't-shade', 't-delTable'].map(id => ({ ...it(id), icon: undefined })), { icn: 'cells', cls: 'icon-drop tb-table on-table', tip: t('Table tools', 'أدوات الجدول') });
   tableMenu.hidden = true;
   synced.push(() => { tableMenu.hidden = !fmt.cell; });
   const picture = cmdBtn('pictureProps', { cls: 'tb-pic' }); picture.hidden = true;
@@ -599,7 +786,7 @@ function refreshAll() {
     refreshStatus();
   });
 }
-ed.on('selection', refreshAll); ed.on('change', refreshAll); ed.on('history', refreshAll); ed.on('load', refreshAll); ed.on('zoom', refreshAll); ed.on('pages', refreshAll); ed.on('stats', () => { clearTimeout(refreshAll.t); refreshAll.t = setTimeout(refreshAll, 200); });
+ed.on('selection', refreshAll); ed.on('picture', refreshAll); ed.on('change', refreshAll); ed.on('history', refreshAll); ed.on('load', refreshAll); ed.on('zoom', refreshAll); ed.on('pages', refreshAll); ed.on('stats', () => { clearTimeout(refreshAll.t); refreshAll.t = setTimeout(refreshAll, 200); });
 dom.canvas.addEventListener('scroll', () => { if (ed.layout.print) refreshStatus(); }, { passive: true });
 app.on('savestate', state => {
   updateSaveState();
@@ -712,6 +899,7 @@ document.addEventListener('keydown', e => {
   if (z && !e.altKey) { e.preventDefault(); if (view && !text) go(z); return; }
   if (!view) { if (k === 'o') { e.preventDefault(); go('open'); } return; }
   if (text && !(k === 'f' || k === 's' || k === 'p')) return; // typing in a field keeps its native keys
+  if (ed.hf.active && !(k === 's' || k === 'p')) return; // the header or footer handles its own keys
   if (k === 'z' && !e.altKey) { e.preventDefault(); go(e.shiftKey ? 'redo' : 'undo'); return; }
   if (k === 'y' && !e.altKey) { e.preventDefault(); go('redo'); return; }
   if (e.altKey && /^[0-3]$/.test(e.key) || e.altKey && /^Digit[0-3]$/.test(e.code)) { e.preventDefault(); go('style-' + ['p', 'h1', 'h2', 'h3'][+e.code.slice(-1)]); return; }
@@ -735,7 +923,7 @@ function buildChrome() {
   document.querySelector('.drop-veil b').textContent = t('Drop a file to open it', 'أفلت ملفاً لفتحه');
   ed.page.setAttribute('aria-label', t('Document', 'المستند'));
   dom.canvas.setAttribute('aria-label', t('Document', 'المستند'));
-  buildTop(); buildMenubar(); buildToolbar(); buildStatus();
+  buildTop(); buildMenubar(); buildToolbar(); buildPicBar(); buildHfBar(); buildStatus();
   if (!dom.find.hidden || dom.find.firstChild) { const was = !dom.find.hidden; findState.q = $('findQ')?.value || ''; dom.find.replaceChildren(); buildFind(); dom.find.hidden = !was; if (was) dom.find._run(false); }
   setTitle(); hydrate();
 }

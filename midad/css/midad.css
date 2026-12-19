@@ -186,15 +186,29 @@ body { overscroll-behavior: none; }
 .paper-wrap { position: absolute; transform-origin: 0 0; }
 .pgs { position: absolute; inset: 0; pointer-events: none; }
 .pg { position: absolute; inset-inline: 0; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .22), 0 0 0 1px rgba(0, 0, 0, .06); overflow: hidden; direction: ltr; }
-.pg-h, .pg-f { position: absolute; inset-inline: 54pt; font: 9pt/1.3 "Warraq UI", Arial, sans-serif; color: #666; unicode-bidi: plaintext; }
-.pg-f { display: flex; justify-content: space-between; gap: 12px; }
-.pg-h { text-align: center; }
+.pg-h, .pg-f { position: absolute; color: #555; line-height: 1.3; overflow: hidden; word-wrap: break-word; white-space: pre-wrap; }
+.pg-h p, .pg-f p, .hf-edit p { margin: 0; min-height: 1.3em; }
+.hf-edit { position: absolute; z-index: 8; box-sizing: border-box; padding: 2px 3px; margin: -2px -3px; background: #fff; color: #222; line-height: 1.3; outline: 2px dashed var(--accent); outline-offset: 2px; min-height: 1.5em; font-family: var(--doc-font, Arial, sans-serif); direction: ltr; word-wrap: break-word; white-space: pre-wrap; cursor: text; }
+.hf-edit:focus { outline-style: solid; }
+.hf-f { display: inline-block; padding: 0 4px; border-radius: 4px; background: #E3EBF7; color: #1B3F73; font-size: .85em; user-select: all; }
+.hf-f[data-f="page"]::before { content: "Page #"; } .hf-f[data-f="pages"]::before { content: "Pages"; }
+:root[lang="ar"] .hf-f[data-f="page"]::before { content: "رقم الصفحة"; } :root[lang="ar"] .hf-f[data-f="pages"]::before { content: "عدد الصفحات"; }
+.sheet.hf-dim { opacity: .38; pointer-events: auto; }
+.hf-bar { display: none; align-items: center; gap: 2px; padding: 6px 10px; overflow-x: auto; scrollbar-width: thin; border-bottom: 1px solid var(--line); background: var(--paper); }
+:root[data-hf] .hf-bar { display: flex; } :root[data-hf] .tool-strip > :not(.hf-bar) { display: none; }
+.hf-bar .tb-label { padding: 0 10px; font-weight: 600; color: var(--accent); white-space: nowrap; }
+.hf-bar .sep { width: 1px; align-self: stretch; margin: 4px 4px; background: var(--line); flex: none; }
+.hf-bar .check-row { display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; font-size: 13px; white-space: nowrap; }
+.hf-bar .btn { flex: none; margin-inline-start: auto; }
+.hf-bar .tb-text { padding: 0 4px; font-size: 13px; white-space: nowrap; }
 .sheet { position: relative; z-index: 1; box-sizing: border-box; background: #fff; color: #000; outline: none;
   font-family: var(--doc-font, Arial, sans-serif); font-size: var(--doc-size, 12pt); line-height: var(--doc-lh, 1.5); word-wrap: break-word; overflow-wrap: anywhere;
   caret-color: #000; -webkit-text-size-adjust: none; text-size-adjust: none; }
 .sheet.paged { background: transparent; }
 .sheet:focus-visible { outline: none; }
-.sheet ::selection { background: color-mix(in srgb, var(--accent) 32%, white); color: inherit; }
+/* The page is always white paper, so a selection is a fixed blue with dark text in both themes (the theme's own ink is light in dark mode and vanished on the page). */
+.sheet::selection, .sheet ::selection, .pg-h ::selection, .pg-f ::selection, .hf-edit ::selection { background: #B4D5FE; color: #0B1F3A; }
+.sheet img::selection { background: rgba(45, 95, 168, .35); }
 .sheet :is(p, h1, h2, h3) { margin: 0 0 var(--doc-after, 8pt); }
 .sheet p:empty::before { content: "\200B"; }
 .sheet h1 { font-size: calc(var(--doc-size) * 1.7); font-weight: 700; margin: 16pt 0 6pt; line-height: 1.25; }
@@ -211,12 +225,17 @@ body { overscroll-behavior: none; }
 .sheet p[data-lvl="1"] { --l: 1; } .sheet p[data-lvl="2"] { --l: 2; } .sheet p[data-lvl="3"] { --l: 3; } .sheet p[data-lvl="4"] { --l: 4; }
 .sheet p[data-lvl="5"] { --l: 5; } .sheet p[data-lvl="6"] { --l: 6; } .sheet p[data-lvl="7"] { --l: 7; } .sheet p[data-lvl="8"] { --l: 8; }
 .sheet a { color: #0563C1; text-decoration: underline; cursor: text; }
-.sheet img { max-width: 100%; height: auto; vertical-align: bottom; }
-.sheet img.picked { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sheet img { max-width: 100%; vertical-align: bottom; -webkit-user-drag: none; }
+.sheet.web img { height: auto; }
+.sheet img[data-wrap="left"] { float: left; margin: 2px 14px 8px 0; max-width: 70%; }
+.sheet img[data-wrap="right"] { float: right; margin: 2px 0 8px 14px; max-width: 70%; }
+.sheet img[data-wrap="center"] { display: block; margin: 6px auto; }
+.sheet img.picked { outline: 2px solid var(--accent); outline-offset: 1px; touch-action: none; cursor: move; }
 .sheet table { border-collapse: collapse; width: 100%; table-layout: fixed; margin: 0 0 var(--doc-after, 8pt); }
 .sheet td { border: 0.5pt solid #000; padding: 3pt 5.4pt; vertical-align: top; overflow-wrap: anywhere; min-width: 0; }
 .sheet td p { margin: 0; }
 .sheet table[data-borders="none"] td { border-color: transparent; outline: 1px dashed rgba(0, 0, 0, .14); outline-offset: -1px; }
+.sheet td.csel { box-shadow: inset 0 0 0 999px rgba(45, 95, 168, .2); }
 .sheet tr.pgsp td { border: 0; padding: 0; background: transparent; outline: 0; }
 .sheet hr.pb { height: 0; border: 0; border-top: 1px dashed #98A2B3; margin: 12pt 0; position: relative; overflow: visible; }
 .sheet hr.pb::after { content: "Page break"; position: absolute; top: -9px; inset-inline-start: 50%; translate: -50% 0; padding: 0 8px; background: #fff; color: #98A2B3; font: 10px/1.2 "Warraq UI", sans-serif; unicode-bidi: isolate; }
@@ -226,10 +245,20 @@ body { overscroll-behavior: none; }
 .sheet > h1[data-pg], .sheet > h2[data-pg], .sheet > h3[data-pg] { margin-top: var(--push) !important; }
 ::highlight(find) { background: #FFE58A; color: #000; }
 ::highlight(find-now) { background: #FF9D3B; color: #000; }
-.img-h { position: absolute; z-index: 5; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .35); cursor: ew-resize; touch-action: none; box-sizing: border-box; }
-.img-h[hidden] { display: none; }
-.img-h::before { content: ""; position: absolute; inset: -10px; }
-@media (pointer: coarse) { .img-h { width: 16px; height: 16px; } .img-h::before { inset: -14px; } }
+/* Picture selection: a frame with eight handles and a bar of wrapping choices. The handles sit at the picture's physical edges. */
+.pic-box { position: absolute; z-index: 6; pointer-events: none; box-sizing: border-box; border: 1px solid var(--accent); }
+.pic-box[hidden], .pic-bar[hidden], .pic-drop[hidden] { display: none; }
+.ph { position: absolute; width: 11px; height: 11px; margin: -6px 0 0 -6px; border-radius: 50%; background: var(--accent); border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .35); pointer-events: auto; touch-action: none; box-sizing: border-box; }
+.ph::before { content: ""; position: absolute; inset: -9px; }
+.ph-nw { left: 0; top: 0; cursor: nwse-resize; } .ph-n { left: 50%; top: 0; cursor: ns-resize; } .ph-ne { left: 100%; top: 0; cursor: nesw-resize; }
+.ph-w { left: 0; top: 50%; cursor: ew-resize; } .ph-e { left: 100%; top: 50%; cursor: ew-resize; }
+.ph-sw { left: 0; top: 100%; cursor: nesw-resize; } .ph-s { left: 50%; top: 100%; cursor: ns-resize; } .ph-se { left: 100%; top: 100%; cursor: nwse-resize; }
+@media (pointer: coarse) { .ph { width: 18px; height: 18px; margin: -9px 0 0 -9px; } .ph::before { inset: -12px; } }
+.pic-bar { position: absolute; z-index: 7; display: flex; gap: 2px; padding: 4px; background: var(--raised, var(--paper)); border: 1px solid var(--line-strong, var(--line)); border-radius: 10px; box-shadow: 0 6px 20px rgba(0, 0, 0, .18); direction: ltr; max-width: calc(100% - 16px); overflow-x: auto; }
+.pic-bar .tb { flex: none; }
+.pic-bar .sep { width: 1px; background: var(--line); margin: 4px 3px; flex: none; }
+.pic-drop { position: fixed; z-index: 30; width: 2px; background: var(--accent); pointer-events: none; }
+.pic-ghost { position: fixed; z-index: 31; pointer-events: none; opacity: .65; box-shadow: 0 6px 18px rgba(0, 0, 0, .3); max-width: 240px; }
 
 /* ---- find and replace ---- */
 .find-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--paper); }
@@ -293,7 +322,7 @@ table.info { border-collapse: collapse; width: 100%; } table.info th { text-alig
 /* ---- print: the paper only ---- */
 @media print {
   html, body, .app { height: auto !important; overflow: visible !important; background: #fff !important; display: block !important; }
-  .top, .menubar, .tool-strip, .find-bar, .statusbar, .home, .drop-veil, .skip-link, .img-h, .toast-host, .pop, .veil, #toolLinks, .tool-switch { display: none !important; }
+  .top, .menubar, .tool-strip, .find-bar, .statusbar, .home, .drop-veil, .skip-link, .pic-box, .pic-bar, .pic-drop, .pic-ghost, .toast-host, .pop, .veil, #toolLinks, .tool-switch { display: none !important; }
   .canvas { overflow: visible !important; background: #fff !important; position: static !important; }
   .sizer { width: auto !important; height: auto !important; min-width: 0; }
   .paper-wrap { position: static !important; transform: none !important; width: auto !important; }
@@ -305,3 +334,8 @@ table.info { border-collapse: collapse; width: 100%; } table.info th { text-alig
   .sheet tr { break-inside: avoid; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+.seg { display: flex; gap: 4px; } .seg .tb { border: 1px solid var(--line); } .seg .tb[aria-checked="true"] { background: var(--accent-ink, var(--paper-2)); color: var(--accent); border-color: var(--accent); }
+.ctx-row { display: flex; flex-wrap: wrap; gap: 2px; padding: 4px; max-width: 262px; direction: ltr; } .ctx-row .tb { flex: none; }
+
+.sheet.painting { cursor: copy; }

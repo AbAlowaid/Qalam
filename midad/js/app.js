@@ -3,12 +3,23 @@
 // edited here, and when a copy was last stored on this device. A save only counts for the edit it was made from.
 import { Images, defaultSettings, PAGE_SIZES, countWords, plainText } from './model.js';
 import { cleanFont } from './fonts.js';
+import { cleanHf } from './headerfooter.js';
 import { saveDoc, loadDoc, deleteDoc, newId } from './store.js';
 import { TEMPLATES } from './templates.js';
 import { debounce } from '../../sheets/js/util.js';
 
 const num = (v, lo, hi, d) => { v = +v; return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; };
 const txt = (v, n) => (typeof v === 'string' ? v.replace(/[\u0000-\u001F]/g, '').slice(0, n) : '');
+// Header and footer settings. A document saved before headers could hold text turns plain text into paragraphs and the old
+// "show page numbers" switch into a centred {page} line in the footer.
+function hfSettings(s) {
+  let footer = cleanHf(s.footer);
+  if (s.pageNumbers && !/\{page\}/.test(footer)) footer += '<p dir="auto" style="text-align:center">{page}</p>';
+  return {
+    header: cleanHf(s.header), footer: cleanHf(footer), headerFirst: cleanHf(s.headerFirst), footerFirst: cleanHf(s.footerFirst),
+    hfFirst: !!s.hfFirst, hfSize: num(s.hfSize, 6, 24, 10),
+  };
+}
 // Settings come from storage or from a file, so every field is checked.
 export function cleanSettings(raw, lang = 'en') {
   const d = defaultSettings(lang), s = raw && typeof raw === 'object' ? raw : {};
@@ -20,7 +31,7 @@ export function cleanSettings(raw, lang = 'en') {
     lineHeight: num(s.lineHeight, 0.8, 4, d.lineHeight), spaceAfter: num(s.spaceAfter, 0, 144, d.spaceAfter),
     page: { size: typeof pg.size === 'string' && PAGE_SIZES[pg.size] ? pg.size : (pg.size === 'Custom' ? 'Custom' : d.page.size), w: num(pg.w, 144, 3000, d.page.w), h: num(pg.h, 144, 3000, d.page.h), landscape: !!pg.landscape },
     margins: [0, 1, 2, 3].map(i => num(m[i], 0, 400, 72)),
-    header: txt(s.header, 300), footer: txt(s.footer, 300), pageNumbers: !!s.pageNumbers, lang: s.lang === 'ar' ? 'ar' : 'en',
+    ...hfSettings(s), lang: s.lang === 'ar' ? 'ar' : 'en',
   };
 }
 

@@ -4,6 +4,9 @@
 import { Images, makeBlock, finishBlock, scrub, load, serialize, renumber, convertHtml, textToBlocks, applyBlockAttrs, emptyTable, pageBreak, newListId, parseStyle, normColor, safeHref, sniffImage, defaultSettings, plainText, countWords, blockKind, foldArabic, QUOTE_INDENT, addText } from './model.js';
 import { fontStack, cleanFont } from './fonts.js';
 import { Layout } from './layout.js';
+import { Pictures } from './pictures.js';
+import { TableDrag } from './tableui.js';
+import { HeaderFooter } from './headerfooter.js';
 import * as T from './tables.js';
 
 const BLOCK = new Set(['P', 'H1', 'H2', 'H3']);
@@ -90,6 +93,12 @@ export class Editor {
     if (this.saved && !this.hasSelection()) this.restore(this.saved);
   }
 
+  placeCaretAt(x, y) {
+    const pos = document.caretPositionFromPoint ? document.caretPositionFromPoint(x, y) : null;
+    let node = pos && pos.offsetNode, off = pos && pos.offset;
+    if (!node && document.caretRangeFromPoint) { const r = document.caretRangeFromPoint(x, y); if (r) { node = r.startContainer; off = r.startOffset; } }
+    if (node && this.page.contains(node)) { try { getSelection().collapse(node, off); } catch { /* ignore */ } }
+  }
   // ---- selection ----
   hasSelection() { const s = getSelection(); return s.rangeCount && this.page.contains(s.anchorNode); }
   range() {
@@ -181,12 +190,21 @@ export class Editor {
     if (!this.maxTimer) this.maxTimer = setTimeout(() => this.commit(), 4000);
   }
   commit() {
+    if (this.hold) return false;
     clearTimeout(this.timer); clearTimeout(this.maxTimer); this.maxTimer = 0;
     if (!this.dirty) return false;
     this.dirty = false;
     const grew = this.snapshot();
     if (grew) this.emit('history');
     return grew;
+  }
+  // Several changes that undo as one step.
+  group(fn) {
+    this.commit();
+    this.hold = true;
+    try { fn(); } finally { this.hold = false; }
+    this.dirty = true;
+    return this.commit();
   }
   get canUndo() { return this.dirty || this.at > 0; }
   get canRedo() { return !this.dirty && this.at < this.stack.length - 1; }
@@ -293,9 +311,11 @@ export class Editor {
     document.addEventListener('selectionchange', () => {
       const r = this.range();
       if (r) this.saved = this.selSnap();
-      if (!this.selRaf) this.selRaf = requestAnimationFrame(() => { this.selRaf = 0; if (this.imgSel && !this.stillOnImage()) { this.imgSel = null; this.hideHandles(); } this.emit('selection'); });
+      if (!this.selRaf) this.selRaf = requestAnimationFrame(() => { this.selRaf = 0; if (this.imgSel && !this.stillOnImage()) { this.imgSel = null; this.hideHandles(); } this.markCells(); this.emit('selection'); });
     });
-    this.initHandles();
+    this.pics = new Pictures(this);
+    this.tdrag = new TableDrag(this);
+    this.hf = new HeaderFooter(this);
   }
   beforeInput(e) {
     const t = e.inputType;
@@ -354,7 +374,7 @@ export class Editor {
     if (img && this.page.contains(img)) {
       const r = document.createRange(); r.selectNode(img);
       const s = getSelection(); s.removeAllRanges(); s.addRange(r);
-      this.imgSel = img; this.showHandles();
+      this.pics.select(img);
       return;
     }
     this.imgSel = null; this.hideHandles();
@@ -669,6 +689,24 @@ export class Editor {
     this.touch(true);
     return true;
   }
+  // The cells the selection covers: the rectangle between the cell it starts in and the cell it ends in.
+  selCells() {
+    const td = this.cell();
+    if (!td) return [];
+    const t = td.closest('table');
+    const r = this.range() || (this.saved && this.rangeFrom(this.saved));
+    const cellOf = n => { const e = n && (n.nodeType === 3 ? n.parentNode : n); const c = e && e.closest && e.closest('td'); return c && c.closest('table') === t ? c : null; };
+    const a = r && cellOf(r.startContainer), b = r && cellOf(r.endContainer);
+    T.gridOf(t);
+    return a && b && a !== b ? T.cellsBetween(t, a, b) : [td];
+  }
+  markCells() {
+    for (const c of this.page.querySelectorAll('td.csel')) { c.classList.remove('csel'); if (!c.getAttribute('class')) c.removeAttribute('class'); }
+    const r = this.range();
+    if (!r || r.collapsed) return;
+    const cells = this.selCells();
+    if (cells.length > 1) for (const c of cells) c.classList.add('csel');
+  }
   nextCell(td, d) {
     const cells = [...td.closest('table').querySelectorAll('td')].filter(c => !c.closest('tr.pgsp'));
     const i = cells.indexOf(td) + d;
@@ -696,11 +734,12 @@ export class Editor {
       case 'header': if (t.hasAttribute('data-hdr')) t.removeAttribute('data-hdr'); else t.setAttribute('data-hdr', '1'); break;
       case 'borders': if (t.getAttribute('data-borders') === 'none') t.removeAttribute('data-borders'); else t.setAttribute('data-borders', 'none'); break;
       case 'equalize': T.equalize(t); break;
+      case 'merge': { const m = T.mergeCells(t, this.selCells()); if (!m) return false; focus = m; break; }
+      case 'split': { if (!T.splitCell(t, td)) return false; break; }
+      case 'valign': for (const c of this.selCells()) this.setStyle(c, 'vertical-align', arg === 'top' ? null : arg); break;
       case 'dir': t.setAttribute('dir', arg); break;
       case 'shade': {
-        const r = this.range();
-        const cells = [...t.querySelectorAll('td')].filter(c => !c.closest('tr.pgsp') && r && r.intersectsNode(c));
-        for (const c of cells.length ? cells : [td]) this.setStyle(c, 'background-color', arg === 'none' ? null : normColor(arg));
+        for (const c of this.selCells()) this.setStyle(c, 'background-color', arg === 'none' ? null : normColor(arg));
         break;
       }
       default: return false;
@@ -711,16 +750,17 @@ export class Editor {
     return true;
   }
   // ---- pictures ----
-  async insertImage(file) {
+  // Reads a picture file: the type is checked from its bytes, and a photo far bigger than any page is scaled down.
+  async prepareImage(file) {
     const buf = new Uint8Array(await file.arrayBuffer());
     const type = sniffImage(buf);
-    if (!type) return false;
+    if (!type) return null;
     let blob = new Blob([buf], { type });
     let w = 0, h = 0;
     try {
       const bmp = await createImageBitmap(blob);
       w = bmp.width; h = bmp.height;
-      if (w > 1800) { // a photo straight off a phone is far larger than any page
+      if (w > 1800) {
         const k = 1800 / w, c = document.createElement('canvas');
         c.width = 1800; c.height = Math.round(h * k);
         c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
@@ -728,7 +768,19 @@ export class Editor {
         if (out) { blob = out; w = c.width; h = c.height; }
       }
       bmp.close();
-    } catch { return false; }
+    } catch { return null; }
+    return { blob, w, h };
+  }
+  async replaceImageFile(img, file) {
+    const p = await this.prepareImage(file);
+    if (!p) return false;
+    this.replaceImage(img, p.blob, p.w, p.h);
+    return true;
+  }
+  async insertImage(file) {
+    const p = await this.prepareImage(file);
+    if (!p) return false;
+    const { blob, w, h } = p;
     const id = this.images.add(blob, w, h);
     const img = document.createElement('img');
     img.setAttribute('data-id', id);
@@ -742,10 +794,11 @@ export class Editor {
     if (!r) { this.caretAtEnd(this.page.lastElementChild); r = this.range(); }
     if (!r.collapsed) { r.deleteContents(); }
     r.insertNode(img);
-    r.setStartAfter(img); r.collapse(true);
-    const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+    const sel = document.createRange(); sel.selectNode(img);
+    const s = getSelection(); s.removeAllRanges(); s.addRange(sel);
     this.afterInput();
     this.touch(true);
+    this.pics.select(img); // the new picture is selected, with its handles
     return true;
   }
   textWidthPx() { const s = this.settings, w = this.layout.print ? (Math.min(s.page.w, s.page.h) === s.page.w && !s.page.landscape ? s.page.w : Math.max(s.page.w, s.page.h)) : 600; return (w - s.margins[1] - s.margins[3]) * 96 / 72; }
@@ -756,63 +809,47 @@ export class Editor {
     const imgs = [...this.page.querySelectorAll('img')].filter(i => r.intersectsNode(i));
     return imgs.length === 1 && !r.toString().trim() ? imgs[0] : null;
   }
-  setImage(img, { alt, width }) {
-    if (alt !== undefined) img.setAttribute('alt', alt.slice(0, 500));
+  // The frame, handles and dragging live in pictures.js.
+  showHandles() { if (this.pics && this.imgSel) this.pics.select(this.imgSel); }
+  hideHandles() { if (this.pics) this.pics.deselect(); }
+  replaceImage(img, blob, w, h) {
+    this.commit();
+    const old = img.getAttribute('data-id');
+    const id = this.images.add(blob, w, h);
+    img.setAttribute('data-id', id);
+    img.setAttribute('src', this.images.url(id));
+    img.removeAttribute('height');
+    this.afterInput(); this.touch(true);
+    this.pics.last = ''; this.pics.update();
+    return old;
+  }
+  // patch: { alt, width, height, wrap: 'inline'|'left'|'right'|'center' }
+  setImage(img, patch) {
+    this.commit();
+    const { alt, width, height, wrap } = patch;
+    if (alt !== undefined) img.setAttribute('alt', String(alt).slice(0, 500));
     if (width > 8 && width < 5000) img.setAttribute('width', String(Math.round(width)));
-    this.showHandles();
+    if (height === null) img.removeAttribute('height'); else if (height > 8 && height < 8000) img.setAttribute('height', String(Math.round(height)));
+    if (wrap !== undefined) { if (wrap && wrap !== 'inline') img.setAttribute('data-wrap', wrap); else img.removeAttribute('data-wrap'); }
     this.afterInput();
     this.touch(true);
+    if (this.pics) { this.pics.select(img); this.pics.last = ''; this.pics.update(); }
   }
-  // Resize handles sit at the picture's physical corners, whatever the document direction.
-  initHandles() {
-    this.handles = ['left', 'right'].map(side => {
-      const h = document.createElement('div');
-      h.className = 'img-h ' + side;
-      h.hidden = true;
-      h.setAttribute('aria-hidden', 'true');
-      this.canvas.append(h);
-      h.addEventListener('pointerdown', e => this.dragImage(e, side));
-      return h;
-    });
-    this.canvas.addEventListener('scroll', () => this.showHandles(), { passive: true });
+  // Back to the picture's own size (or the column, if that is narrower).
+  resetImage(img) {
+    const e = this.images.get(img.getAttribute('data-id'));
+    const w = e && e.w ? Math.min(e.w, this.textWidthPx()) : null;
+    this.setImage(img, { width: w || 320, height: null });
   }
-  showHandles() {
-    const img = this.imgSel;
-    if (!img || !img.isConnected) return this.hideHandles();
-    const c = this.canvas.getBoundingClientRect(), r = img.getBoundingClientRect();
-    const y = r.bottom - c.top + this.canvas.scrollTop, size = 12;
-    this.handles[0].style.cssText = `left:${r.left - c.left + this.canvas.scrollLeft - size / 2}px;top:${y - size / 2}px`;
-    this.handles[1].style.cssText = `left:${r.right - c.left + this.canvas.scrollLeft - size / 2}px;top:${y - size / 2}px`;
-    for (const h of this.handles) h.hidden = false;
-    img.classList.add('picked');
+  removeImage(img) {
+    this.commit();
+    const b = img.closest(BLOCK_SEL);
+    img.remove();
+    this.deselectImage();
+    if (b && !b.firstChild) b.append(document.createElement('br'));
+    this.afterInput(); this.touch(true);
   }
-  hideHandles() { for (const h of this.handles || []) h.hidden = true; for (const i of this.page.querySelectorAll('img.picked')) i.classList.remove('picked'); }
-  dragImage(e, side) {
-    const img = this.imgSel;
-    if (!img) return;
-    e.preventDefault();
-    const h = e.currentTarget, id = e.pointerId;
-    h.setPointerCapture(id);
-    const w0 = img.getBoundingClientRect().width / this.layout.zoom, x0 = e.clientX, was = img.getAttribute('width');
-    let next = w0, raf = 0;
-    const apply = () => { raf = 0; img.setAttribute('width', String(Math.round(next))); this.showHandles(); };
-    const move = ev => {
-      const dx = (ev.clientX - x0) / this.layout.zoom;
-      next = Math.max(24, Math.min(this.textWidthPx() * 1.5, w0 + (side === 'right' ? dx : -dx)));
-      if (!raf) raf = requestAnimationFrame(apply);
-    };
-    const finish = commit => {
-      h.removeEventListener('pointermove', move); h.removeEventListener('pointerup', up); h.removeEventListener('pointercancel', cancel); document.removeEventListener('keydown', key, true);
-      if (h.hasPointerCapture(id)) h.releasePointerCapture(id);
-      if (raf) cancelAnimationFrame(raf);
-      if (commit) { img.setAttribute('width', String(Math.round(next))); this.showHandles(); this.afterInput(); this.touch(true); }
-      else { if (was) img.setAttribute('width', was); else img.removeAttribute('width'); this.showHandles(); }
-    };
-    const up = () => finish(true), cancel = () => finish(false);
-    const key = ev => { if (ev.key === 'Escape') { ev.stopPropagation(); finish(false); } };
-    h.addEventListener('pointermove', move); h.addEventListener('pointerup', up); h.addEventListener('pointercancel', cancel);
-    document.addEventListener('keydown', key, true);
-  }
+  deselectImage() { this.imgSel = null; this.hideHandles(); }
 
   // ---- page settings ----
   setSettings(patch) {
@@ -857,8 +894,16 @@ export class Editor {
       s.list = b.getAttribute('data-list');
       s.lh = parseFloat(parseStyle(b.getAttribute('style'))['line-height']) || this.settings.lineHeight;
     }
-    s.cell = !!el.closest('td');
-    s.image = !!this.selectedImage();
+    const tdc = el.closest('td');
+    s.cell = !!tdc;
+    if (tdc) {
+      s.cells = this.selCells().length;
+      s.merged = (parseInt(tdc.getAttribute('colspan')) || 1) > 1 || (parseInt(tdc.getAttribute('rowspan')) || 1) > 1;
+      s.valign = parseStyle(tdc.getAttribute('style'))['vertical-align'] || 'top';
+    }
+    const pic = this.selectedImage();
+    s.image = !!pic;
+    s.wrap = pic ? (pic.getAttribute('data-wrap') || 'inline') : null;
     return s;
   }
   stats() {
@@ -944,6 +989,34 @@ export class Editor {
 
   // ---- text tools ----
   // Digits in the selection (or, with none selected, the whole document) written with Arabic-Indic or Western numerals.
+  // UPPER, lower, Title Case or Sentence case on the selection (or the whole document when nothing is selected).
+  changeCase(mode) {
+    this.commit();
+    this.focus();
+    const up = s => s.toLocaleUpperCase(), low = s => s.toLocaleLowerCase();
+    const r = this.range(), whole = !r || r.collapsed;
+    const walker = document.createTreeWalker(this.page, NodeFilter.SHOW_TEXT);
+    let prev = '', n = 0, afterStop = true;
+    const isLetter = ch => /\p{L}|\p{N}/u.test(ch);
+    for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+      if (!whole && !r.intersectsNode(t)) continue;
+      const a = !whole && t === r.startContainer ? r.startOffset : 0, z = !whole && t === r.endContainer ? r.endOffset : t.nodeValue.length;
+      const mid = t.nodeValue.slice(a, z);
+      let out = '';
+      if (mode === 'upper') out = up(mid);
+      else if (mode === 'lower') out = low(mid);
+      else for (const ch of mid) {
+        if (mode === 'title') out += isLetter(prev) || prev === "'" ? low(ch) : up(ch);
+        else { // sentence
+          if (isLetter(ch)) { out += afterStop ? up(ch) : low(ch); afterStop = false; } else { out += ch; if (/[.!?؟]/.test(ch)) afterStop = true; }
+        }
+        prev = ch;
+      }
+      if (out !== mid) { t.nodeValue = t.nodeValue.slice(0, a) + out + t.nodeValue.slice(z); n++; }
+    }
+    if (n) { this.afterInput(); this.touch(true); }
+    return n;
+  }
   convertDigits(toArabic) {
     this.commit();
     this.focus();

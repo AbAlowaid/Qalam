@@ -60,6 +60,7 @@ node tests/viewport.mjs
 node tests/midad.mjs
 node tests/midad-save.mjs
 node tests/midad-docx.mjs
+node tests/midad-edit.mjs
 git diff --check
 ```
 

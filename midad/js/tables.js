@@ -122,3 +122,65 @@ export function cellsBetween(t, a, b) {
   for (let r = r1; r <= r2 && r < rows.length; r++) for (let c = c1; c <= c2 && c < cols; c++) if (grid[r][c]) out.add(grid[r][c]);
   return [...out];
 }
+
+// Merge the cells in the rectangle around `cells` into one. The rectangle grows until it covers whole cells.
+// Text in the other cells follows the first one's text; an empty cell adds nothing. Returns the merged cell or null.
+export function mergeCells(t, cells) {
+  const { grid, rows, cols } = gridOf(t);
+  if (cells.length < 2) return null;
+  let r1 = Infinity, c1 = Infinity, r2 = -1, c2 = -1;
+  for (const td of cells) { r1 = Math.min(r1, td._r); c1 = Math.min(c1, td._c); r2 = Math.max(r2, td._r + td._rs - 1); c2 = Math.max(c2, td._c + td._cs - 1); }
+  for (let again = true; again;) {
+    again = false;
+    for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) {
+      const td = grid[r]?.[c];
+      if (!td) continue;
+      if (td._r < r1 || td._c < c1 || td._r + td._rs - 1 > r2 || td._c + td._cs - 1 > c2) {
+        r1 = Math.min(r1, td._r); c1 = Math.min(c1, td._c); r2 = Math.max(r2, td._r + td._rs - 1); c2 = Math.max(c2, td._c + td._cs - 1); again = true;
+      }
+    }
+  }
+  r2 = Math.min(r2, rows.length - 1); c2 = Math.min(c2, cols - 1);
+  const target = grid[r1][c1];
+  const seen = new Set([target]);
+  for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) {
+    const td = grid[r][c];
+    if (!td || seen.has(td)) continue;
+    seen.add(td);
+    const kids = [...td.children].filter(p => !(p.localName === 'p' && !p.textContent.trim() && !p.querySelector('img')));
+    const first = target.children.length === 1 && !target.textContent.trim() && !target.querySelector('img');
+    if (kids.length && first) target.replaceChildren();
+    target.append(...kids);
+    td.remove();
+  }
+  if (!target.firstChild) target.append(finishBlock(makeBlock('p', {})));
+  set(target, 'colspan', c2 - c1 + 1);
+  set(target, 'rowspan', r2 - r1 + 1);
+  return target;
+}
+// Undo a merge: the cell goes back to one grid square and new empty cells fill the rest.
+export function splitCell(t, td) {
+  const { rows } = gridOf(t);
+  const cs = td._cs, rs = td._rs;
+  if (cs <= 1 && rs <= 1) return false;
+  const dir = t.getAttribute('dir');
+  for (let r = td._r; r < td._r + rs && r < rows.length; r++) {
+    for (let c = td._c; c < td._c + cs; c++) {
+      if (r === td._r && c === td._c) continue;
+      const n = blank(dir); n._c = c;
+      rows[r].insertBefore(n, rows[r].cells[originIndex(rows[r], c)] || null);
+    }
+  }
+  td.removeAttribute('colspan'); td.removeAttribute('rowspan');
+  return td;
+}
+// The boundaries between columns as fractions of the table width, from the column list.
+export function columnEdges(t) {
+  const w = widthsOf(t);
+  const { cols } = gridOf(t);
+  const base = w.length === cols && w.every(x => x > 0) ? w : Array(cols).fill(100 / Math.max(1, cols));
+  const sum = base.reduce((a, b) => a + b, 0) || 1;
+  let acc = 0;
+  return base.map(x => (acc += x / sum));
+}
+export { widthsOf };

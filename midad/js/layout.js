@@ -3,6 +3,8 @@
 // to the next one with a margin (or, inside a table, a spacer row), and those are marked so they never reach the saved copy.
 // The sizes of the paper are real: pt, mm and cm in CSS, so zoom only scales the picture and never the document.
 import { pageBox } from './model.js';
+import { hfFor, hfHeight, hasHf, hfFragment, HF_DIST } from './headerfooter.js';
+import { fontStack } from './fonts.js';
 
 const PX = 96 / 72;
 export const ZOOM_MIN = 0.25, ZOOM_MAX = 4;
@@ -28,6 +30,42 @@ export class Layout {
     this.pinch();
   }
   get print() { return this.mode === 'print'; }
+  box() { return pageBox(this.ed.settings); }
+  // The page in the middle of what is on screen.
+  pageAtView() {
+    if (!this.print) return 0;
+    const c = this.ed.canvas, stride = (this.box().h * PX + this.gap) * this.zoom;
+    return Math.max(0, Math.min(this.pages - 1, Math.floor((c.scrollTop + c.clientHeight / 3 - this.pad) / stride)));
+  }
+  // The margins as the page really uses them: a tall header or footer pushes the text away from the edge, as in Word.
+  eff() {
+    const s = this.ed.settings, m = s.margins, box = this.box();
+    const wPt = box.w - m[1] - m[3], size = s.hfSize || 10, k = 72 / 96;
+    const h = key => Math.max(hfHeight(s[key], wPt, size), s.hfFirst ? hfHeight(s[key + 'First'], wPt, size) : 0) * k;
+    const hh = h('header'), fh = h('footer');
+    return {
+      top: hh ? Math.max(m[0], Math.min(HF_DIST, m[0] / 2) + hh + 6) : m[0], right: m[1],
+      bottom: fh ? Math.max(m[2], Math.min(HF_DIST, m[2] / 2) + fh + 6) : m[2], left: m[3],
+    };
+  }
+  // Fill each page's header and footer. The one being edited is left out; its editing area is drawn instead.
+  renderHf() {
+    const s = this.ed.settings, kids = [...this.layer.children], pages = kids.length, hf = this.ed.hf;
+    const size = s.hfSize || 10, font = fontStack(s.font);
+    kids.forEach((pg, i) => {
+      for (const n of pg.querySelectorAll('.pg-h, .pg-f')) n.remove();
+      for (const kind of ['header', 'footer']) {
+        const html = hfFor(s, kind, i);
+        if (!hasHf(html) || (hf && hf.active && hf.zone === kind && hf.index === i)) continue;
+        const d = document.createElement('div');
+        d.className = kind === 'header' ? 'pg-h' : 'pg-f';
+        d.style.left = s.margins[3] + 'pt'; d.style.right = s.margins[1] + 'pt'; d.style.fontSize = size + 'pt'; d.style.fontFamily = font;
+        if (kind === 'header') d.style.top = Math.min(HF_DIST, s.margins[0] / 2) + 'pt'; else d.style.bottom = Math.min(HF_DIST, s.margins[2] / 2) + 'pt';
+        d.append(hfFragment(html, i + 1, pages));
+        pg.append(d);
+      }
+    });
+  }
   schedule() { if (!this.raf) this.raf = requestAnimationFrame(() => { this.raf = 0; this.apply(); }); }
   schedulePaginate() { if (!this.pagRaf) this.pagRaf = requestAnimationFrame(() => { this.pagRaf = 0; if (!this.ed.composing) this.paginate(); }); }
 
@@ -41,7 +79,8 @@ export class Layout {
     const st = ed.page.style;
     st.width = this.print ? box.w + 'pt' : sheetW + 'px';
     st.minHeight = this.print ? Math.max(box.h * PX, this.minH || 0) + 'px' : '0';
-    st.padding = this.print ? s.margins.map(m => m + 'pt').join(' ') : '24px 28px';
+    const m = this.eff();
+    st.padding = this.print ? [m.top, m.right, m.bottom, m.left].map(v => v + 'pt').join(' ') : '24px 28px';
     this.wrap.style.transform = `scale(${this.zoom})`;
     const sizerW = Math.max(cw, sheetW * this.zoom + 2 * this.pad);
     const left = (sizerW - sheetW * this.zoom) / 2;
@@ -138,7 +177,8 @@ export class Layout {
     if (!this.print) { this.clear(); this.apply(); ed.emit('pages'); return; }
     this.clear();
     const s = ed.settings, box = pageBox(s);
-    const pagePx = box.h * PX, mt = s.margins[0] * PX, mb = s.margins[2] * PX;
+    const eff = this.eff();
+    const pagePx = box.h * PX, mt = eff.top * PX, mb = eff.bottom * PX;
     const contentH = Math.max(40, pagePx - mt - mb), stride = pagePx + this.gap;
     const page = ed.page;
     // measure the natural flow once
@@ -196,18 +236,10 @@ export class Layout {
       pg.className = 'pg';
       pg.style.top = i * stride + 'px';
       pg.style.height = pagePx + 'px';
-      if (s.header) { const h = document.createElement('div'); h.className = 'pg-h'; h.textContent = s.header; h.style.top = Math.max(4, mt / 2 - 8) + 'px'; pg.append(h); }
-      if (s.footer || s.pageNumbers) {
-        const f = document.createElement('div');
-        f.className = 'pg-f';
-        f.style.bottom = Math.max(4, mb / 2 - 14) + 'px';
-        if (s.footer) { const t = document.createElement('div'); t.textContent = s.footer; f.append(t); }
-        if (s.pageNumbers) { const n = document.createElement('div'); n.textContent = String(i + 1); n.dir = 'ltr'; f.append(n); }
-        pg.append(f);
-      }
       frag.append(pg);
     }
     this.layer.replaceChildren(frag);
+    this.renderHf();
     page.classList.add('paged');
     this.apply();
     ed.emit('pages');
