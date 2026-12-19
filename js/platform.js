@@ -1,3 +1,4 @@
+import { attachSwitcher } from './tool-switcher.js';
 import { followPreferences } from "./preferences.js";
 // Warraq home: language and theme (shared with every tool) and the list of tools.
 const get = k => { try { return localStorage.getItem(k); } catch { return null; } };
@@ -43,7 +44,7 @@ function render() {
     card.className = 'card' + (t.href ? '' : ' soon'); card.style.setProperty('--c', t.color[dark ? 1 : 0]); if (t.href) card.href = t.href;
     const title = `<h3><b>${i ? t.ar : t.en}</b><span lang="${i ? 'en' : 'ar'}">${i ? t.en : t.ar}</span></h3>`;
     const art = t.id === 'qalam'
-      ? '<strong>AlUla</strong><img src="assets/alula.jpg" alt=""><span>بين جبال الحجر الرملي</span>'
+      ? '<strong>AlUla</strong><img width="320" height="149" decoding="async" src="assets/alula-card.webp" alt=""><span>بين جبال الحجر الرملي</span>'
       : '<strong>∑</strong><div class="bars"><i></i><i></i><i></i><i></i><i></i></div><span>=SUM(B2:B6)</span>';
     card.innerHTML = t.href
       ? `<div class="description">${title}<div class="role">${t.role[i]}</div><p>${t.desc[i]}</p><span class="go">${i ? 'فتح' : 'Open'} ${svg('<path d="M3 10h14m-6-6 6 6-6 6"/>',17)}</span></div><div class="mini ${t.id}" dir="ltr" aria-hidden="true">${art}</div>`
@@ -53,6 +54,7 @@ function render() {
 }
 $('#themeBtn').addEventListener('click', () => { theme = theme === 'dark' ? 'light' : 'dark'; set('qalam.theme', theme); document.documentElement.setAttribute('data-theme', theme); document.querySelector('meta[name=theme-color]').setAttribute('content', theme === 'dark' ? '#172226' : '#FBF8F1'); render(); });
 $('#langBtn').addEventListener('click', () => { lang = lang === 'ar' ? 'en' : 'ar'; set('qalam.lang', lang); document.documentElement.lang = lang; document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr'; render(); });
+attachSwitcher($('.brandline'), 'home');
 render();
 document.documentElement.classList.remove("boot");
 followPreferences(() => $("#langBtn").click(), () => $("#themeBtn").click());

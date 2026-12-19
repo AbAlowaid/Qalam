@@ -17,6 +17,11 @@ export class ObjectsLayer {
   }
   get sheet() { return this.app.sheet; }
   all() { const s = this.sheet; return [...s.charts.map(o => ({ kind: 'chart', o })), ...s.images.map(o => ({ kind: 'image', o }))]; }
+  clip(node, { x, y, w, h, pane }) {
+    const inset = [pane.top - y, x + w - pane.right, y + h - pane.bottom, pane.left - x];
+    node.style.clipPath = 'inset(' + inset.map(n => Math.max(-24, n) + 'px').join(' ') + ')';
+    return x + w > pane.left && x < pane.right && y + h > pane.top && y < pane.bottom;
+  }
   layout() {
     const g = this.app.grid; if (!g.sheet) return;
     if (this.selected && !this.sheet.charts.includes(this.selected.o) && !this.sheet.images.includes(this.selected.o)) this.select(null);
@@ -27,7 +32,7 @@ export class ObjectsLayer {
       const rect = g.anchorRect(it.o.anchor || { r: 0, c: 0 }, it.o.w, it.o.h);
       Object.assign(n.style, { left: rect.x + 'px', top: rect.y + 'px', width: rect.w + 'px', height: rect.h + 'px' });
       n.classList.toggle('sel', !!this.selected && this.selected.o === it.o);
-      const inView = rect.x + rect.w > 0 && rect.x < g.W && rect.y + rect.h > 0 && rect.y < g.H; n.style.display = inView ? '' : 'none';
+      const inView = this.clip(n, rect); n.style.display = inView ? '' : 'none';
       if (it.kind === 'chart' && inView && n._w !== it.o.w + 'x' + it.o.h) {
         n._w = it.o.w + 'x' + it.o.h;
         this.paintChart(n, it.o, it.o.w, it.o.h);
@@ -67,6 +72,10 @@ export class ObjectsLayer {
   // Preview just the box during a drag. Commit a single, undoable operation on release.
   down(e, it, n) {
     if (e.target.closest('button')) return;
+    if (e.pointerType === 'touch' && this.selected?.o !== it.o) {
+      this.app.panOrTap(e, () => this.select(it));
+      return;
+    }
     if (e.button !== 0 || !e.isPrimary) return;
     e.stopPropagation();
     if (!this.app.commitActive()) return;
@@ -83,6 +92,7 @@ export class ObjectsLayer {
       frame = 0;
       const r = g.anchorRect(next.anchor, next.w, next.h);
       Object.assign(n.style, { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px' });
+      this.clip(n, r);
       n.dataset.size = next.w + ' × ' + next.h;
     };
     const move = ev => {

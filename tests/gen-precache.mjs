@@ -6,7 +6,7 @@ const files = [
   'index.html', 'pdf/index.html', 'sheets/index.html', 'manifest.webmanifest',
   ...walk('css', /\.css$/), ...walk('sheets/css', /\.css$/), ...walk('js', /\.js$/), ...walk('sheets/js', /\.js$/),
   'vendor/bidi.min.mjs', 'vendor/fontkit.umd.min.js', 'vendor/jszip.min.js', 'vendor/pdf-lib.min.js', 'vendor/pdf.min.mjs', 'vendor/pdf.worker.min.mjs', 'vendor/qrcode.js',
-  'assets/alula.jpg', 'assets/field-notes.pdf',
+  'assets/alula.jpg', 'assets/alula-card.webp', 'assets/field-notes.pdf',
   'icons/apple-touch-icon.png', 'icons/favicon-32.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/daftar.svg', 'icons/qalam.svg', 'icons/warraq.svg',
   'fonts/plexar-400.ttf', 'fonts/plexar-500.ttf', 'fonts/plexar-600.ttf', 'fonts/plexar-700.ttf',
   'fonts/amiri-400.ttf', 'fonts/tinos-400.ttf', 'fonts/tinos-400i.ttf', 'fonts/arimo-400.ttf',

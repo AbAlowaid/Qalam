@@ -269,8 +269,7 @@ table.info { border-collapse: collapse; width: 100%; } table.info th { text-alig
   .toolbar, .menubar { scrollbar-width: thin; }
   .toolbar::-webkit-scrollbar, .menubar::-webkit-scrollbar { display: block; height: 3px; }
   .toolbar::-webkit-scrollbar-thumb, .menubar::-webkit-scrollbar-thumb { background: var(--line-strong); }
-  .tb-group:first-child { position: sticky; inset-inline-start: 0; z-index: 1; background: var(--paper); border-inline-end: 1px solid var(--line); }
-  .tb-group:first-child .tb:nth-child(n+3) { display: none; }
+  .tb-group:first-child, .tb-group:first-child + .tb-sep { display: none; }
   .sheetbar { padding-inline: 4px; }
   .zoom-ctl .btn { width: 28px; }
 }
@@ -326,7 +325,11 @@ html { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; }
 .chart-nav button:hover { background: var(--accent-soft); }
 .panel .chart-controls { padding: 0; border: 0; }
 @media (max-width: 860px) { .panel:not([hidden]) { height: 56%; max-height: 370px; } }
-.tool-strip { position: relative; min-width: 0; }
+.tool-strip { display: flex; min-width: 0; }
+.tool-scroll { position: relative; min-width: 0; flex: 1; }
+.tool-history { display: flex; align-items: center; flex: none; padding-inline: 4px; border-inline-end: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.cellmark { touch-action: none; }
+@media (pointer: coarse) { .cellmark::before { content: ""; position: absolute; inset: -4px; } }
 .tool-step {
   position: absolute; z-index: 2; inset-block: 3px 4px; width: 30px;
   display: grid; place-items: center; border: none; color: var(--ink-2); background: var(--paper);
@@ -336,15 +339,13 @@ html { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; }
 #toolsBack { inset-inline-start: 0; border-inline-end: 1px solid var(--line); }
 #toolsNext { inset-inline-end: 0; border-inline-start: 1px solid var(--line); }
 .toolbar { scroll-padding-inline: 38px; }
-@media (max-width: 640px) {
-  #toolsBack { inset-inline-start: 68px; }
-  .toolbar { scroll-padding-inline-start: 104px; }
-}
 @media (pointer: coarse) {
   .tool-step { width: 36px; }
   .toolbar { scroll-padding-inline: 44px; }
 }
-@media (pointer: coarse) and (max-width: 640px) {
-  #toolsBack { inset-inline-start: 78px; }
-  .toolbar { scroll-padding-inline-start: 116px; }
+.cellmark[hidden] { display: none; }
+@media (pointer: coarse) {
+  .fm-row { min-height: 38px; }
+  .fm-search { font-size: 16px; }
+  .fm-list { overscroll-behavior: contain; }
 }

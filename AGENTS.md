@@ -32,7 +32,7 @@ Warraq is an Arabic and English document platform. Before changing an interface,
 - Route changes through the editor's history. A drag produces one undo step. Use animation frames for previews, release pointer capture cleanly and cancel without committing. Avoid copying or recalculating a whole workbook for a geometry change.
 - Keep source metadata, file timestamps, local edits and local saves distinct. Show unavailable metadata honestly. Test save, reload, browser Back, failed storage and rapid document switching. An earlier save must never mark a later edit as saved.
 - Keep actual document dimensions independent of screen zoom. Verify exports by reopening them. Check mixed Arabic and English text, styles, formulas, sheet direction, charts, page sizes and rotation as applicable. Explain unsupported formats and any loss of fidelity.
-- For a new tool, add its route, localized tool entry, icon, manifest shortcut and file routing. Preserve existing routes and storage keys. Use the shared handoff in `sheets/js/store.js` and consume each file once.
+- For a new tool, update the shared switcher in `js/tool-switcher.js` and add its route, localized tool entry, icon, manifest shortcut and file routing. Preserve existing routes and storage keys. Use the shared handoff in `sheets/js/store.js` and consume each file once.
 
 ## Verification
 
@@ -41,6 +41,7 @@ Serve the repository over HTTP with `node tests/server.mjs 8099`. Use Playwright
 ```sh
 node tests/warraq.mjs
 node tests/daftar-details.mjs
+node tests/daftar-mobile.mjs
 node tests/undo-redo.mjs
 node tests/text-recovery.mjs
 node tests/signature-tabs-print.mjs

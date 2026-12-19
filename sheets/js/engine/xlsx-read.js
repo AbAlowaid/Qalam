@@ -111,9 +111,10 @@ export async function readXlsx(data, JSZip, opts = {}) {
     sheets.push({ sh, path: target.startsWith('/') ? target.slice(1) : 'xl/' + target });
   }
   const bv = kid(kid(wbx, 'bookViews'), 'workbookView'); if (bv && bv.a.activeTab) wb.active = Math.min(+bv.a.activeTab, wb.sheets.length - 1);
-  const needCalc = [];
+  const needCalc = [], filters = [];
 
   for (const { sh, path } of sheets) {
+    const heights = {};
     const sheetXml = await text(path); if (!sheetXml) continue;
     const root = parseXml(sheetXml);
     const sheetRels = await readRels(zip, path.replace(/([^/]+)$/, '_rels/$1.rels'), path.replace(/[^/]+$/, ''));
@@ -145,7 +146,10 @@ export async function readXlsx(data, JSZip, opts = {}) {
       if (row.n !== 'row') continue;
       const r = +row.a.r - 1;
       if (row.a.ht && row.a.customHeight !== '0') sh.rowSize.over.set(r, Math.round(+row.a.ht * 4 / 3));
-      if (row.a.hidden === '1') sh.rowSize.over.set(r, 0);
+      if (row.a.hidden === '1' || row.a.hidden === 'true') {
+        if (sh.rowSize.over.has(r)) heights[r] = sh.rowSize.get(r);
+        sh.rowSize.over.set(r, 0);
+      }
       if (row.a.s && row.a.customFormat === '1') sh.rowStyle.set(r, styleOfXf(+row.a.s));
       if (row.a.outlineLevel) sh.groups.rows.set(r, +row.a.outlineLevel);
       let ci = 0;
@@ -211,8 +215,26 @@ export async function readXlsx(data, JSZip, opts = {}) {
       }
     }
     // auto filter
-    const af = kid(root, 'autoFilter'); if (af && af.a.ref) { const g = parseRange(af.a.ref); if (g) { sh.filter = { ...g, cols: {} }; for (const fc of kids(af, 'filterColumn')) { const col = g.c1 + (+fc.a.colId || 0); const fl = kid(fc, 'filters'); if (fl) sh.filter.cols[col] = { type: 'values', show: kids(fl, 'filter').map(x => x.a.val) }; } } }
-    // page setup
+    let af = kid(root, 'autoFilter');
+    if (!af) {
+      for (const part of kids(kid(root, 'tableParts'), 'tablePart')) {
+        const target = sheetRels.get(part.a['r:id']);
+        const table = target && await text(target);
+        if (table) af = kid(parseXml(table), 'autoFilter');
+        if (af) break; // Daftar currently has one filter range per sheet.
+      }
+    }
+    const range = af?.a.ref && parseRange(af.a.ref);
+    if (range) {
+      sh.filter = { ...range, cols: {}, hiddenRows: [], heights };
+      for (const fc of kids(af, 'filterColumn')) {
+        const c = range.c1 + Number(fc.a.colId), fl = kid(fc, 'filters');
+        if (!fl || !Number.isInteger(c) || c < range.c1 || c > range.c2 || kids(fl, 'dateGroupItem').length) continue;
+        const allowed = new Set(kids(fl, 'filter').map(x => x.a.val));
+        if (['1', 'true'].includes(fl.a.blank)) allowed.add('\u0000blank');
+        filters.push({ sh, c, allowed });
+      }
+    }
     const ps = kid(root, 'pageSetup'); if (ps) { sh.print.orientation = ps.a.orientation === 'landscape' ? 'landscape' : 'portrait'; }
     // outline columns
     // drawings (charts, pictures)
@@ -228,12 +250,23 @@ export async function readXlsx(data, JSZip, opts = {}) {
     wb.names.set((scope ? scope.id + ':' : '') + nm.toUpperCase(), { name: nm, ref, sheet: scope ? scope.id : null });
   }
   if (!wb.sheets.length) wb.addSheet('Sheet1');
-  // tables
-  for (const sh of wb.sheets) { /* tables are read through sheet rels in a later pass */ }
   doc.calc.rebuild();
   // evaluate formulas that came without cached values, plus volatile ones
   if (needCalc.length) doc.calc.recalc(needCalc);
   else doc.calc.recalc([]);
+  // Convert Excel's inclusion list after cached and calculated values are available.
+  for (const { sh, c, allowed } of filters) {
+    const f = sh.filter, hide = new Set(), end = Math.min(f.r2, sh.extent().r);
+    for (let r = f.r1 + 1; r <= end; r++) {
+      const v = sh.getCell(r, c)?.v;
+      const key = v == null || v === '' ? '\u0000blank' : doc.display(sh, r, c, { maxLen: 30 }).text;
+      if (allowed.has(key) || (v != null && allowed.has(String(v)))) continue;
+      hide.add(key);
+      if (sh.rowSize.isHidden(r)) f.hiddenRows.push(r);
+    }
+    f.cols[c] = { type: 'values', hide };
+  }
+  for (const sh of wb.sheets) if (sh.filter) sh.filter.hiddenRows = [...new Set(sh.filter.hiddenRows)];
   doc.undoStack.length = 0; doc.dirty = false;
   return doc;
 }

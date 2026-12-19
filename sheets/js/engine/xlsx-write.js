@@ -85,7 +85,10 @@ export async function writeXlsx(doc, JSZip) {
       const ov = sh.rowSize.over.get(r); const rs = sh.rowStyle.get(r);
       let attrs = `r="${r + 1}"`;
       if (rs) attrs += ` s="${rs}" customFormat="1"`;
-      if (ov === 0) attrs += ' hidden="1"'; else if (ov !== undefined) attrs += ` ht="${pxToPt(ov)}" customHeight="1"`;
+      if (ov === 0) {
+        attrs += ' hidden="1"';
+        if (sh.filter?.heights?.[r]) attrs += ` ht="${pxToPt(sh.filter.heights[r])}" customHeight="1"`;
+      } else if (ov !== undefined) attrs += ` ht="${pxToPt(ov)}" customHeight="1"`;
       const og = sh.groups.rows.get(r); if (og) attrs += ` outlineLevel="${og}"`;
       let rowXml = '';
       for (const [c, cell] of cells) {
@@ -126,7 +129,24 @@ export async function writeXlsx(doc, JSZip) {
     xml += `<sheetFormatPr defaultRowHeight="${pxToPt(sh.rowSize.def)}" defaultColWidth="${pxToWidth(sh.colSize.def)}" customHeight="1"/>`;
     if (colsXml) xml += `<cols>${colsXml}</cols>`;
     xml += `<sheetData>${sd}</sheetData>`;
-    if (sh.filter) { const f = sh.filter; xml += `<autoFilter ref="${rangeName(f.r1, f.c1, f.r2, f.c2)}"/>`; }
+    if (sh.filter) {
+      const f = sh.filter, end = Math.min(sh.extent().r, f.r2);
+      xml += `<autoFilter ref="${rangeName(f.r1, f.c1, f.r2, f.c2)}">`;
+      for (const [column, rule] of Object.entries(f.cols || {})) {
+        if (!rule.hide?.size) continue;
+        const c = +column, values = new Set();
+        for (let r = f.r1 + 1; r <= end; r++) {
+          const v = sh.getCell(r, c)?.v;
+          const key = v == null || v === '' ? '\u0000blank' : doc.display(sh, r, c, { maxLen: 30 }).text;
+          if (!rule.hide.has(key)) values.add(key);
+        }
+        const blank = values.delete('\u0000blank');
+        xml += `<filterColumn colId="${c - f.c1}"><filters${blank ? ' blank="1"' : ''}>`;
+        for (const value of values) xml += `<filter val="${escapeXml(value)}"/>`;
+        xml += '</filters></filterColumn>';
+      }
+      xml += '</autoFilter>';
+    }
     if (sh.merges.length) xml += `<mergeCells count="${sh.merges.length}">${sh.merges.map(m => `<mergeCell ref="${rangeName(m.r1, m.c1, m.r2, m.c2)}"/>`).join('')}</mergeCells>`;
     // conditional formatting
     let prio = 1;

@@ -444,7 +444,11 @@ export class Doc {
     const g = normRange(range); const r0 = g.r1 + (hasHeader ? 1 : 0);
     if (r0 >= g.r2) return;
     this.run('Sort', () => {
-      const rows = []; for (let r = r0; r <= g.r2; r++) rows.push(r);
+      // Filtered records keep their position. Sort only the rows the user can see.
+      const f = sheet.filter;
+      const filtered = f && f.r1 <= r0 && f.r2 >= g.r2 && f.c1 <= g.c1 && f.c2 >= g.c2;
+      const rows = [], end = Math.min(sheet.extent().r, g.r2);
+      for (let r = r0; r <= end; r++) if (!filtered || !sheet.rowSize.isHidden(r)) rows.push(r);
       const val = (r, c) => { const x = sheet.getCell(r, c); return x ? (x.v === undefined ? null : x.v) : null; };
       const order = rows.slice().sort((a, b) => {
         for (const k of keys) {
@@ -455,11 +459,16 @@ export class Doc {
         }
         return a - b;
       });
-      const snap = rows.map(r => { const o = []; for (let c = g.c1; c <= g.c2; c++) o.push(sheet.getCell(r, c)); return o; });
+      const lastCol = Math.min(sheet.extent().c, g.c2);
+      const snap = new Map(rows.map(r => {
+        const cells = [];
+        for (let c = g.c1; c <= lastCol; c++) cells.push(sheet.getCell(r, c));
+        return [r, cells];
+      }));
       order.forEach((src, i) => {
         const dstR = rows[i], dr = dstR - src;
-        for (let c = g.c1; c <= g.c2; c++) {
-          const cell = snap[src - r0][c - g.c1];
+        for (let c = g.c1; c <= lastCol; c++) {
+          const cell = snap.get(src)[c - g.c1];
           let nc = cell ? { ...cell } : null;
           if (nc && nc.f !== undefined && dr !== 0 && !nc.of) { const cp = compile(nc.f); if (cp.ast) nc.f = offsetFormula(nc.f, cp.ast, dr, 0); }
           if (nc && nc.of !== undefined) nc = null;

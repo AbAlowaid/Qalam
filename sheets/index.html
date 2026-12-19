@@ -1,17 +1,16 @@
 <!doctype html>
-<html lang="en" dir="ltr" data-theme="light" data-tool="daftar" class="boot">
+<html translate="no" data-theme="light" data-tool="daftar" class="boot">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="theme-color" content="#FBF8F1">
-  <title>Daftar · Warraq</title>
   <script>
     // Apply the saved theme and language before the first paint. Shared with the other Warraq tools.
     (function () {
       var h = document.documentElement, get = function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } };
       var theme = get('qalam.theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
       var lang = get('qalam.lang') || ((navigator.language || 'en').toLowerCase().indexOf('ar') === 0 ? 'ar' : 'en');
-      if (lang === 'ar') document.title = 'دفتر · وَرَّاق';
+      document.title = lang === 'ar' ? 'دفتر · وَرَّاق' : 'Daftar · Warraq';
       h.setAttribute('data-theme', theme); h.lang = lang; h.dir = lang === 'ar' ? 'rtl' : 'ltr';
       document.querySelector('meta[name=theme-color]').setAttribute('content', theme === 'dark' ? '#172226' : '#FBF8F1');
       setTimeout(function () { h.classList.remove('boot'); }, 2500);
@@ -19,6 +18,8 @@
   </script>
   <meta name="description" content="Daftar (دفتر) is a spreadsheet for Arabic and English. Open and save Excel files, write formulas, make charts. Everything stays on your device.">
   <meta name="color-scheme" content="light dark">
+  <link rel="preload" as="font" href="../fonts/plexar-600.ttf" type="font/ttf" crossorigin>
+  <link rel="modulepreload" href="js/main.js">
   <link rel="manifest" href="../manifest.webmanifest">
   <link rel="icon" href="../icons/daftar.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
@@ -35,9 +36,12 @@
   <header class="top" id="top"></header>
   <nav class="menubar" id="menubar" aria-label="Menus"></nav>
   <div class="tool-strip">
+    <div class="tool-history" id="toolHistory"></div>
+    <div class="tool-scroll">
     <button type="button" class="tool-step" id="toolsBack" hidden></button>
     <div class="toolbar" id="toolbar"></div>
     <button type="button" class="tool-step" id="toolsNext" hidden></button>
+    </div>
   </div>
   <div class="fbar" id="fbar">
     <div class="namebox"><input id="nameBox" class="name-in" type="text" spellcheck="false" autocomplete="off" dir="ltr" value="A1"><button id="nameDrop" class="tb name-drop" type="button" aria-label="Named ranges" aria-haspopup="menu"><svg class="ic" viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7.5 L10 12.5 L15 7.5"/></svg></button></div>

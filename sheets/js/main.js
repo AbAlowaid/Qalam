@@ -1,3 +1,4 @@
+import { attachSwitcher } from '../../js/tool-switcher.js';
 import { lockPageZoom } from '../../js/pwa.js';
 import { followPreferences } from "../../js/preferences.js";
 // Daftar: boot, interface chrome, menus, toolbar, shortcuts and routing.
@@ -170,6 +171,7 @@ function buildTop() {
   const more = el('button', { class: 'btn icon quiet compact-menu', type: 'button', 'aria-label': t('More options', 'خيارات إضافية'), 'aria-haspopup': 'menu', html: icon('more'),
     onclick: e => showMenu(e.currentTarget, [it('palette'), it('zoomSelection'), it('docInfo'), it('theme'), it('lang'), it('settings'), it('home')], { align: 'end' }) });
   top.append(brand, toolLabel, dom.docName, dom.saveState, el('span', { class: 'grow' }), cmdBtn, themeBtn, langBtn, more, dl);
+  attachSwitcher(toolLabel, 'sheets');
   updateSaveState();
 }
 const it = (id, extra = {}) => { const c = app.commands.get(id); return { label: app.cmdLabel(c), icon: c.icon, keys: c.keys, disabled: c.enabled ? !c.enabled(app) : false, run: () => app.run(id), ...extra }; };
@@ -242,7 +244,9 @@ function dropBtn(labelFn, build, { cls = '', icn, width } = {}) {
 }
 const sep = () => el('span', { class: 'tb-sep', role: 'separator' });
 function buildToolbar() {
-  const tb = dom.toolbar; tb.replaceChildren(); synced.length = 0; tb.setAttribute('role', 'toolbar'); tb.setAttribute('aria-label', t('Formatting', 'التنسيق'));
+  const tb = dom.toolbar; tb.replaceChildren(); synced.length = 0;
+  $('toolHistory').replaceChildren(cmdBtn('undo'), cmdBtn('redo'));
+  tb.setAttribute('role', 'toolbar'); tb.setAttribute('aria-label', t('Formatting', 'التنسيق'));
   const font = dropBtn(() => { const f = app.activeStyle().fn || 'Plex'; return f === 'Plex' ? t('Default', 'الافتراضي') : f; }, () => FONT_CHOICES.map(f => ({ label: f === 'Plex' ? t('Default', 'الافتراضي') : f, checked: (app.activeStyle().fn || 'Plex') === f, run: () => app.setFont(f), node: undefined })).map(m => ({ ...m, label: m.label })), { cls: 'font-btn', width: 104 });
   const size = el('span', { class: 'tb-size' }, el('button', { class: 'tb', type: 'button', 'aria-label': t('Smaller', 'أصغر'), onclick: () => app.stepSize(-1), html: icon('minus', '', 16) }), (() => { const inp = el('input', { class: 'size-in', type: 'text', inputmode: 'numeric', 'aria-label': t('Font size', 'حجم الخط'), value: '11' }); inp.addEventListener('change', () => { const v = parseFloat(inp.value); if (v >= 4 && v <= 400) app.setSize(v); inp.value = app.activeStyle().sz || 11; }); inp.addEventListener('keydown', e => { if (e.key === 'Enter') { inp.blur(); app.grid.focus(); } }); inp.addEventListener('focus', () => inp.select()); synced.push(() => { if (document.activeElement !== inp) inp.value = app.activeStyle().sz || 11; }); return inp; })(), el('button', { class: 'tb', type: 'button', 'aria-label': t('Larger', 'أكبر'), onclick: () => app.stepSize(1), html: icon('plus', '', 16) }));
   const zoom = dropBtn(() => Math.round(app.sheet.zoom * 100) + '%', () => [it('zoomSelection'), { sep: true }, ...[50, 75, 90, 100, 125, 150, 200].map(z => ({ label: z + '%', checked: Math.round(app.sheet.zoom * 100) === z, run: () => app.setZoom(z / 100) }))], { cls: 'zoom-btn', width: 62 });
@@ -253,7 +257,7 @@ function buildToolbar() {
   const chart = dropBtn(() => '', () => chartMenu(), { icn: 'chart', cls: 'icon-drop' });
   const fx = dropBtn(() => '', () => [it('sum'), it('average'), it('count'), it('max'), it('min'), { sep: true }, it('insertFunction')].map(x => ({ ...x, icon: undefined })), { icn: 'sigma', cls: 'icon-drop' });
   const groups = [
-    [cmdBtn('undo'), cmdBtn('redo'), cmdBtn('print'), cmdBtn('paintFormat')],
+    [cmdBtn('print'), cmdBtn('paintFormat')],
     [zoom],
     [cmdBtn('numCurrency'), cmdBtn('numPercent'), cmdBtn('decDown', { text: '.0←' }), cmdBtn('decUp', { text: '.00→' }), numfmt],
     [font, size],
@@ -261,6 +265,10 @@ function buildToolbar() {
     [cmdBtn('borders'), merge, align, valign, cmdBtn('wrap')],
     [cmdBtn('link'), cmdBtn('note'), chart, cmdBtn('filter'), cmdBtn('conditional'), fx],
   ];
+  if (matchMedia('(max-width: 640px)').matches) {
+    const [fonts, emphasis] = groups.splice(3, 2);
+    groups.splice(1, 0, [size, ...emphasis], [fonts[0]]);
+  }
   for (const g of groups) { tb.append(el('div', { class: 'tb-group', role: 'group' }, ...g), sep()); }
   tb.lastChild.remove();
   tb.scrollLeft = 0;
@@ -456,6 +464,5 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) { cons
 buildChrome(); hydrate();
 followPreferences(toggleLang, toggleTheme);
 dom.app.dataset.view = 'home';
-route().then(() => { document.documentElement.classList.remove('boot'); });
-document.documentElement.classList.remove('boot');
+route().finally(() => document.documentElement.classList.remove('boot'));
 void isMac; void getLang; void download; void fromJSON; void toJSON; void Doc; void rangeName; void parseRange; void colName; void clamp; void closePops; void dialog; void saveDoc; void loadDoc; void listDocs; void fontStack;

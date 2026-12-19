@@ -1,10 +1,9 @@
 // Language and theme, shared with the other Warraq tools through the same storage keys.
 // Strings are written next to their use as t('English', 'العربية'); Arabic is written as Arabic, not translated word for word.
-const get = k => { try { return localStorage.getItem(k); } catch { return null; } };
 const set = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
 
-let lang = get('qalam.lang') || ((navigator.language || 'en').toLowerCase().startsWith('ar') ? 'ar' : 'en');
-let theme = get('qalam.theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+let lang = document.documentElement.lang === 'ar' ? 'ar' : 'en';
+let theme = document.documentElement.dataset.theme;
 const listeners = new Set();
 
 export const getLang = () => lang;

@@ -73,3 +73,37 @@ html.boot body { visibility: hidden; }
 @media (max-width: 360px) {
   .app:is([data-view="home"],[data-state="empty"]) .tool-label { margin-inline-start: 4px; padding-inline-start: 8px; }
 }
+
+/* Shared tool shortcut, independent of each editor's menus and document scroll. */
+.tool-switch {
+  display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px;
+  color: var(--ink-2); background: transparent; border: none; border-radius: 8px;
+  padding: 0; cursor: pointer;
+}
+.tool-switch:hover, .tool-switch[aria-expanded=true] { background: var(--paper-2); color: var(--ink); }
+#toolLinks {
+  position: fixed; z-index: 1500; width: min(248px, 100vw - 16px); padding: 6px;
+  max-height: calc(100dvh - 90px); overflow: auto; background: var(--paper);
+  color: var(--ink); border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: 0 8px 28px #101a2026; font: 500 15px/1.4 var(--font);
+}
+#toolLinks > * { display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 7px; color: inherit; text-decoration: none; }
+#toolLinks a:is(:hover,:focus-visible) { background: var(--paper-2); }
+#toolLinks [aria-current]::after { content: '✓'; margin-inline-start: auto; }
+#toolLinks img { width: 28px; height: 28px; }
+#toolLinks strong { font-weight: 600; }
+#toolLinks small { display: block; color: var(--ink-2); font-weight: 400; font-size: 13px; }
+@media (prefers-reduced-motion:no-preference) {
+  #toolLinks:not([hidden]) { animation: tools-in 140ms var(--ease); }
+  @keyframes tools-in { from { transform: translateY(-4px); opacity: 0; } }
+}
+@media (max-width: 420px) {
+  .app:is([data-view="home"],[data-state="empty"]) .tool-label { padding-inline-start: 8px; margin-inline-start: 3px; }
+  .tool-switch { width: 32px; height: 40px; }
+  .app[data-view="editor"] .tool-label { margin-inline-end: 0; padding-inline: 1px; }
+}
+@media (max-width: 365px) {
+  :is(.page,[data-view="home"],[data-state="empty"]) :is(.top,.topbar) .btn[lang] { min-width: 46px; }
+  .app[data-view="editor"] .tool-label { display: none; }
+}
+@media print { #toolLinks { display: none; } }

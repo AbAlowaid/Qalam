@@ -1,3 +1,4 @@
+import { attachSwitcher } from './tool-switcher.js';
 // Bootstrap: opening files, drag and drop, saving, and wiring the modules together.
 
 import * as pdfjs from '../vendor/pdf.min.mjs';
@@ -604,3 +605,5 @@ document.documentElement.classList.remove('boot');
 
 // Test hook: lets automated checks open a PDF without the file dialog.
 window.__qalam = { addPageNumbers, removePageNumbers, mergeFile, printDoc, openFile, openAny, state, viewer, exportPdf, newBlank, commit, makeText, fitWidth, fitPage, select };
+
+attachSwitcher(document.querySelector('.topbar .tool-label'), 'pdf');

@@ -2,7 +2,7 @@
 // Code, styles and pages: network first (so a new deploy shows up on the next open), cache when offline.
 // Fonts, libraries and icons rarely change: cache first.
 // PRECACHE lists the app shell; tests/pwa.mjs checks that it matches the files on disk.
-const VERSION = 'warraq-v11';
+const VERSION = 'warraq-v12';
 const PRECACHE = [
   "./",
   "index.html",
@@ -51,6 +51,7 @@ const PRECACHE = [
   "js/textengine.js",
   "js/textlayout.js",
   "js/thumbs.js",
+  "js/tool-switcher.js",
   "js/ui.js",
   "js/viewer.js",
   "sheets/js/app.js",
@@ -105,6 +106,7 @@ const PRECACHE = [
   "vendor/pdf.worker.min.mjs",
   "vendor/qrcode.js",
   "assets/alula.jpg",
+  "assets/alula-card.webp",
   "assets/field-notes.pdf",
   "icons/apple-touch-icon.png",
   "icons/favicon-32.png",

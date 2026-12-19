@@ -136,12 +136,17 @@ export function bindInteraction(app) {
 
   // ---- touch: drag to scroll with momentum, tap to select, double tap to edit, pinch to zoom -----------------------------------------
   const touches = new Map(); let pinch = null, fling = null;
+  app.panOrTap = (e, tap) => {
+    e.preventDefault();
+    e.stopPropagation();
+    touchStart(e, pos(e), { type: 'overlay', tap });
+  };
   function touchStart(e, p, h) {
     cv.setPointerCapture(e.pointerId); touches.set(e.pointerId, { x: e.clientX, y: e.clientY, t: performance.now() });
     if (fling) { cancelAnimationFrame(fling); fling = null; }
     if (touches.size > 2) return;
     if (touches.size === 2) { const [a, b] = [...touches.values()]; pinch = { d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), z: g.z }; drag = { kind: 'touch', moved: true }; return; }
-    drag = { kind: 'touch', sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, moved: false, h, v: [], id: e.pointerId, t0: performance.now() };
+    drag = { kind: 'touch', sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, moved: false, h, v: [{ x: e.clientX, y: e.clientY, t: performance.now() }], id: e.pointerId, t0: performance.now() };
     if (h.type === 'colResize') drag.base = g.sheet.colSize.get(h.c);
     if (h.type === 'rowResize') drag.base = g.sheet.rowSize.get(h.r);
   }
@@ -154,7 +159,10 @@ export function bindInteraction(app) {
     if (!drag || drag.kind !== 'touch' || e.pointerId !== drag.id) return;
     const dx = e.clientX - drag.lx, dy = e.clientY - drag.ly; if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 8) return; drag.moved = true;
     if (drag.h && (drag.h.type === 'colResize' || drag.h.type === 'rowResize')) { return; }
-    g.scrollBy(g.rtl ? dx : -dx, -dy); drag.lx = e.clientX; drag.ly = e.clientY; drag.v.push({ dx: g.rtl ? dx : -dx, dy: -dy, t: performance.now() }); if (drag.v.length > 5) drag.v.shift();
+    if (!drag.axis) drag.axis = Math.abs(dx) > 2.5 * Math.abs(dy) ? 'x' : Math.abs(dy) > 2.5 * Math.abs(dx) ? 'y' : 'both';
+    g.scrollBy(drag.axis === 'y' ? 0 : g.rtl ? dx : -dx, drag.axis === 'x' ? 0 : -dy); drag.lx = e.clientX; drag.ly = e.clientY; const now = performance.now();
+    drag.v.push({ x: e.clientX, y: e.clientY, t: now });
+    while (drag.v.length > 2 && now - drag.v[0].t > 100) drag.v.shift();
   }
   function touchEnd(e) {
     if (e.pointerType !== 'touch') return; touches.delete(e.pointerId); if (touches.size < 2) pinch = null;
@@ -175,6 +183,21 @@ export function bindInteraction(app) {
         return;
       }
       if (!app.commitActive()) return;
+      if (h.tap) {
+        // The compatibility click can target a newly opened menu under the finger.
+        const cancelClick = ev => {
+          if (!ev.isTrusted || !ev.detail || Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) > 12) return;
+          ev.preventDefault(); ev.stopImmediatePropagation(); cleanup();
+        };
+        function cleanup() {
+          document.removeEventListener('click', cancelClick, true);
+          document.removeEventListener('pointerdown', cleanup, true);
+        }
+        document.addEventListener('click', cancelClick, true);
+        document.addEventListener('pointerdown', cleanup, true);
+        setTimeout(cleanup, 450);
+        return h.tap();
+      }
       if (h.type === 'cell') {
         const same = lastTapCell && lastTapCell.r === h.r && lastTapCell.c === h.c;
         if (same && now - lastTap < 450) { app.startEdit(h.r, h.c, { mode: 'edit' }); lastTap = 0; return; }
@@ -182,12 +205,21 @@ export function bindInteraction(app) {
       } else if (h.type === 'colHeader') sel.cols(h.c, h.c); else if (h.type === 'rowHeader') sel.rows(h.r, h.r); else if (h.type === 'corner') sel.all();
       return;
     }
-    // momentum
-    const v = d.v; if (v.length >= 2) {
-      const a = v[0], b = v[v.length - 1]; const dt = Math.max(1, b.t - a.t); let vx = v.reduce((s, x) => s + x.dx, 0) / dt, vy = v.reduce((s, x) => s + x.dy, 0) / dt;
-      const step = () => { vx *= 0.94; vy *= 0.94; if (Math.abs(vx) < 0.02 && Math.abs(vy) < 0.02) { fling = null; return; } g.scrollBy(vx * 16, vy * 16); fling = requestAnimationFrame(step); };
-      if (Math.abs(vx) > 0.15 || Math.abs(vy) > 0.15) fling = requestAnimationFrame(step);
-    }
+    const a = d.v[0], b = d.v.at(-1), sheet = g.sheet;
+    let last = performance.now();
+    if (last - b.t > 80 || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const dt = Math.max(16, b.t - a.t);
+    let vx = d.axis === 'y' ? 0 : clamp((b.x - a.x) * (g.rtl ? 1 : -1) / dt, -2.4, 2.4);
+    let vy = d.axis === 'x' ? 0 : clamp((a.y - b.y) / dt, -2.4, 2.4);
+    const step = now => {
+      const elapsed = clamp(now - last, 0, 48), decay = Math.exp(-elapsed / 190);
+      last = now;
+      if (g.sheet !== sheet || Math.hypot(vx, vy) < .03) { fling = null; return; }
+      g.scrollBy(vx * elapsed, vy * elapsed);
+      vx *= decay; vy *= decay;
+      fling = requestAnimationFrame(step);
+    };
+    if (Math.hypot(vx, vy) > .15) fling = requestAnimationFrame(step);
   }
 
   // ---- context menu -----------------------------------------------------------------------------------------------------------------
@@ -201,6 +233,7 @@ export function bindInteraction(app) {
 
   // ---- keyboard ---------------------------------------------------------------------------------------------------------------------
   document.addEventListener('keydown', e => {
+    if (e.target.closest?.('#toolLinks, .tool-switch')) return;
     if (e.defaultPrevented || e.isComposing || app.dom.app.dataset.view !== 'editor') return;
     if (app.objects?.selected && /^(Arrow|Delete|Backspace|Escape)/.test(e.key)) return;
     if (e.target.closest?.('button') && ['Enter', ' '].includes(e.key)) return;

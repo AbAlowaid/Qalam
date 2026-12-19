@@ -67,7 +67,24 @@ export class Grid {
   get headW() { if (!this.sheet || this.sheet.showHeaders === false) return 0; const rows = Math.max(99, this.sheet.extent().r + 1, this._lastRow()); return Math.round((HEADER_BASE_W + Math.max(0, String(rows).length - 3) * 9) * this.hz); }
   get headH() { return !this.sheet || this.sheet.showHeaders === false ? 0 : Math.round(HEADER_H * this.hz); }
   _lastRow() { return this._lr || 0; }
-  get frozen() { const f = this.sheet.freeze; return { r: Math.min(f.r, MAXR - 1), c: Math.min(f.c, MAXC - 1) }; }
+  // Keep part of the grid pannable on narrow screens without changing the saved panes.
+  get frozen() {
+    const s = this.sheet, f = s.freeze;
+    const fit = (size, n, available) => {
+      if (!n) return 0;
+      const limit = Math.max(0, available - Math.min(140, available * .45)) / this.z;
+      return size.offset(n) <= limit ? n : size.indexAt(limit);
+    };
+    return { r: f.r ? fit(s.rowSize, Math.min(f.r, MAXR - 1), this.H - this.headH) : 0,
+      c: f.c ? fit(s.colSize, Math.min(f.c, MAXC - 1), this.W - this.headW) : 0 };
+  }
+  paneBounds(r, c) {
+    const f = this.frozen, size = this.frozenSize();
+    const x = this.headW + size.w, y = this.headH + size.h;
+    const start = c < f.c ? this.headW : x, end = c < f.c ? x : this.W;
+    return { left: this.rtl ? this.W - end : start, right: this.rtl ? this.W - start : end,
+      top: r < f.r ? this.headH : y, bottom: r < f.r ? y : this.H };
+  }
   frozenSize() { const f = this.frozen, s = this.sheet; return { w: s.colSize.offset(f.c) * this.z, h: s.rowSize.offset(f.r) * this.z, cw: s.colSize.offset(f.c), ch: s.rowSize.offset(f.r) }; }
   scrollLimits() {
     const s = this.sheet, ex = s.extent(), z = this.z, fz = this.frozenSize();
@@ -84,6 +101,11 @@ export class Grid {
   vx(c) { const s = this.sheet, f = this.frozen, z = this.z; if (c < f.c) return this.headW + s.colSize.offset(c) * z; const fz = s.colSize.offset(f.c); return this.headW + fz * z + (s.colSize.offset(c) - fz - s.scroll.x) * z; }
   vy(r) { const s = this.sheet, f = this.frozen, z = this.z; if (r < f.r) return this.headH + s.rowSize.offset(r) * z; const fz = s.rowSize.offset(f.r); return this.headH + fz * z + (s.rowSize.offset(r) - fz - s.scroll.y) * z; }
   cw(c) { return this.sheet.colSize.get(c) * this.z; }
+  // Jump over runs of hidden records in each drawing pass.
+  nextVisibleRow(r) {
+    const rows = this.sheet.rowSize;
+    return Math.max(r + 1, rows.indexAt(rows.offset(r) + .01));
+  }
   rh(r) { return this.sheet.rowSize.get(r) * this.z; }
   px(vx, w) { return this.rtl ? this.W - vx - w : vx; }
   // physical rectangle of a cell (ignores merges)
@@ -190,7 +212,7 @@ export class Grid {
     ctx.save();
     ctx.strokeStyle = C.dark ? '#5E767D' : '#9AA5A8'; ctx.lineWidth = 1.5;
     if (f.c) { const x = this.rtl ? W - (hw + fz.w) : hw + fz.w; ctx.beginPath(); ctx.moveTo(Math.round(x) + 0.5, hh); ctx.lineTo(Math.round(x) + 0.5, H); ctx.stroke(); }
-    if (f.r) { const y = hh + fz.h; ctx.beginPath(); ctx.moveTo(hw, Math.round(y) + 0.5); ctx.lineTo(W, Math.round(y) + 0.5); ctx.stroke(); }
+    if (f.r) { const y = hh + fz.h; ctx.beginPath(); ctx.moveTo(this.rtl ? 0 : hw, Math.round(y) + 0.5); ctx.lineTo(this.rtl ? W - hw : W, Math.round(y) + 0.5); ctx.stroke(); }
     ctx.restore();
     this.updateBars();
     this.layoutMarks();
@@ -218,7 +240,7 @@ export class Grid {
     // pass 1: backgrounds
     const items = [];
     for (let r = r0; r <= r1; r++) {
-      const h = this.rh(r); if (h <= 0) continue;
+      const h = this.rh(r); if (h <= 0) { r = this.nextVisibleRow(r) - 1; continue; }
       for (let c = c0; c <= c1; c++) {
         const w = this.cw(c); if (w <= 0) continue;
         const k = r * MAXC + c; if (covered.has(k)) continue;
@@ -234,7 +256,7 @@ export class Grid {
     // pass 2: gridlines (skipped under filled cells)
     if (sheet.showGrid) {
       ctx.strokeStyle = C.grid; ctx.lineWidth = 1; ctx.beginPath();
-      for (let r = r0; r <= r1; r++) { const h = this.rh(r); if (h <= 0) continue; const y = Math.round(this.vy(r) + h) - 0.5; ctx.moveTo(rx, y); ctx.lineTo(rx + rw, y); }
+      for (let r = r0; r <= r1; r++) { const h = this.rh(r); if (h <= 0) { r = this.nextVisibleRow(r) - 1; continue; } const y = Math.round(this.vy(r) + h) - 0.5; ctx.moveTo(rx, y); ctx.lineTo(rx + rw, y); }
       for (let c = c0; c <= c1; c++) { const w = this.cw(c); if (w <= 0) continue; const x = Math.round(this.px(this.vx(c), w) + (this.rtl ? 0 : w)) - 0.5; ctx.moveTo(x, ry); ctx.lineTo(x, ry + rh); }
       ctx.stroke();
       // draw filled cells over their gridlines so colour blocks look solid
@@ -464,7 +486,7 @@ export class Grid {
     if (hw) for (const [a, b, vy0, vy1] of rowSpans) {
       const rx = this.px(0, hw); ctx.save(); ctx.beginPath(); ctx.rect(rx, vy0, hw, vy1 - vy0); ctx.clip();
       for (let r = a; r <= b; r++) {
-        const h = this.rh(r); if (h <= 0) continue; const y = this.vy(r);
+        const h = this.rh(r); if (h <= 0) { r = this.nextVisibleRow(r) - 1; continue; } const y = this.vy(r);
         const selected = this.sel.ranges.some(g => r >= g.r1 && r <= g.r2); const whole = fullRows.some(g => r >= g.r1 && r <= g.r2);
         ctx.fillStyle = whole ? C.accent : selected ? C.headSelBg : C.headBg; ctx.fillRect(rx, y, hw, h);
         ctx.strokeStyle = C.headLine; ctx.beginPath(); ctx.moveTo(rx, Math.round(y + h) - 0.5); ctx.lineTo(rx + hw, Math.round(y + h) - 0.5); ctx.stroke();
@@ -514,8 +536,13 @@ export class Grid {
   // canvas-space position of a content-space point (for objects anchored to a cell + offset)
   anchorRect(anchor, w, h) {
     const s = this.sheet; const z = this.z; const f = this.frozen;
-    const vx = this.vx(anchor.c) + (anchor.dx || 0) * z, vy = this.vy(anchor.r) + (anchor.dy || 0) * z;
-    return { x: this.px(vx, w * z), y: vy, w: w * z, h: h * z };
+    // A large chart crossing a split belongs to the scrolling pane. Small objects
+    // contained inside the frozen area stay pinned with their cells.
+    const size = this.frozenSize();
+    const c = anchor.c < f.c && s.colSize.offset(anchor.c) + (anchor.dx || 0) + w > size.cw ? f.c : anchor.c;
+    const r = anchor.r < f.r && s.rowSize.offset(anchor.r) + (anchor.dy || 0) + h > size.ch ? f.r : anchor.r;
+    const vx = this.vx(c) + (anchor.dx || 0) * z, vy = this.vy(r) + (anchor.dy || 0) * z;
+    return { x: this.px(vx, w * z), y: vy, w: w * z, h: h * z, pane: this.paneBounds(r, c) };
   }
   // visible area for content (below headers) in canvas pixels
   contentBox() { return { x: this.rtl ? 0 : this.headW, y: this.headH, w: this.W - this.headW, h: this.H - this.headH }; }

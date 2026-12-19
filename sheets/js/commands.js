@@ -4,7 +4,7 @@ import { normRange } from './engine/model.js';
 import { FORMATS } from './engine/numfmt.js';
 import { t, isAr, toggleLang, toggleTheme } from './i18n.js';
 import { toast, confirmDialog, closePops } from './ui-kit.js';
-import { applyFilter } from './marks.js';
+import { applyFilter, restoreRows } from './marks.js';
 import * as D from './dialogs.js';
 import * as F from './files.js';
 import { chartFromRange } from './chart-render.js';
@@ -163,11 +163,11 @@ export function registerCommands(app) {
   C('sortDesc', 'Sort Z → A', 'ترتيب ي → أ', (o) => sortBy(o, false), { icon: 'sortDesc' });
   C('sortRange', 'Sort range…', 'ترتيب النطاق…', () => D.sortDialog(app), { icon: 'sort' });
   C('filter', 'Create a filter', 'إنشاء تصفية', () => {
-    const s = sh(); if (s.filter) { doc().structural('Remove filter', () => { for (const r of s.filter.hiddenRows || []) s.rowSize.over.delete(r); s.rowSize._keys = null; s.filter = null; }); app.emit('selection'); return; }
+    const s = sh(); if (s.filter) { doc().structural('Remove filter', () => { restoreRows(s); s.filter = null; }); app.emit('selection'); return; }
     let g = last(); if (g.r1 === g.r2 && g.c1 === g.c2 || g.r2 === MAXR - 1) { const reg = sel().region(); if (reg) g = reg; else { toast(t('Select the cells with your data first.', 'حدّد الخلايا التي تحتوي بياناتك أولاً.')); return; } }
     doc().structural('Create filter', () => { s.filter = { ...g, cols: {}, hiddenRows: [] }; }); app.emit('selection'); app.layoutMarks();
   }, { icon: 'filter', keys: 'Ctrl+Shift+L', active: () => !!sh().filter });
-  C('clearFilters', 'Clear all filters', 'مسح كل التصفيات', () => { if (sh().filter) { sh().filter.cols = {}; applyFilter(app); } });
+  C('clearFilters', 'Clear all filters', 'مسح كل التصفيات', () => { if (sh().filter) { applyFilter(app, f => { f.cols = {}; }); } });
   C('validation', 'Data validation…', 'التحقق من صحة البيانات…', () => D.validationDialog(app), { icon: 'shield' });
   C('dedupe', 'Remove duplicates…', 'إزالة التكرارات…', () => D.dedupeDialog(app));
   C('split', 'Split text to columns…', 'تقسيم النص إلى أعمدة…', () => D.splitDialog(app));

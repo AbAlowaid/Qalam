@@ -1,23 +1,23 @@
 <!doctype html>
-<html lang="en" dir="ltr" data-theme="light">
+<html translate="no" data-theme="light">
 <head>
   <meta charset="utf-8">
   <meta name="theme-color" content="#FBF8F1">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-  <title>Qalam · Warraq</title>
   <script>
     // Apply the saved theme and language before the first paint, so the page never shows one and then switches to the other.
     (function () {
       var h = document.documentElement, get = function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } };
       var theme = get('qalam.theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
       var lang = get('qalam.lang') || ((navigator.language || 'en').toLowerCase().indexOf('ar') === 0 ? 'ar' : 'en');
-      if (lang === 'ar') document.title = 'قلم · وَرَّاق';
+      document.title = lang === 'ar' ? 'قلم · وَرَّاق' : 'Qalam · Warraq';
       h.setAttribute('data-theme', theme); h.lang = lang; h.dir = lang === 'ar' ? 'rtl' : 'ltr';
       h.classList.add('boot');
       setTimeout(function () { h.classList.remove('boot'); }, 3000); // never leave the page hidden if a script fails
       document.querySelector('meta[name=theme-color]').setAttribute('content', theme === 'dark' ? '#172226' : '#FBF8F1');
     })();
   </script>
+  <link rel="preload" as="font" href="../fonts/plexar-600.ttf" type="font/ttf" crossorigin>
   <link rel="manifest" href="../manifest.webmanifest">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">

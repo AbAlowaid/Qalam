@@ -8,7 +8,11 @@ let openPops = [];
 export function closePops(from = 0) { while (openPops.length > from) { const p = openPops.pop(); p.el.remove(); p.onClose && p.onClose(); } }
 document.addEventListener('pointerdown', e => { if (!openPops.length) return; if (e.target.closest && (e.target.closest('.pop') || e.target.closest('[data-pop-owner]'))) return; closePops(); }, true);
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && openPops.length) { e.stopPropagation(); closePops(openPops.length - 1); } }, true);
-window.addEventListener('blur', () => closePops()); window.addEventListener('resize', () => closePops());
+window.addEventListener('blur', () => closePops()); window.addEventListener('resize', () => {
+  const p = openPops.at(-1);
+  if (p?.el.classList.contains('fmenu-pop')) place(p.el, p.anchor, p.opts);
+  else closePops();
+});
 
 export function place(pop, anchor, { align = 'start', gap = 4, side = 'bottom' } = {}) {
   const r = anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : { left: anchor.x, right: anchor.x, top: anchor.y, bottom: anchor.y, width: 0, height: 0 };
@@ -25,7 +29,7 @@ export function place(pop, anchor, { align = 'start', gap = 4, side = 'bottom' }
 export function popover(anchor, node, opts = {}) {
   if (!opts.keep) closePops(opts.level || 0);
   const pop = el('div', { class: 'pop ' + (opts.class || ''), role: opts.role || 'dialog' }, node); document.body.append(pop);
-  place(pop, anchor, opts); const rec = { el: pop, onClose: opts.onClose }; openPops.push(rec);
+  place(pop, anchor, opts); const rec = { el: pop, anchor, opts, onClose: opts.onClose }; openPops.push(rec);
   if (opts.owner) opts.owner.setAttribute('data-pop-owner', '');
   return { el: pop, close: () => { const i = openPops.indexOf(rec); if (i >= 0) closePops(i); } };
 }
