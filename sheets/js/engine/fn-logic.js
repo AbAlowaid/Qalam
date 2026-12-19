@@ -144,7 +144,19 @@ def('INDEX', 2, 4, ([a, r, c], ctx) => {
 
 // ---- matching -------------------------------------------------------------------------------------------------------------
 const looseEq = (a, b) => { if (typeof a === 'string' && typeof b === 'string') return a.toLowerCase() === b.toLowerCase(); return a === b; };
+// Exact lookups in a long list use a hash of the list (built once per array) instead of scanning it every time.
+const hashCache = new WeakMap();
+const hkey = x => (typeof x === 'string' ? 's' + x.toLowerCase() : typeof x === 'number' ? (x === x ? 'n' + x : undefined) : typeof x === 'boolean' ? 'b' + x : x === null ? 'z' : undefined);
+function hashIndex(list, backward) {
+  let h = hashCache.get(list); if (!h) hashCache.set(list, h = { n: 0 });
+  const slot = backward ? 'b' : 'f'; if (h[slot]) return h[slot];
+  if (++h.n < 2) return null; // a list asked about once is cheaper to scan than to index
+  const m = new Map(), n = list.length;
+  for (let k = 0; k < n; k++) { const i = backward ? n - 1 - k : k; const key = hkey(list[i]); if (key !== undefined && !m.has(key)) m.set(key, i); }
+  return (h[slot] = m);
+}
 function findIn(list, v, mode, searchMode = 1) {
+  if (mode === 0 && list.length > 64) { const key = hkey(v); if (key !== undefined) { const m = hashIndex(list, searchMode < 0); if (m) { const i = m.get(key); return i === undefined ? -1 : i; } } }
   // mode: 0 exact, -1 exact or next smaller, 1 exact or next larger, 2 wildcard
   const n = list.length; const idx = searchMode >= 0 ? i => i : i => n - 1 - i;
   if (mode === 0 || mode === 2) {
@@ -215,7 +227,14 @@ def('XLOOKUP', 3, 6, ([v, lk, rt, nf, mm, sm], ctx) => {
     i = findIn(A.data, v, mm === 0 ? 0 : mm, sm > 0 ? 1 : -1);
   } else i = findIn(A.data, v, mm, sm);
   if (i < 0) return nf === undefined ? E.NA : nf;
-  const R = rt instanceof RangeRef ? ctx.calc.toArray(rt) : arr(ctx, rt);
+  // Read only the matched row or column of a return range: a whole-column return range is a million cells.
+  if (rt instanceof RangeRef) {
+    const lh = lk instanceof RangeRef ? lk.rows : A.rows, lw = lk instanceof RangeRef ? lk.cols : A.cols;
+    if (lw === 1 && rt.rows === lh) { const one = ctx.calc.toArray(new RangeRef(rt.sheet, rt.r1 + i, rt.c1, rt.r1 + i, rt.c2)); return one.cols === 1 ? one.data[0] : one; }
+    if (lh === 1 && rt.cols === lw) { const one = ctx.calc.toArray(new RangeRef(rt.sheet, rt.r1, rt.c1 + i, rt.r2, rt.c1 + i)); return one.rows === 1 ? one.data[0] : one; }
+    return E.VALUE;
+  }
+  const R = arr(ctx, rt);
   if (A.cols === 1 && A.rows >= 1 && R.rows === A.rows) { const o = new XlArray(1, R.cols); for (let j = 0; j < R.cols; j++) o.data[j] = R.get(i, j); return o.cols === 1 ? o.data[0] : o; }
   if (A.rows === 1 && R.cols === A.cols) { const o = new XlArray(R.rows, 1); for (let j = 0; j < R.rows; j++) o.data[j] = R.get(j, i); return o.rows === 1 ? o.data[0] : o; }
   return E.VALUE;

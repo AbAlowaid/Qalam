@@ -74,4 +74,32 @@ const csv = parseCsv('a;b;c\r\n1;"x;y";3\r\n'); assert.deepEqual(csv.rows, [['a'
 assert.equal(decodeBytes(new Uint8Array([0xC7, 0xE1, 0xDA, 0xD1, 0xC8, 0xED, 0xC9, 0xC7, 0xC7, 0xC7, 0xC7, 0xC7, 0xC7, 0xC7, 0xC7, 0xC7, 0xC7, 0xC7])).startsWith('العربية'), true); n++;
 // imported styles and links are sanitised
 const st = d.wb.styles; const bad = st.get(st.intern({ c: '"><img src=x onerror=alert(1)>', bg: 'red;position:fixed', fn: 'Arial";x:y', b: true, bl: JSON.stringify({ s: 'thin', c: '"><b>' }) })); assert.deepEqual(bad, { b: true }); const okS = st.get(st.intern({ c: '#12ab34', fn: 'Cairo' })); assert.equal(okS.c, '#12ab34'); assert.equal(okS.fn, 'Cairo'); n++;
+
+// dependency graph and lookups behave the same after the range-group and hash-index changes
+{
+  const g = new Doc(); const gs = g.wb.sheets[0]; const gp = (a, t) => { const m = /([A-Z]+)(\d+)/.exec(a); g.setInput(gs, +m[2] - 1, m[1].charCodeAt(0) - 65, t); }; const gv = a => { const m = /([A-Z]+)(\d+)/.exec(a); const c = gs.getCell(+m[2] - 1, m[1].charCodeAt(0) - 65); return c ? c.v : null; };
+  // many formulas share one range; editing a cell inside it updates all of them
+  for (let i = 1; i <= 200; i++) { gp('A' + i, String(i)); gp('B' + i, 'Item' + (i % 40)); }
+  for (let i = 1; i <= 50; i++) gp('D' + i, `=SUM($A:$A)+${i}`);
+  assert.equal(gv('D1'), 20101); gp('A7', '1000'); assert.equal(gv('D1'), 21094); assert.equal(gv('D50'), 21143);
+  gp('D1', 'text'); gp('A8', '0'); assert.equal(gv('D2'), 21087, 'readers of the column follow an edit inside it');
+  // moving many cells at once (sort) keeps the totals right, and so does undoing it
+  g.sortRange(gs, { r1: 0, c1: 0, r2: 199, c2: 1 }, [{ col: 1, asc: true }], false); assert.equal(gv('D50'), 21135);
+  g.undo(); assert.equal(gv('D50'), 21135, 'undo of the sort keeps the total'); assert.equal(gv('D2'), 21087);
+  // removing the readers leaves the others working
+  for (let i = 1; i <= 25; i++) gp('D' + i, ''); gp('A9', '10'); assert.equal(gv('D50'), 21135 - 9 + 10);
+  // a formula inside the range it reads is circular, but other readers of that range still calculate
+  gp('F1', '=SUM(F:F)'); assert.equal(gv('F1').code, '#CIRC!'); gp('G1', '=SUM(A:A)'); assert.equal(typeof gv('G1'), 'number');
+  // exact lookups on long lists: first and last match, case-insensitive text, numbers are not text, not found
+  const h = new Doc(); const hs = h.wb.sheets[0];
+  for (let i = 0; i < 700; i++) { h.setInput(hs, i, 0, i % 3 === 0 ? 'Key' + (i % 50) : String(i)); h.setInput(hs, i, 1, String(i * 10)); }
+  h.run('lookups', () => {
+    ['=XLOOKUP("KEY7",A1:A700,B1:B700)', '=XLOOKUP("key7",A1:A700,B1:B700,"none",0,-1)', '=XLOOKUP(5,A1:A700,B1:B700)', '=XLOOKUP("5",A1:A700,B1:B700,"none")', '=MATCH("nope",A1:A700,0)', '=XLOOKUP("Key0",A:A,B:B)', '=XLOOKUP(5,A:A,B:B)', '=VLOOKUP("key49",A1:B700,2,FALSE)']
+      .forEach((f, k) => h.setInput(hs, k, 3, f));
+  });
+  const hv = k => hs.getCell(k, 3).v;
+  assert.equal(hv(0), 570, 'first match, case-insensitive'); assert.equal(hv(1), 6570, 'search from the last'); assert.equal(hv(2), 50, 'number 5 finds the number');
+  assert.equal(hv(3), 'none', 'text "5" is not the number 5'); assert.equal(hv(4).code, '#N/A'); assert.equal(hv(5), 0, 'whole-column lookup'); assert.equal(hv(6), 50); assert.equal(hv(7), 990, "VLOOKUP exact, case-insensitive");
+  n++;
+}
 console.log(`engine: ${n} checks passed`);

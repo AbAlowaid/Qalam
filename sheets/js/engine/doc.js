@@ -6,7 +6,7 @@ import { MAXR, MAXC, parseNumber, parseDateText, parseTimeText, normalizeDigits,
 import { compile, offsetFormula, shiftFormula, renameSheetInFormula, rewrite, parse } from './parser.js';
 import { formatValue, isDateFormat, compileFormat } from './numfmt.js';
 
-const clone = c => (c ? { ...c, spill: c.spill ? { ...c.spill } : undefined } : null);
+const clone = c => (c ? (c.spill ? { ...c, spill: { ...c.spill } } : { ...c }) : null);
 const cleanCell = c => { if (!c) return c; if (c.spill === undefined) delete c.spill; return c; };
 
 export class Doc {
@@ -24,7 +24,7 @@ export class Doc {
   // run(label, fn): everything fn does is one undo step. Nested calls join the outer step.
   run(label, fn, opts = {}) {
     if (this.tx) return fn();
-    this.tx = { label, entries: [], touched: new Map(), structural: false, sel: opts.sel || null };
+    this.tx = { label, entries: [], structural: false, sel: opts.sel || null };
     let res;
     try { res = fn(); } catch (e) { const t = this.tx; this.tx = null; this._undoEntries(t); throw e; }
     const t = this.tx; this.tx = null;
@@ -33,10 +33,16 @@ export class Doc {
   }
   _commit(t, opts = {}) {
     if (t.structural) { this.calc.rebuild(); this.calc.recalc([], true); }
-    else this.calc.update([...t.touched.values()]);
+    else this.calc.update(this._touchedList(t));
     this.undoStack.push(t); if (this.undoStack.length > this.maxHistory) this.undoStack.shift();
     this.redoStack.length = 0; this.dirty = true;
     this.emit({ type: opts.type || (t.structural ? 'structure' : 'cells'), tx: t });
+  }
+  // The distinct cells a step wrote, derived from its entries instead of kept as a second record per cell.
+  _touchedList(t) {
+    const seen = new Set(), out = [];
+    for (const e of t.entries) { if (e.t !== 'c') continue; const k = e.sheet.id * 17179869184 + e.r * MAXC + e.c; if (!seen.has(k)) { seen.add(k); out.push([e.sheet, e.r, e.c]); } }
+    return out;
   }
   _undoEntries(t) {
     for (let i = t.entries.length - 1; i >= 0; i--) {
@@ -58,7 +64,7 @@ export class Doc {
     this._afterReplay(t); return true;
   }
   _afterReplay(t) {
-    if (t.structural) { this.calc.rebuild(); this.calc.recalc([], true); } else this.calc.update([...t.touched.values()]);
+    if (t.structural) { this.calc.rebuild(); this.calc.recalc([], true); } else this.calc.update(this._touchedList(t));
     this.dirty = true; this.emit({ type: t.structural ? 'structure' : 'cells', replay: true, tx: t });
   }
   get canUndo() { return this.undoStack.length > 0; }
@@ -69,7 +75,7 @@ export class Doc {
   setCellRaw(sheet, r, c, cell) {
     const t = this.tx; const old = sheet.cells.get(r * MAXC + c);
     if (cell && (cell.v === undefined || cell.v === null) && cell.f === undefined && cell.s === undefined) cell = null;
-    if (t) { t.entries.push({ t: 'c', sheet, r, c, before: clone(old), after: clone(cell) }); t.touched.set(sheet.id + ':' + keyOf(r, c), [sheet, r, c]); }
+    if (t) { t.entries.push({ t: 'c', sheet, r, c, before: clone(old), after: clone(cell) }); }
     sheet.putCell(r, c, cell ? cleanCell(cell) : null);
   }
   // A chart edit has no formula dependencies. Save only that object's state.

@@ -6,6 +6,7 @@ import { Workbook, keyOf } from './model.js';
 import { compile, offsetFormula } from './parser.js';
 import { MAXC, MAXR, E, errFromCode, colIndex, parseRange, parseCell } from './values.js';
 import { readCharts } from './xlsx-charts.js';
+import { isDateFormat } from './numfmt.js';
 
 const safeUrl = s => { const v = String(s || '').trim(); return /^(https?:\/\/|mailto:|tel:|#)/i.test(v) ? v : ''; };
 
@@ -48,6 +49,7 @@ export async function readXlsx(data, JSZip, opts = {}) {
   const theme = { ...DEFAULT_THEME };
   const th = await xml('xl/theme/theme1.xml');
   if (th) { const cs = findDeep(th, 'clrScheme'); if (cs) for (const e of cs.c) { const v = e.c[0]; if (v) { const hx = String(v.a.val || v.a.lastClr || '').toUpperCase(); theme[e.n] = /^[0-9A-F]{6}$/.test(hx) ? hx : theme[e.n]; } if (v && v.n === 'sysClr' && v.a.lastClr) theme[e.n] = v.a.lastClr.toUpperCase(); } }
+  wb.theme = theme; // table styles use the accent colours
   const color = el => {
     if (!el) return null;
     if (el.a.rgb) { const hx = el.a.rgb.slice(-6).toUpperCase(); return /^[0-9A-F]{6}$/.test(hx) ? '#' + hx : null; }
@@ -112,12 +114,14 @@ export async function readXlsx(data, JSZip, opts = {}) {
   }
   const bv = kid(kid(wbx, 'bookViews'), 'workbookView'); if (bv && bv.a.activeTab) wb.active = Math.min(+bv.a.activeTab, wb.sheets.length - 1);
   const needCalc = [], filters = [];
+  const notes = [], protectedSheets = [], richText = { found: /<r>\s*<rPr/.test(await text('xl/sharedStrings.xml') || '') };
 
   for (const { sh, path } of sheets) {
     const heights = {};
     const sheetXml = await text(path); if (!sheetXml) continue;
     const root = parseXml(sheetXml);
     const sheetRels = await readRels(zip, path.replace(/([^/]+)$/, '_rels/$1.rels'), path.replace(/[^/]+$/, ''));
+    if (kid(root, 'sheetProtection')) protectedSheets.push(sh.name);
     // sheet properties
     const pr = kid(root, 'sheetPr'); const tc = pr && kid(pr, 'tabColor'); if (tc) sh.tabColor = color(tc);
     const sv = kid(kid(root, 'sheetViews'), 'sheetView');
@@ -206,6 +210,13 @@ export async function readXlsx(data, JSZip, opts = {}) {
         if (body.trim()) sh.notes.set(keyOf(g.r, g.c), author ? { text: body, author } : { text: body });
       }
     }
+    // Excel Tables: the range, header and total rows, and the style. Structured references like Sales[Qty] resolve against these.
+    for (const tp of await readRelsOfType(zip, path.replace(/([^/]+)$/, '_rels/$1.rels'), path.replace(/[^/]+$/, ''), 'table')) {
+      const tx = await xml(tp); if (!tx || tx.n !== 'table') continue;
+      const g = parseRange(tx.a.ref || ''); const name = tx.a.displayName || tx.a.name; if (!g || !name) continue;
+      const si = kid(tx, 'tableStyleInfo');
+      wb.tables.set(name.toUpperCase(), { name, sheet: sh.id, r1: g.r1, c1: g.c1, r2: g.r2, c2: g.c2, headers: tx.a.headerRowCount !== '0', totals: +(tx.a.totalsRowCount || 0) > 0, style: si && si.a.name || '', opts: si ? { rows: si.a.showRowStripes === '1', cols: si.a.showColumnStripes === '1', first: si.a.showFirstColumn === '1', last: si.a.showLastColumn === '1' } : null });
+    }
     // data validation
     for (const dv of kids(kid(root, 'dataValidations'), 'dataValidation')) {
       const ranges = (dv.a.sqref || '').split(/\s+/).map(parseRange).filter(Boolean);
@@ -260,6 +271,18 @@ export async function readXlsx(data, JSZip, opts = {}) {
     wb.names.set((scope ? scope.id + ':' : '') + nm.toUpperCase(), { name: nm, ref, sheet: scope ? scope.id : null });
   }
   if (!wb.sheets.length) wb.addSheet('Sheet1');
+  // Workbooks from old Mac Excel count dates from 1904. Daftar counts from 1900, so move date cells by the 1,462 day difference.
+  if (wb.props.date1904) {
+    const isDate = new Map();
+    for (const sh of wb.sheets) for (const [k, cell] of sh.cells) {
+      if (typeof cell.v !== 'number' || cell.of) continue;
+      const r = Math.floor(k / MAXC), sid = sh.styleAt(r, k - r * MAXC); let d = isDate.get(sid);
+      if (d === undefined) { const nf = wb.styles.get(sid).nf; d = !!nf && isDateFormat(nf); isDate.set(sid, d); }
+      if (d) cell.v += 1462;
+    }
+    wb.props.date1904 = false;
+    notes.push({ en: 'This workbook counted dates from 1904 (an older Mac Excel setting). Daftar moved the dates to the usual 1900 system so they show the same day.', ar: 'كان هذا الملف يحسب التواريخ من عام 1904 (إعداد قديم في Excel لنظام Mac). نقل دفتر التواريخ إلى النظام المعتاد من 1900 لتظهر بالأيام نفسها.' });
+  }
   doc.calc.rebuild();
   // evaluate formulas that came without cached values, plus volatile ones
   if (needCalc.length) doc.calc.recalc(needCalc);
@@ -277,6 +300,17 @@ export async function readXlsx(data, JSZip, opts = {}) {
     f.cols[c] = { type: 'values', hide };
   }
   for (const sh of wb.sheets) if (sh.filter) sh.filter.hiddenRows = [...new Set(sh.filter.hiddenRows)];
+  // Things in the file that Daftar does not keep, so the person is told instead of finding out later.
+  const parts = Object.keys(zip.files);
+  const has = re => parts.some(p => re.test(p));
+  if (protectedSheets.length) notes.push({ en: 'Sheet protection is not kept (' + protectedSheets.join(', ') + '). The sheets are open for editing.', ar: 'لا تُحفظ حماية الأوراق (' + protectedSheets.join('، ') + '). الأوراق مفتوحة للتحرير.' });
+  if (has(/^xl\/pivotTables\//)) notes.push({ en: 'PivotTables become plain cells with their last values.', ar: 'تتحول الجداول المحورية إلى خلايا عادية بآخر قيمها.' });
+  if (has(/^xl\/vbaProject\.bin$/)) notes.push({ en: 'Macros (VBA) are not kept and will not run.', ar: 'لا تُحفظ وحدات الماكرو (VBA) ولن تعمل.' });
+  if (has(/^xl\/threadedComments\//)) notes.push({ en: 'Threaded comments are kept as plain notes.', ar: 'تُحفظ التعليقات المتسلسلة كملاحظات نصية عادية.' });
+  if (has(/^xl\/externalLinks\//)) notes.push({ en: 'Links to other workbooks keep their last values and no longer update.', ar: 'تحتفظ الروابط إلى مصنفات أخرى بآخر قيمها ولا تتحدث بعد الآن.' });
+  if (has(/^xl\/slicers\//)) notes.push({ en: 'Slicers are not kept.', ar: 'لا تُحفظ مقسّمات البيانات.' });
+  if (richText.found) notes.push({ en: 'Text with mixed fonts or colours inside one cell is shown in the cell\'s single style.', ar: 'النص المختلف الخطوط أو الألوان داخل خلية واحدة يظهر بنمط الخلية الواحد.' });
+  doc.importNotes = notes;
   doc.undoStack.length = 0; doc.dirty = false;
   return doc;
 }

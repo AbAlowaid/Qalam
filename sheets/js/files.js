@@ -6,9 +6,9 @@ import { writeXlsx } from './engine/xlsx-write.js';
 import { decodeBytes, parseCsv, toCsv } from './engine/csv.js';
 import { toJSON, fromJSON } from './engine/serialize.js';
 import { MAXC, MAXR } from './engine/values.js';
-import { t } from './i18n.js';
-import { toast } from './ui-kit.js';
-import { download, baseName } from './util.js';
+import { t, isAr } from './i18n.js';
+import { toast, dialog } from './ui-kit.js';
+import { download, baseName, el } from './util.js';
 import { deleteDoc, saveDoc, newId } from './store.js';
 
 const need = () => { if (!window.JSZip) throw new Error('JSZip missing'); return window.JSZip; };
@@ -27,6 +27,12 @@ export function docFromMatrix(rows, name) {
   doc.calc.rebuild(); doc.calc.recalc([], true); return doc;
 }
 
+// What the file held that Daftar does not keep, said plainly right after opening.
+function importNotice(name, notes) {
+  const list = () => dialog({ icon: 'info', title: t('About this file', 'عن هذا الملف'), body: el('div', { class: 'consent' }, el('p', { text: t('“' + name + '” opened. Some things in it are handled differently:', 'تم فتح «' + name + '». بعض ما فيه يُعامل بشكل مختلف:') }), el('ul', { class: 'consent-list' }, ...notes.map(n => el('li', { text: isAr() ? n.ar : n.en })))), buttons: [{ label: t('OK', 'حسناً'), primary: true }] });
+  toast(t('Opened ' + name + '. ' + notes.length + (notes.length === 1 ? ' thing is handled differently.' : ' things are handled differently.'), 'تم فتح ' + name + '. ' + notes.length + ' من العناصر تُعامل بشكل مختلف.'), { ms: 9000, action: { label: t('Details', 'التفاصيل'), run: list } });
+}
+
 export async function importFile(app, file) {
   const ext = (/\.([a-z0-9]+)$/i.exec(file.name) || [, ''])[1].toLowerCase(); const name = baseName(file.name);
   const busy = toast(t('Opening ' + file.name + '…', 'جارٍ فتح ' + file.name + '…'), { ms: 60000 });
@@ -43,7 +49,10 @@ export async function importFile(app, file) {
     app.loadDocument(doc, { id: newId(), name, source, created: Date.now() });
     app.meta.saved = false;
     app.persist();
-    app.showEditor && app.showEditor(); toast(t('Opened ' + name, 'تم فتح ' + name), { ms: 1800 }); return true;
+    app.showEditor && app.showEditor();
+    if (doc.importNotes && doc.importNotes.length) importNotice(name, doc.importNotes);
+    else toast(t('Opened ' + name, 'تم فتح ' + name), { ms: 1800 });
+    return true;
   } catch (err) {
     busy.remove(); console.error(err);
     toast(t('Could not open this file. It may be damaged or password-protected.', 'تعذّر فتح هذا الملف. قد يكون تالفاً أو محمياً بكلمة مرور.'), { kind: 'bad', ms: 6000 }); return false;

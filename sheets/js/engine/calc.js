@@ -23,7 +23,7 @@ export class Calc {
     this.wb = wb; wb.calc = this;
     this.formulas = new Map();     // address "sheetId:key" -> entry
     this.pointDeps = new Map();    // "lname!key" -> Set(entry)
-    this.rangeDeps = new Map();    // lname -> Array<{r1,c1,r2,c2,entry}>
+    this.rangeDeps = new Map();    // lname -> { groups: key -> {r1,c1,r2,c2,entries:Set}, cols: col -> group[], wide: group[] }; formulas sharing a range share one group
     this.volatile = new Set();
     this.spillers = new Set();
     this.nameUsers = new Set();    // entries that use a defined name / table reference
@@ -39,7 +39,7 @@ export class Calc {
   unregister(a) {
     const e = this.formulas.get(a); if (!e) return;
     for (const k of e.points) { const s = this.pointDeps.get(k); if (s) { s.delete(e); if (!s.size) this.pointDeps.delete(k); } }
-    for (const [ln, rec] of e.ranges) { const arr = this.rangeDeps.get(ln); if (arr) { const i = arr.indexOf(rec); if (i >= 0) arr.splice(i, 1); } }
+    for (const [ln, g] of e.ranges) this.dropFromGroup(ln, g, e);
     this.volatile.delete(e); this.nameUsers.delete(e); this.spillers.delete(e);
     this.formulas.delete(a);
   }
@@ -50,7 +50,7 @@ export class Calc {
     if (!cell || cell.f === undefined) return null;
     const e = { sheet, r, c, cell, points: [], ranges: [], key: keyOf(r, c) };
     this.formulas.set(a, e);
-    const comp = compile(cell.f);
+    const comp = compile(cell.f); e.comp = comp; e.src = cell.f; // kept on the entry: the shared cache is bounded and would re-parse on every pass
     if (comp.ast) this.collectDeps(e, comp.ast, sheet, 0);
     if (comp.volatile) this.volatile.add(e);
     return e;
@@ -75,14 +75,53 @@ export class Calc {
   addDep(e, sheetName, r1, c1, r2, c2, kind) {
     const ln = lname(sheetName);
     if (r1 === r2 && c1 === c2) { const k = ln + '!' + keyOf(r1, c1); let s = this.pointDeps.get(k); if (!s) this.pointDeps.set(k, s = new Set()); s.add(e); e.points.push(k); }
-    else { const rec = { r1, c1, r2, c2, entry: e }; let arr = this.rangeDeps.get(ln); if (!arr) this.rangeDeps.set(ln, arr = []); arr.push(rec); e.ranges.push([ln, rec]); }
+    else {
+      let idx = this.rangeDeps.get(ln); if (!idx) this.rangeDeps.set(ln, idx = { groups: new Map(), cols: new Map(), wide: [] });
+      const key = r1 + ',' + c1 + ',' + r2 + ',' + c2; let g = idx.groups.get(key);
+      if (!g) {
+        g = { key, r1, c1, r2, c2, entries: new Set() }; idx.groups.set(key, g);
+        if (c2 - c1 > 32) idx.wide.push(g); else for (let c = c1; c <= c2; c++) { let a = idx.cols.get(c); if (!a) idx.cols.set(c, a = []); a.push(g); }
+      }
+      if (!g.entries.has(e)) { g.entries.add(e); e.ranges.push([ln, g]); }
+    }
+  }
+
+  dropFromGroup(ln, g, e) {
+    g.entries.delete(e); if (g.entries.size) return;
+    const idx = this.rangeDeps.get(ln); if (!idx) return;
+    idx.groups.delete(g.key);
+    const pull = a => { const i = a.indexOf(g); if (i >= 0) a.splice(i, 1); return a; };
+    if (g.c2 - g.c1 > 32) pull(idx.wide); else for (let c = g.c1; c <= g.c2; c++) { const a = idx.cols.get(c); if (a && !pull(a).length) idx.cols.delete(c); }
+  }
+
+  // Range groups that contain a cell, and the same for a whole batch of edited cells (one pass over the groups).
+  groupsAt(sheet, r, c, out = new Set()) {
+    const idx = this.rangeDeps.get(lname(sheet.name)); if (!idx) return out;
+    const a = idx.cols.get(c); if (a) for (const g of a) if (r >= g.r1 && r <= g.r2) out.add(g);
+    for (const g of idx.wide) if (r >= g.r1 && r <= g.r2 && c >= g.c1 && c <= g.c2) out.add(g);
+    return out;
+  }
+  groupsHit(sources) {
+    const per = new Map(), out = new Set();
+    for (const [sh, r, c] of sources) { const ln = lname(sh.name); let m = per.get(ln); if (!m) per.set(ln, m = new Map()); let rows = m.get(c); if (!rows) m.set(c, rows = []); rows.push(r); }
+    for (const [ln, cols] of per) {
+      const idx = this.rangeDeps.get(ln); if (!idx) continue;
+      for (const rows of cols.values()) rows.sort((x, y) => x - y);
+      for (const g of idx.groups.values()) {
+        for (const [c, rows] of cols) {
+          if (c < g.c1 || c > g.c2) continue;
+          let lo = 0, hi = rows.length; while (lo < hi) { const m = (lo + hi) >> 1; if (rows[m] < g.r1) lo = m + 1; else hi = m; }
+          if (lo < rows.length && rows[lo] <= g.r2) { out.add(g); break; }
+        }
+      }
+    }
+    return out;
   }
 
   dependentsOf(sheet, r, c) {
     const ln = lname(sheet.name); const out = new Set();
     const p = this.pointDeps.get(ln + '!' + keyOf(r, c)); if (p) for (const e of p) out.add(e);
-    const arr = this.rangeDeps.get(ln);
-    if (arr) for (const g of arr) if (r >= g.r1 && r <= g.r2 && c >= g.c1 && c <= g.c2) out.add(g.entry);
+    for (const g of this.groupsAt(sheet, r, c)) for (const e of g.entries) out.add(e);
     return out;
   }
 
@@ -173,9 +212,13 @@ export class Calc {
     if (!(ref instanceof RangeRef)) return new XlArray(1, 1, [ref]);
     let g = ref;
     if (ref.rows * ref.cols > 2000000) { g = this.clamp(ref); if (!g) return new XlArray(1, 1, [null]); }
+    // Within one recalculation pass a large range reads the same values every time, so many formulas can share one array.
+    const key = this.arrCache && g.rows * g.cols >= 512 ? g.sheet.id + ':' + g.r1 + ':' + g.c1 + ':' + g.r2 + ':' + g.c2 : null;
+    if (key) { const hit = this.arrCache.get(key); if (hit) return hit; }
     const a = new XlArray(g.rows, g.cols);
     const sh = g.sheet;
     for (let r = 0; r < g.rows; r++) for (let c = 0; c < g.cols; c++) a.data[r * g.cols + c] = this.cellValue(sh, g.r1 + r, g.c1 + c);
+    if (key) this.arrCache.set(key, a);
     return a;
   }
 
@@ -355,7 +398,7 @@ export class Calc {
     this.evaluating.add(cell);
     let res;
     try {
-      const cp = compile(cell.f);
+      const cp = e.src === cell.f && e.comp ? e.comp : compile(cell.f);
       if (!cp.ast) res = new XlError('#NAME?', cp.error ? cp.error.message : 'Bad formula');
       else {
         const ctx = new Ctx(this, sheet, r, c, null);
@@ -431,14 +474,16 @@ export class Calc {
     let nodes;
     while (round++ < 12) {
       nodes = this.closure(src, all && round === 1);
+      this.arrCache = new Map();
       this.circular = false;
       for (const e of nodes.order) this.dirty.add(e.cell);
       for (const e of nodes.cyc) { e.cell.v = E.CIRC; this.dirty.delete(e.cell); }
       for (const e of nodes.order) { if (this.dirty.has(e.cell)) this.evalEntry(e); }
-      this.dirty.clear();
+      this.dirty.clear(); this.arrCache = null;
       if (!this.changed.length) break;
       src = this.changed; this.changed = [];
     }
+    this.arrCache = null;
   }
 
   closure(sources, all) {
@@ -447,31 +492,44 @@ export class Calc {
     const add = e => { if (!visited.has(e)) { visited.add(e); queue.push(e); indeg.set(e, 0); } };
     if (all) for (const e of this.formulas.values()) add(e);
     for (const e of this.volatile) add(e);
-    for (const e of this.formulas.values()) if (e.cell.spill && !visited.has(e)) { /* spills re-evaluate only when their inputs change */ }
     const edge = (u, v) => { let s = edges.get(u); if (!s) edges.set(u, s = new Set()); if (!s.has(v)) { s.add(v); indeg.set(v, (indeg.get(v) || 0) + 1); } };
+    // A range read by many formulas is one node in the graph: its cells point at it and it points at the formulas.
+    const gnodes = new Map();
+    const gnode = g => { let n = gnodes.get(g); if (!n) { n = { group: g }; gnodes.set(g, n); add(n); } return n; };
     for (const [sh, r, c] of sources) {
       const own = this.formulas.get(this.addr(sh, r, c)); if (own) add(own);
       for (const sp of this.spillers) if (sp.sheet === sh && r >= sp.r && c >= sp.c && r <= sp.cell.spill.r2 && c <= sp.cell.spill.c2 && !(r === sp.r && c === sp.c)) add(sp);
-      for (const d of this.dependentsOf(sh, r, c)) add(d);
+      const p = this.pointDeps.get(lname(sh.name) + '!' + keyOf(r, c)); if (p) for (const d of p) add(d);
+      if (sources.length <= 16) for (const g of this.groupsAt(sh, r, c)) gnode(g);
     }
+    if (sources.length > 16) for (const g of this.groupsHit(sources)) gnode(g);
     if (this.nameDirty) { for (const e of this.nameUsers) add(e); this.nameDirty = false; }
     // BFS over dependents of each node (and of its spilled cells)
+    const visit = (u, r, c) => {
+      const p = this.pointDeps.get(lname(u.sheet.name) + '!' + keyOf(r, c));
+      if (p) for (const d of p) { if (d === u) { edge(u, u); continue; } add(d); edge(u, d); }
+      for (const g of this.groupsAt(u.sheet, r, c)) {
+        if (g.entries.has(u)) { // a formula inside its own range is circular; the other readers still depend on it
+          edge(u, u); for (const d of g.entries) if (d !== u) { add(d); edge(u, d); }
+        } else { const n = gnode(g); edge(u, n); }
+      }
+    };
     for (let qi = 0; qi < queue.length; qi++) {
       const u = queue[qi];
-      const deps = this.dependentsOf(u.sheet, u.r, u.c);
-      if (u.cell.spill) { const sp = u.cell.spill; for (let r = u.r; r <= sp.r2; r++) for (let c = u.c; c <= sp.c2; c++) if (r !== u.r || c !== u.c) for (const d of this.dependentsOf(u.sheet, r, c)) deps.add(d); }
-      for (const d of deps) { if (d === u) { /* self reference */ edge(u, u); continue; } add(d); edge(u, d); }
+      if (u.group) { for (const d of u.group.entries) { add(d); edge(u, d); } continue; }
+      visit(u, u.r, u.c);
+      if (u.cell.spill) { const sp = u.cell.spill; for (let r = u.r; r <= sp.r2; r++) for (let c = u.c; c <= sp.c2; c++) if (r !== u.r || c !== u.c) visit(u, r, c); }
     }
     // Kahn
-    const order = [], ready = [];
+    const order = [], ready = []; let done = 0;
     for (const e of visited) if (!indeg.get(e)) ready.push(e);
     const deg = new Map(indeg);
     for (let i = 0; i < ready.length; i++) {
-      const u = ready[i]; order.push(u);
+      const u = ready[i]; done++; if (!u.group) order.push(u);
       const s = edges.get(u); if (!s) continue;
       for (const v of s) { const d = deg.get(v) - 1; deg.set(v, d); if (d === 0) ready.push(v); }
     }
-    const cyc = []; if (order.length < visited.size) for (const e of visited) if (deg.get(e) > 0) cyc.push(e);
+    const cyc = []; if (done < visited.size) for (const e of visited) if (deg.get(e) > 0 && !e.group) cyc.push(e);
     return { order, cyc };
   }
 
@@ -482,7 +540,7 @@ export class Calc {
 
   // Rebuild all registrations from scratch (after sheet rename, names change, or a bulk load).
   rebuild() {
-    this.formulas.clear(); this.pointDeps.clear(); this.rangeDeps.clear(); this.volatile.clear(); this.nameUsers.clear(); this.spillers.clear();
+    this.arrCache = null; this.formulas.clear(); this.pointDeps.clear(); this.rangeDeps.clear(); this.volatile.clear(); this.nameUsers.clear(); this.spillers.clear();
     for (const sh of this.wb.sheets) for (const [k, cell] of sh.cells) { if (cell.f !== undefined && !cell.of) { const r = Math.floor(k / MAXC); this.register(sh, r, k - r * MAXC, cell); } }
   }
 }

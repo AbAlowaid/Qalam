@@ -2,6 +2,7 @@
 // Handles freeze panes, right-to-left sheets (mirrored), zoom, merged cells, text overflow, wrapping,
 // borders, conditional formats, selection, and custom scrollbars.
 import { sheetIsDark } from './i18n.js';
+import { tablePart, tableLook } from './table-style.js';
 import { MAXR, MAXC, colName, E, isErr } from './engine/values.js';
 import { rangeContains } from './engine/model.js';
 import { makeCF } from './cf.js';
@@ -25,7 +26,7 @@ export class Grid {
     this.W = 0; this.H = 0; this.dpr = 1; this.sheet = null;
     this.sel = { ranges: [{ r1: 0, c1: 0, r2: 0, c2: 0 }], active: { r: 0, c: 0 }, anchor: { r: 0, c: 0 } };
     this.copyRange = null; this.refHighlights = []; this.dragPreview = null; this.hover = null;
-    this.measureCache = new Map(); this.colors = {}; this.objects = new Map(); this.cfx = null; this.editing = null;
+    this.tables = []; this._tblCache = new WeakMap(); this.measureCache = new Map(); this.colors = {}; this.objects = new Map(); this.cfx = null; this.editing = null;
     this.invalidate = raf(() => this.render());
     this.readTheme();
     new ResizeObserver(() => this.resize()).observe(host);
@@ -191,6 +192,7 @@ export class Grid {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, H);
     this.cfx = makeCF(this.doc, sheet);
+    this.tables = [...this.doc.wb.tables.values()].filter(t => t.sheet === sheet.id); if (!this._tblCache || this._tblSheet !== sheet || this._tblVer !== this.doc.wb.tables.size + ':' + this.colors.dark) { this._tblCache = new WeakMap(); this._tblSheet = sheet; this._tblVer = this.doc.wb.tables.size + ':' + this.colors.dark; }
     this._frame = { merges: sheet.merges.filter(m => true), covered: new Map() };
     const z = this.z, f = this.frozen, fz = this.frozenSize();
     const hw = this.headW, hh = this.headH;
@@ -219,7 +221,20 @@ export class Grid {
     this.layoutMarks();
   }
 
-  styleOf(r, c) { return this.doc.wb.styles.get(this.sheet.styleAt(r, c)); }
+  styleOf(r, c) {
+    const st = this.doc.wb.styles.get(this.sheet.styleAt(r, c));
+    if (!this.tables || !this.tables.length) return st;
+    for (const t of this.tables) {
+      if (r < t.r1 || r > t.r2 || c < t.c1 || c > t.c2) continue;
+      const part = tablePart(t, r); if (!part) return st;
+      const look = tableLook(t, part, this.doc.wb.theme, this.colors.text); if (!look) return st;
+      let m = this._tblCache.get(st); if (!m) this._tblCache.set(st, m = new Map());
+      const key = t.name + '|' + part + '|' + this.colors.dark; let d = m.get(key);
+      if (!d) m.set(key, d = { ...st, bg: st.bg || look.bg, c: st.c || look.c, b: st.b || look.b });
+      return d;
+    }
+    return st;
+  }
   borderOf(st) {
     if (!st.bl && !st.br && !st.bt && !st.bb) return null;
     if (st._b) return st._b; const p = k => (st[k] ? JSON.parse(st[k]) : null);

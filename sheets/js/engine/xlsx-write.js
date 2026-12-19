@@ -82,7 +82,7 @@ export async function writeXlsx(doc, JSZip) {
 
   // ---- sheets ----
   const sheetFiles = []; const ctRows = [];
-  let drawingCount = 0, chartCount = 0, commentCount = 0; const media = [];
+  let drawingCount = 0, chartCount = 0, commentCount = 0, tableCount = 0; const media = []; const tableIdOf = new Map();
   for (let n = 0; n < wb.sheets.length; n++) {
     const sh = wb.sheets[n]; const rels = []; let relId = 0;
     const rows = new Map();
@@ -140,7 +140,9 @@ export async function writeXlsx(doc, JSZip) {
     xml += `<sheetFormatPr defaultRowHeight="${pxToPt(sh.rowSize.def)}" defaultColWidth="${pxToWidth(sh.colSize.def)}" customHeight="1"/>`;
     if (colsXml) xml += `<cols>${colsXml}</cols>`;
     xml += `<sheetData>${sd}</sheetData>`;
-    if (sh.filter) {
+    const tables = [...wb.tables.values()].filter(t => t.sheet === sh.id && tableColumns(sh, t, doc));
+    // A table carries its own filter buttons; a sheet filter over the same cells would clash with it in Excel.
+    if (sh.filter && !tables.some(t => !(t.r2 < sh.filter.r1 || t.r1 > sh.filter.r2 || t.c2 < sh.filter.c1 || t.c1 > sh.filter.c2))) {
       const f = sh.filter, end = Math.min(sh.extent().r, f.r2);
       xml += `<autoFilter ref="${rangeName(f.r1, f.c1, f.r2, f.c2)}">`;
       for (const [column, rule] of Object.entries(f.cols || {})) {
@@ -194,6 +196,18 @@ export async function writeXlsx(doc, JSZip) {
       rels.push(`<Relationship Id="${cid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="../comments${c}.xml"/>`, `<Relationship Id="${vid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing" Target="../drawings/vmlDrawing${c}.vml"/>`);
       xml += `<legacyDrawing r:id="${vid}"/>`;
     }
+    if (tables.length) {
+      let parts = '';
+      for (const t of tables) {
+        const id = ++tableCount; tableIdOf.set(t, id);
+        const nm = t.name.replace(/[^\p{L}\p{N}_.]/gu, '_').replace(/^(?=\d)/, '_');
+        const cols = tableColumns(sh, t, doc); const ref = rangeName(t.r1, t.c1, t.r2, t.c2); const o = t.opts || { rows: true };
+        zip.file(`xl/tables/table${id}.xml`, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<table xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" id="${id}" name="${escapeXml(nm)}" displayName="${escapeXml(nm)}" ref="${ref}"${t.headers ? '' : ' headerRowCount="0"'}${t.totals ? ' totalsRowCount="1"' : ' totalsRowShown="0"'}>${t.headers ? `<autoFilter ref="${rangeName(t.r1, t.c1, t.totals ? t.r2 - 1 : t.r2, t.c2)}"/>` : ''}<tableColumns count="${cols.length}">${cols.map((c, i) => `<tableColumn id="${i + 1}" name="${escapeXml(c)}"/>`).join('')}</tableColumns><tableStyleInfo name="${escapeXml(t.style || 'TableStyleMedium2')}" showFirstColumn="${o.first ? 1 : 0}" showLastColumn="${o.last ? 1 : 0}" showRowStripes="${o.rows ? 1 : 0}" showColumnStripes="${o.cols ? 1 : 0}"/></table>`);
+        const rid = 'rId' + (++relId); rels.push(`<Relationship Id="${rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/table" Target="../tables/table${id}.xml"/>`);
+        parts += `<tablePart r:id="${rid}"/>`;
+      }
+      xml += `<tableParts count="${tables.length}">${parts}</tableParts>`;
+    }
     xml += '</worksheet>';
     zip.file(`xl/worksheets/sheet${n + 1}.xml`, xml);
     if (rels.length) zip.file(`xl/worksheets/_rels/sheet${n + 1}.xml.rels`, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels.join('')}</Relationships>`);
@@ -219,9 +233,23 @@ export async function writeXlsx(doc, JSZip) {
     `<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>`, `<Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>`];
   for (let i = 1; i <= drawingCount; i++) ct.push(`<Override PartName="/xl/drawings/drawing${i}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>`);
   for (let i = 1; i <= commentCount; i++) ct.push(`<Override PartName="/xl/comments${i}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml"/>`);
+  for (let i = 1; i <= tableCount; i++) ct.push(`<Override PartName="/xl/tables/table${i}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml"/>`);
   for (let i = 1; i <= chartCount; i++) ct.push(`<Override PartName="/xl/charts/chart${i}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>`);
   zip.file('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">${ct.join('')}</Types>`);
   return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', compressionOptions: { level: 6 } });
+}
+
+// Column names of a table are its header cells, which Excel requires to be unique text. A table that cannot be written
+// that way is saved as a plain range instead of producing a file Excel has to repair.
+function tableColumns(sh, t, doc) {
+  const out = [], seen = new Set();
+  for (let c = t.c1; c <= t.c2; c++) {
+    if (!t.headers) { out.push('Column' + (c - t.c1 + 1)); continue; }
+    const cell = sh.getCell(t.r1, c); const v = cell ? cell.v : null;
+    if (typeof v !== 'string' || !v.trim() || cell.f !== undefined || seen.has(v.toLowerCase())) return null;
+    seen.add(v.toLowerCase()); out.push(v);
+  }
+  return out;
 }
 
 const FONT_MAP = { Plex: 'Calibri', 'IBM Plex Sans Arabic': 'Calibri' };
