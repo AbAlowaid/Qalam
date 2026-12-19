@@ -13,7 +13,7 @@ page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') er
 page.on('pageerror', e => errors.push('pageerror: ' + e.message));
 const ok = (name, cond, extra = '') => log.push(`${cond ? 'PASS' : 'FAIL'}  ${name} ${extra}`);
 const Q = fn => page.evaluate(fn);
-await page.goto(`http://localhost:${port}/index.html`);
+await page.goto(`http://localhost:${port}/pdf/index.html`);
 await page.waitForTimeout(600);
 await page.setInputFiles('#fileInput', 'tests/samples/sample1.pdf');
 await page.waitForSelector('.page-slot canvas'); await page.waitForTimeout(1500);

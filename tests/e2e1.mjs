@@ -8,7 +8,7 @@ const browser = await chromium.launch({ executablePath: '/home/dxgam/.cache/ms-p
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 page.on('console', m => { if (m.type() !== 'log') console.log('[console.' + m.type() + ']', m.text()); });
 page.on('pageerror', e => console.log('[pageerror]', e.message, e.stack?.split('\n')[1]));
-await page.goto(`http://localhost:${port}/index.html`);
+await page.goto(`http://localhost:${port}/pdf/index.html`);
 await page.waitForTimeout(800);
 await page.screenshot({ path: SP + 'e2e-empty.png' });
 await page.setInputFiles('#fileInput', 'tests/samples/sample1.pdf');

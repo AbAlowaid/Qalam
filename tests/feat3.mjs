@@ -14,7 +14,7 @@ page.on('console', m => { if (['error', 'warning'].includes(m.type())) errs.push
 page.on('pageerror', e => errs.push('pageerror ' + e.message));
 const ok = (n, c, x = '') => { log.push(`${c ? 'PASS' : 'FAIL'}  ${n} ${x}`); };
 process.on('uncaughtException', e => { console.log(log.join('\n')); console.log('CRASH', e.message); process.exit(1); });
-await page.goto(`http://localhost:${port}/index.html`);
+await page.goto(`http://localhost:${port}/pdf/index.html`);
 await page.setInputFiles('#fileInput', 'tests/samples/sample1.pdf');
 await page.waitForSelector('.page-slot canvas'); await page.waitForTimeout(1200);
 await page.selectOption('#zoomSelect', 'fitp'); await page.waitForTimeout(800);

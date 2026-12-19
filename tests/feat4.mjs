@@ -15,7 +15,7 @@ const errs = [], log = [];
 page.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
 page.on('pageerror', e => errs.push('pageerror ' + e.message));
 const ok = (n, c, x = '') => log.push(`${c ? 'PASS' : 'FAIL'}  ${n} ${x}`);
-await page.goto(`http://localhost:${port}/index.html`);
+await page.goto(`http://localhost:${port}/pdf/index.html`);
 await page.setInputFiles('#fileInput', SP + 'feat4-ar.pdf');
 await page.waitForSelector('.page-slot canvas'); await page.waitForTimeout(1500);
 const find = async q => { await page.fill('#findInput', q); await page.waitForTimeout(900); return page.evaluate(() => ({ count: document.getElementById('findCount').textContent, marks: document.querySelectorAll('.find-hit').length, cur: document.querySelectorAll('.find-hit.cur').length })); };

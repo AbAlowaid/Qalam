@@ -14,7 +14,7 @@ page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') er
 page.on('pageerror', e => errors.push('pageerror: ' + e.message));
 page.on('request', r => reqs.add(new URL(r.url()).origin));
 const ok = (name, cond, extra = '') => { log.push(`${cond ? 'PASS' : 'FAIL'}  ${name} ${extra}`); };
-await page.goto(`http://localhost:${port}/index.html`);
+await page.goto(`http://localhost:${port}/pdf/index.html`);
 await page.waitForTimeout(600);
 
 // ---- empty state

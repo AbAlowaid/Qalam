@@ -987,3 +987,7 @@ kbd { min-width: 26px; padding: 4px 8px; text-align: center; font: 600 12px/1.1 
   .find-row .find-input { font-size: 16px; }
   #replaceRow { gap: 4px; }
 }
+
+/* The logo links back to the Warraq home page. */
+a.brand { color: inherit; text-decoration: none; }
+a.brand:hover { background: var(--paper-2); }

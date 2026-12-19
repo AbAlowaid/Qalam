@@ -9,7 +9,7 @@ const { server, port } = await serve();
 const browser = await chromium.launch({ executablePath: '/home/dxgam/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome', args: ['--no-sandbox'] });
 const errs = [], log = [];
 const ok = (n, c, x = '') => log.push(`${c ? 'PASS' : 'FAIL'}  ${n} ${x}`);
-const url = `http://localhost:${port}/index.html`;
+const url = `http://localhost:${port}/pdf/index.html`;
 const watch = p => { p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); }); p.on('pageerror', e => errs.push(e.message)); };
 const open = async p => { await p.setInputFiles('#fileInput', 'tests/samples/sample1.pdf'); await p.waitForSelector('.page-slot canvas'); await p.waitForTimeout(1100); };
 

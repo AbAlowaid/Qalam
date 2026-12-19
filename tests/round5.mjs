@@ -12,7 +12,7 @@ process.on('uncaughtException', e => { console.log(log.join('\n')); console.log(
 const ctx = await browser.newContext({ viewport: { width: 1360, height: 880 } });
 const page = await ctx.newPage();
 page.on('console', m => { if (['error', 'warning'].includes(m.type())) errors.push(m.text()); });
-await page.goto(`http://localhost:${port}/index.html`); await page.waitForTimeout(400);
+await page.goto(`http://localhost:${port}/pdf/index.html`); await page.waitForTimeout(400);
 await page.setInputFiles('#fileInput', 'tests/samples/sample1.pdf'); await page.waitForSelector('.page-slot canvas.ready'); await page.waitForTimeout(1200);
 
 // ---- thumbnails survive switching between tabs
@@ -96,7 +96,7 @@ await page.keyboard.press('Escape'); await ctx.close();
 {
   const m = await browser.newContext({ viewport: { width: 390, height: 780 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
   const p = await m.newPage();
-  await p.goto(`http://localhost:${port}/index.html`); await p.waitForTimeout(400);
+  await p.goto(`http://localhost:${port}/pdf/index.html`); await p.waitForTimeout(400);
   await p.setInputFiles('#fileInput', 'tests/samples/sample1.pdf'); await p.waitForSelector('.page-slot canvas.ready'); await p.waitForTimeout(900);
   await p.evaluate(() => { window.__focusLog = []; document.addEventListener('focusin', e => window.__focusLog.push((e.target.tagName || '') + (e.target.isContentEditable ? ':ce' : '') + (e.target.getAttribute && e.target.getAttribute('aria-hidden') ? ':proxy' : ''))); });
   await p.tap('[data-tool=text]'); await p.waitForTimeout(200);

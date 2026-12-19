@@ -9,7 +9,7 @@ const ctx = await browser.newContext({ viewport: { width: 390, height: 780 }, ha
 const page = await ctx.newPage();
 page.on('console', m => { if (m.type() !== 'log') console.log('[console.' + m.type() + ']', m.text()); });
 page.on('pageerror', e => console.log('[pageerror]', e.message));
-await page.goto(`http://localhost:${port}/index.html`);
+await page.goto(`http://localhost:${port}/pdf/index.html`);
 await page.waitForTimeout(500);
 await page.screenshot({ path: SP + 'e2e6-m-empty.png' });
 await page.setInputFiles('#fileInput', 'tests/samples/sample1.pdf');

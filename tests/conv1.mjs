@@ -11,7 +11,7 @@ const errs = [], log = [];
 page.on('console', m => { if (['error', 'warning'].includes(m.type())) errs.push(m.text()); });
 page.on('pageerror', e => errs.push('pageerror ' + e.message));
 const ok = (n, c, x = '') => log.push(`${c ? 'PASS' : 'FAIL'}  ${n} ${x}`);
-await page.goto(`http://localhost:${port}/index.html`);
+await page.goto(`http://localhost:${port}/pdf/index.html`);
 for (const f of ['en.docx', 'ar.docx', 'deck.pptx', 'book.xlsx', 't.md', 't.csv']) {
   await page.evaluate(() => { try { window.__qalam.releaseDocument && 0; } catch {} });
   await page.setInputFiles('#fileInput', SP + 'conv/' + f);

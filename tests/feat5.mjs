@@ -9,7 +9,7 @@ const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
 const errs = [], log = [];
 page.on('console', m => { if (m.type() === 'error') errs.push(m.text()); }); page.on('pageerror', e => errs.push(e.message));
 const ok = (n, c, x = '') => log.push(`${c ? 'PASS' : 'FAIL'}  ${n} ${x}`);
-await page.goto(`http://localhost:${port}/index.html`);
+await page.goto(`http://localhost:${port}/pdf/index.html`);
 ok('page numbers button disabled with no document', await page.$eval('#pageNumsBtn', b => b.disabled));
 await page.setInputFiles('#fileInput', 'tests/samples/sample1.pdf'); await page.waitForSelector('.page-slot canvas'); await page.waitForTimeout(1200);
 const nums = () => page.evaluate(() => Object.values(window.__qalam.state.objects).flat().filter(o => o.pageNum).map(o => o.text));

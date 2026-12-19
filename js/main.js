@@ -529,7 +529,7 @@ $('emptySample').addEventListener('click', async () => {
   const btn = $('emptySample');
   btn.disabled = true;
   try {
-    const response = await fetch('assets/field-notes.pdf');
+    const response = await fetch(new URL('../assets/field-notes.pdf', import.meta.url));
     if (!response.ok) throw new Error('sample');
     if (!state.pages.length) await openFile(new File([await response.blob()], 'AlUla.pdf', { type: 'application/pdf' }));
   } catch { toast(t('loadFailTitle'), { error: true }); }
@@ -598,6 +598,8 @@ import('./i18n.js').then(m => m.onLang(() => { syncPages(); renderThumbs(); }));
 lockPageZoom();
 registerWorker();
 onLaunchFiles(f => openAny(f));
+// A file handed over from the Warraq home page (installed app, "open with")
+if (new URLSearchParams(location.search).get('handoff')) import('../sheets/js/store.js').then(async s => { const h = await s.takeHandoff(); if (h && h.blob) { history.replaceState(null, '', location.pathname); openAny(new File([h.blob], h.name || 'file.pdf')); } }).catch(() => {});
 document.documentElement.classList.remove('boot');
 
 // Test hook: lets automated checks open a PDF without the file dialog.

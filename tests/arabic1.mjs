@@ -18,7 +18,7 @@ const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
 const errs = [], log = [];
 page.on('console', m => { if (m.type() === 'error') errs.push(m.text()); }); page.on('pageerror', e => errs.push(e.message));
 const ok = (n, c, x = '') => log.push(`${c ? 'PASS' : 'FAIL'}  ${n} ${c ? '' : x}`);
-await page.goto(`http://localhost:${port}/index.html`);
+await page.goto(`http://localhost:${port}/pdf/index.html`);
 const blocks = async file => {
   await page.setInputFiles('#fileInput', SP + file); await page.waitForSelector('.page-slot canvas'); await page.waitForTimeout(1500);
   return page.evaluate(async () => { const q = window.__qalam; const out = []; for (const p of q.state.pages) { const pv = q.viewer.pageViews.get(p.id); let n = 0; while (!pv.blocks && n++ < 60) await new Promise(r => setTimeout(r, 100)); out.push(...(pv.blocks || []).map(b => ({ text: b.text, corrupt: !!b.corrupt }))); } return out; });

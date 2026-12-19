@@ -9,7 +9,7 @@ const browser = await chromium.launch({ executablePath: '/home/dxgam/.cache/ms-p
 const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
 page.on('console', m => { if (m.type() !== 'log') console.log('[console.' + m.type() + ']', m.text()); });
 page.on('pageerror', e => console.log('[pageerror]', e.message, e.stack?.split('\n').slice(0,3).join(' | ')));
-await page.goto(`http://localhost:${port}/index.html`);
+await page.goto(`http://localhost:${port}/pdf/index.html`);
 await page.waitForTimeout(500);
 // Arabic UI + dark theme, empty state
 await page.click('#langBtn'); await page.click('#themeBtn');

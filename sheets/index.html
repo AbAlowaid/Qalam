@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en" dir="ltr" data-theme="light" data-tool="daftar" class="boot">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#FBF8F1">
+  <script>
+    // Apply the saved theme and language before the first paint. Shared with the other Warraq tools.
+    (function () {
+      var h = document.documentElement, get = function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } };
+      var theme = get('qalam.theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      var lang = get('qalam.lang') || ((navigator.language || 'en').toLowerCase().indexOf('ar') === 0 ? 'ar' : 'en');
+      h.setAttribute('data-theme', theme); h.lang = lang; h.dir = lang === 'ar' ? 'rtl' : 'ltr';
+      document.querySelector('meta[name=theme-color]').setAttribute('content', theme === 'dark' ? '#172226' : '#FBF8F1');
+      setTimeout(function () { h.classList.remove('boot'); }, 2500);
+    })();
+  </script>
+  <title>Daftar · Warraq</title>
+  <meta name="description" content="Daftar (دفتر) is a spreadsheet for Arabic and English. Open and save Excel files, write formulas, make charts. Everything stays on your device.">
+  <meta name="color-scheme" content="light dark">
+  <link rel="manifest" href="../manifest.webmanifest">
+  <link rel="icon" href="../icons/daftar.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="../css/warraq.css">
+  <link rel="stylesheet" href="css/daftar.css">
+  <script src="../vendor/jszip.min.js" defer></script>
+  <script type="module" src="js/main.js"></script>
+</head>
+<body>
+<a class="skip-link" href="#stage">Skip to the sheet</a>
+<noscript><p style="padding:24px">Daftar needs JavaScript to run.</p></noscript>
+<div id="app" class="app" data-view="home">
+  <header class="top" id="top"></header>
+  <nav class="menubar" id="menubar" aria-label="Menus"></nav>
+  <div class="toolbar" id="toolbar"></div>
+  <div class="fbar" id="fbar">
+    <div class="namebox"><input id="nameBox" class="name-in" type="text" spellcheck="false" autocomplete="off" dir="ltr" value="A1"><button id="nameDrop" class="tb name-drop" type="button" aria-label="Named ranges" aria-haspopup="menu"><svg class="ic" viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7.5 L10 12.5 L15 7.5"/></svg></button></div>
+    <button id="fxBtn" class="tb fx-btn" type="button"><svg class="ic" viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 16.5 C7.5 12.5 8.4 7 11.4 5.6 C12.3 5.2 13.2 5.2 13.7 5.6 M5.5 10.2 H11.2 M11.8 10.8 L15.8 16 M15.8 10.8 L11.8 16"/></svg></button>
+    <div class="fx-wrap"><div id="fbarUnder" class="ce-under" aria-hidden="true"></div><textarea id="fbarInput" class="ce-input" rows="1" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Formula bar"></textarea></div>
+    <button id="fxExpand" class="tb" type="button" aria-expanded="false"><svg class="ic" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7.5 L10 12.5 L15 7.5"/></svg></button>
+  </div>
+  <div class="work">
+    <main class="stage" id="stage" aria-label="Spreadsheet"></main>
+    <aside class="panel" id="panel" hidden aria-label="Panel"></aside>
+  </div>
+  <footer class="sheetbar" id="sheetbar"></footer>
+  <section class="home" id="home" aria-label="Daftar home"></section>
+  <div class="drop-veil" aria-hidden="true"><div><b>Drop a file to open it</b><small>.xlsx · .csv · .tsv</small></div></div>
+</div>
+</body>
+</html>

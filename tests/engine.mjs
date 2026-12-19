@@ -1,0 +1,40 @@
+// Daftar engine checks (no browser): node tests/engine.mjs
+import { createRequire } from 'module'; import assert from 'assert/strict';
+const require = createRequire(import.meta.url);
+const JSZip = require('../vendor/jszip.min.js');
+const { Doc } = await import('../sheets/js/engine/doc.js'); await import('../sheets/js/engine/doc-ops.js');
+const { formatValue } = await import('../sheets/js/engine/numfmt.js');
+const { writeXlsx } = await import('../sheets/js/engine/xlsx-write.js'); const { readXlsx } = await import('../sheets/js/engine/xlsx-read.js');
+const { parseCsv, decodeBytes } = await import('../sheets/js/engine/csv.js');
+let n = 0; const ok = (name, fn) => { fn(); n++; };
+
+const d = new Doc(); const sh = d.wb.sheets[0];
+const put = (a, t) => { const m = /([A-Z]+)(\d+)/.exec(a); d.setInput(sh, +m[2] - 1, m[1].charCodeAt(0) - 65, t); };
+const val = a => { const m = /([A-Z]+)(\d+)/.exec(a); const c = sh.getCell(+m[2] - 1, m[1].charCodeAt(0) - 65); return c ? c.v : null; };
+[10, 20, 30, 40, 50].forEach((v, i) => put('A' + (i + 1), String(v))); ['apple', 'banana', 'cherry', 'apple', 'date'].forEach((v, i) => put('B' + (i + 1), v));
+
+ok('arithmetic and precedence', () => { put('D1', '=-2^2'); put('D2', '=2^3^2'); put('D3', '="a"&1+2'); assert.equal(val('D1'), 4); assert.equal(val('D2'), 64); assert.equal(val('D3'), 'a3'); });
+ok('aggregates', () => { put('D1', '=SUM(A1:A5)'); put('D2', '=AVERAGE(A:A)'); put('D3', '=COUNTIF(B1:B5,"apple")'); put('D4', '=SUMIFS(A1:A5,B1:B5,"apple",A1:A5,">5")'); assert.deepEqual([val('D1'), val('D2'), val('D3'), val('D4')], [150, 30, 2, 50]); });
+ok('lookup', () => { put('D1', '=XLOOKUP("banana",B1:B5,A1:A5)'); put('D2', '=INDEX(A1:A5,MATCH("date",B1:B5,0))'); put('D3', '=VLOOKUP("cherry",B1:B5,1,FALSE)'); assert.deepEqual([val('D1'), val('D2'), val('D3')], [20, 50, 'cherry']); });
+ok('errors', () => { put('D1', '=1/0'); put('D2', '=IFERROR(1/0,"x")'); put('D3', '=NOPE(1)'); assert.equal(val('D1').code, '#DIV/0!'); assert.equal(val('D2'), 'x'); assert.equal(val('D3').code, '#NAME?'); });
+ok('dependencies recalculate', () => { put('D1', '=SUM(A1:A5)'); put('A1', '100'); assert.equal(val('D1'), 240); });
+ok('spill and block', () => { put('F1', '=SORT(A1:A5)'); assert.equal(val('F1'), 20); assert.equal(val('F5'), 100); put('F3', 'x'); assert.equal(val('F1').code, '#SPILL!'); });
+ok('LET and LAMBDA', () => { put('H1', '=LET(x,5,y,x*2,x+y)'); put('H2', '=LAMBDA(x,x*3)(4)'); assert.equal(val('H1'), 15); assert.equal(val('H2'), 12); });
+ok('cycles', () => { put('J1', '=J2+1'); put('J2', '=J1+1'); assert.equal(val('J1').code, '#CIRC!'); });
+ok('Arabic and Hijri helpers', () => { put('K1', '=SPELLNUMBER(1250.5,"ar","SAR")'); put('K2', '=HIJRIYEAR(DATE(2024,1,1))'); put('K3', '=HIJRIDATE(1445,6,19)-DATE(2024,1,1)'); assert.equal(val('K1'), 'فقط ألف ومئتان وخمسون ريالاً وخمسون هللةً لا غير'); assert.equal(val('K2'), 1445); assert.equal(val('K3'), 0); });
+ok('number formats', () => { const f = (v, c, o) => formatValue(v, c, o).text; assert.equal(f(1234567, '#,##0'), '1,234,567'); assert.equal(f(1234567, '0.00,,"M"'), '1.23M'); assert.equal(f(0.256, '0.0%'), '25.6%'); assert.equal(f(45292, 'yyyy-mm-dd'), '2024-01-01'); assert.equal(f(45292, '[$-hijri]dd/mm/yyyy'), '19/06/1445'); assert.equal(f(1.5, '# ?/?'), '1 1/2'); assert.equal(f(1234.5, '#,##0.00', { arabicDigits: true }), '١٬٢٣٤٫٥٠'); });
+ok('insert rows shifts references; undo restores', () => { put('M1', '=SUM(A1:A5)'); d.insertLines(sh, 'row', 1, 2); assert.equal(sh.getCell(0, 12).f, 'SUM(A1:A7)'); d.undo(); assert.equal(sh.getCell(0, 12).f, 'SUM(A1:A5)'); });
+ok('copy paste adjusts relative references', () => { put('N1', '=A1*2'); const p = d.copyPayload(sh, { r1: 0, c1: 13, r2: 0, c2: 13 }); d.pastePayload(sh, 4, 13, p); assert.equal(sh.getCell(4, 13).f, 'A5*2'); });
+ok('autofill series', () => { put('P1', '1'); put('P2', '2'); d.fillRange(sh, { r1: 0, c1: 15, r2: 1, c2: 15 }, { r1: 0, c1: 15, r2: 4, c2: 15 }, 'down'); assert.deepEqual([2, 3, 4].map(i => sh.getCell(i, 15).v), [3, 4, 5]); put('Q1', 'يناير'); d.fillRange(sh, { r1: 0, c1: 16, r2: 0, c2: 16 }, { r1: 0, c1: 16, r2: 2, c2: 16 }, 'down'); assert.equal(sh.getCell(2, 16).v, 'مارس'); });
+
+// xlsx round trip
+ok('xlsx round trip', async () => {});
+const style = d.wb.styles; d.styleRange(sh, [{ r1: 0, c1: 0, r2: 0, c2: 1 }], { b: true, bg: '#2F7D5B', nf: '#,##0.00' });
+sh.charts.push({ id: 'c', type: 'column', title: 'T', anchor: { r: 8, c: 8, dx: 0, dy: 0 }, w: 400, h: 240, series: [{ name: 'Sheet1!$A$1', cats: 'Sheet1!$B$1:$B$5', vals: 'Sheet1!$A$1:$A$5' }] });
+const bytes = await writeXlsx(d, JSZip); const back = await readXlsx(bytes, JSZip); const s2 = back.wb.sheets[0];
+assert.equal(s2.getCell(0, 3).f, 'SUM(A1:A5)'); assert.equal(s2.getCell(0, 3).v, 240); assert.equal(back.wb.styles.get(s2.styleAt(0, 0)).b, true); assert.equal(s2.charts.length, 1); assert.equal(s2.charts[0].series[0].vals, "Sheet1!$A$1:$A$5"); n++;
+
+// csv
+const csv = parseCsv('a;b;c\r\n1;"x;y";3\r\n'); assert.deepEqual(csv.rows, [['a', 'b', 'c'], ['1', 'x;y', '3']]); n++;
+assert.equal(decodeBytes(new Uint8Array([0xC7, 0xE1, 0xDA, 0xD1, 0xC8, 0xED, 0xC9, 0xC7, 0xC7, 0xC7, 0xC7, 0xC7, 0xC7, 0xC7, 0xC7, 0xC7, 0xC7, 0xC7])).startsWith('العربية'), true); n++;
+console.log(`engine: ${n} checks passed`);

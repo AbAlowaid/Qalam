@@ -1,0 +1,138 @@
+/* Warraq platform base: tokens, fonts and the controls every tool shares.
+   Each tool sets its own accent with [data-tool]. The look is paper and ink: warm sheets, a deep teal-navy text colour. */
+@font-face { font-family: "Warraq UI"; font-weight: 400; src: url(../fonts/plexar-400.ttf) format("truetype"); font-display: swap; }
+@font-face { font-family: "Warraq UI"; font-weight: 500; src: url(../fonts/plexar-500.ttf) format("truetype"); font-display: swap; }
+@font-face { font-family: "Warraq UI"; font-weight: 600; src: url(../fonts/plexar-600.ttf) format("truetype"); font-display: swap; }
+@font-face { font-family: "Warraq UI"; font-weight: 700; src: url(../fonts/plexar-700.ttf) format("truetype"); font-display: swap; }
+@font-face { font-family: "Warraq Display"; font-weight: 400; font-style: normal; src: url(../fonts/amiri-400.ttf) format("truetype"); font-display: swap; }
+@font-face { font-family: "Warraq Display"; font-weight: 400; font-style: italic; src: url(../fonts/amiri-400i.ttf) format("truetype"); font-display: swap; }
+@font-face { font-family: "Warraq Display"; font-weight: 700; font-style: normal; src: url(../fonts/amiri-700.ttf) format("truetype"); font-display: swap; }
+@font-face { font-family: "Warraq Display"; font-weight: 700; font-style: italic; src: url(../fonts/amiri-700i.ttf) format("truetype"); font-display: swap; }
+
+:root {
+  --paper: #FBF8F1; --paper-2: #F1ECE0; --paper-3: #E7E1D2; --desk: #E9E7E1; --raised: #FFFFFF;
+  --line: #DEDAD0; --line-strong: #928D81;
+  --ink: #17262E; --ink-2: #4B5B63; --ink-3: #6E7B81;
+  --accent: #BF3B24; --accent-ink: #FFFFFF; --accent-soft: rgba(191, 59, 36, 0.12); --accent-line: rgba(191, 59, 36, 0.45);
+  --focus: var(--accent);
+  --ok: #1E7A55; --warn: #A66A00; --bad: #B3261E;
+  --radius: 6px; --radius-lg: 12px; --radius-xl: 18px;
+  --shadow-1: 0 1px 2px rgba(23, 38, 46, 0.14), 0 2px 8px rgba(23, 38, 46, 0.08);
+  --shadow-2: 0 8px 28px rgba(23, 38, 46, 0.22), 0 2px 6px rgba(23, 38, 46, 0.1);
+  --ease: cubic-bezier(0.22, 0.7, 0.2, 1); --ease-io: cubic-bezier(0.45, 0, 0.2, 1);
+  --t1: 110ms; --t2: 190ms; --t3: 300ms;
+  --sat: env(safe-area-inset-top, 0px); --sab: env(safe-area-inset-bottom, 0px); --sal: env(safe-area-inset-left, 0px); --sar: env(safe-area-inset-right, 0px);
+  --font: "Warraq UI", "IBM Plex Sans Arabic", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --display: "Warraq Display", "Amiri", "Iowan Old Style", Georgia, serif;
+  --mono: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+[data-theme="dark"] {
+  --paper: #172226; --paper-2: #1F2D32; --paper-3: #283A40; --desk: #0E1517; --raised: #1B292E;
+  --line: #2B3C42; --line-strong: #7B8B8F;
+  --ink: #ECE7DA; --ink-2: #A5B1B3; --ink-3: #85959A;
+  --accent: #F07456; --accent-ink: #1A0D09; --accent-soft: rgba(240, 116, 86, 0.18); --accent-line: rgba(240, 116, 86, 0.55);
+  --ok: #4CC38A; --warn: #E3A33A; --bad: #FF8A80;
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.3);
+  --shadow-2: 0 8px 28px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.4);
+  color-scheme: dark;
+}
+/* One accent per tool. Each is a colour people already associate with that kind of document, tuned to sit on warm paper. */
+[data-tool="qalam"]  { --accent: #BF3B24; --accent-soft: rgba(191, 59, 36, 0.12); --accent-line: rgba(191, 59, 36, 0.45); }
+[data-tool="daftar"] { --accent: #1B7A53; --accent-ink: #FFFFFF; --accent-soft: rgba(27, 122, 83, 0.12); --accent-line: rgba(27, 122, 83, 0.5); }
+[data-tool="midad"]  { --accent: #2D5FA8; --accent-ink: #FFFFFF; --accent-soft: rgba(45, 95, 168, 0.12); --accent-line: rgba(45, 95, 168, 0.5); }
+[data-tool="minbar"] { --accent: #B8620A; --accent-ink: #FFFFFF; --accent-soft: rgba(184, 98, 10, 0.13); --accent-line: rgba(184, 98, 10, 0.5); }
+[data-theme="dark"][data-tool="qalam"]  { --accent: #F07456; --accent-ink: #1A0D09; --accent-soft: rgba(240, 116, 86, 0.18); --accent-line: rgba(240, 116, 86, 0.55); }
+[data-theme="dark"][data-tool="daftar"] { --accent: #4CC38A; --accent-ink: #06170F; --accent-soft: rgba(76, 195, 138, 0.16); --accent-line: rgba(76, 195, 138, 0.55); }
+[data-theme="dark"][data-tool="midad"]  { --accent: #7FAEF0; --accent-ink: #0A1626; --accent-soft: rgba(127, 174, 240, 0.17); --accent-line: rgba(127, 174, 240, 0.55); }
+[data-theme="dark"][data-tool="minbar"] { --accent: #F0A24A; --accent-ink: #241300; --accent-soft: rgba(240, 162, 74, 0.17); --accent-line: rgba(240, 162, 74, 0.55); }
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+html, body { margin: 0; }
+body { background: var(--paper); color: var(--ink); font: 400 14px/1.45 var(--font); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+h1, h2, h3, h4 { margin: 0; font-weight: 600; }
+p { margin: 0; }
+a { color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+button:focus:not(:focus-visible) { outline: none; }
+::selection { background: var(--accent-soft); }
+.skip-link { position: absolute; inset-inline-start: 8px; top: -60px; z-index: 1000; background: var(--ink); color: var(--paper); padding: 8px 14px; border-radius: var(--radius); }
+.skip-link:focus { top: 8px; }
+.ic { flex: none; display: block; }
+[hidden] { display: none !important; }
+
+/* ---- controls ---- */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 36px; padding: 0 14px;
+  background: var(--paper); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius);
+  font: 500 13.5px/1 var(--font); white-space: nowrap; text-decoration: none;
+  transition: background-color var(--t1) var(--ease), border-color var(--t1) var(--ease), color var(--t1) var(--ease), transform var(--t1) var(--ease), filter var(--t1) var(--ease), opacity var(--t2) var(--ease);
+}
+.btn:hover:not(:disabled) { background: var(--paper-2); }
+.btn:active:not(:disabled) { background: var(--paper-3); transform: translateY(1px); }
+.btn:disabled { opacity: 0.45; }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.btn.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(0.93); }
+.btn.primary:active:not(:disabled) { background: var(--accent); filter: brightness(0.85); }
+.btn.quiet { border-color: transparent; background: transparent; }
+.btn.quiet:hover:not(:disabled) { background: var(--paper-2); border-color: var(--line); }
+.btn.big { min-height: 48px; padding: 0 22px; font-size: 15px; border-radius: 8px; }
+.btn.small { min-height: 30px; padding: 0 10px; font-size: 13px; }
+.btn.icon { width: 36px; padding: 0; }
+.input, .select { min-height: 36px; padding: 0 10px; background: var(--raised); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius); font: 400 13.5px/1 var(--font); }
+.input:focus, .select:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
+textarea.input { padding: 8px 10px; line-height: 1.45; min-height: 72px; resize: vertical; }
+.kbd { font: 500 11.5px/1 var(--mono); padding: 3px 6px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; background: var(--paper-2); color: var(--ink-2); white-space: nowrap; }
+.muted { color: var(--ink-2); }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; font: 600 11.5px/1.3 var(--font); background: var(--accent-soft); color: var(--accent); }
+.chip.soon { background: var(--paper-3); color: var(--ink-2); }
+
+/* ---- menus & popovers ---- */
+.pop { position: fixed; z-index: 400; min-width: 200px; max-width: min(92vw, 420px); padding: 5px; background: var(--paper); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-2); max-height: min(80vh, 640px); overflow: auto; animation: pop-in var(--t2) var(--ease); }
+@keyframes pop-in { from { opacity: 0; transform: translateY(-4px) scale(0.985); } to { opacity: 1; transform: none; } }
+.mi { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 34px; padding: 0 10px; background: none; border: 0; border-radius: var(--radius); color: var(--ink); font: 500 13.5px/1.2 var(--font); text-align: start; }
+.mi:hover:not(:disabled), .mi.active { background: var(--paper-2); }
+.mi:disabled { opacity: 0.4; cursor: not-allowed; }
+.mi .grow { flex: 1; min-width: 0; }
+.mi .kbd { margin-inline-start: auto; }
+.mi .check { width: 18px; color: var(--accent); }
+.mi.danger { color: var(--bad); }
+.mi small { color: var(--ink-2); font-weight: 400; font-size: 12px; }
+.msep { height: 1px; margin: 5px 6px; background: var(--line); }
+.mhead { padding: 6px 10px 3px; font: 600 11.5px/1.2 var(--font); color: var(--ink-2); }
+
+/* ---- dialog ---- */
+.veil { position: fixed; inset: 0; z-index: 500; display: grid; place-items: center; padding: 16px; background: color-mix(in srgb, var(--ink) 38%, transparent); animation: veil-in var(--t2) var(--ease); }
+@keyframes veil-in { from { opacity: 0; } to { opacity: 1; } }
+.dialog { width: min(100%, 560px); max-height: min(92dvh, 780px); display: flex; flex-direction: column; background: var(--paper); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius-xl); box-shadow: var(--shadow-2); overflow: hidden; animation: dlg-in var(--t3) var(--ease); }
+@keyframes dlg-in { from { opacity: 0; transform: translateY(10px) scale(0.985); } to { opacity: 1; transform: none; } }
+.dialog.wide { width: min(100%, 760px); }
+.dialog > header { display: flex; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+.dialog > header h2 { flex: 1; font-size: 16px; }
+.dialog > .body { padding: 16px 18px; overflow: auto; display: flex; flex-direction: column; gap: 14px; }
+.dialog > footer { display: flex; gap: 8px; justify-content: flex-end; padding: 12px 18px; border-top: 1px solid var(--line); background: var(--paper-2); }
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field > label, .field > .lbl { font: 600 12.5px/1.2 var(--font); color: var(--ink-2); }
+.row { display: flex; gap: 10px; align-items: center; }
+.row > .grow { flex: 1; min-width: 0; }
+.seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--radius); overflow: hidden; }
+.seg button { border: 0; border-inline-end: 1px solid var(--line); background: var(--paper); min-height: 32px; padding: 0 12px; font: 500 13px/1 var(--font); }
+.seg button:last-child { border-inline-end: 0; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.check-row { display: flex; align-items: center; gap: 8px; min-height: 30px; }
+.check-row input { accent-color: var(--accent); width: 16px; height: 16px; }
+
+.toast-host { position: fixed; inset-inline: 0; bottom: calc(18px + var(--sab)); z-index: 700; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
+.toast { pointer-events: auto; display: flex; align-items: center; gap: 12px; max-width: min(92vw, 520px); padding: 10px 14px; background: var(--ink); color: var(--paper); border-radius: 10px; box-shadow: var(--shadow-2); font: 500 13.5px/1.35 var(--font); animation: toast-in var(--t3) var(--ease); }
+.toast button { background: none; border: 0; color: var(--accent); font-weight: 700; padding: 4px 6px; }
+[data-theme="dark"] .toast button { color: var(--accent); }
+.toast.bad { background: var(--bad); color: #fff; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+.tip { position: fixed; z-index: 800; pointer-events: none; padding: 5px 9px; background: var(--ink); color: var(--paper); border-radius: 6px; font: 500 12px/1.3 var(--font); max-width: 260px; box-shadow: var(--shadow-1); }
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; } }

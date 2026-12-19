@@ -6,7 +6,7 @@ const { server, port } = await serve();
 const browser = await chromium.launch({ executablePath: '/home/dxgam/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome', args: ['--no-sandbox'] });
 const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
 const errs = []; page.on('pageerror', e => errs.push(e.message)); page.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
-await page.goto(`http://localhost:${port}/index.html`);
+await page.goto(`http://localhost:${port}/pdf/index.html`);
 await page.setInputFiles('#fileInput', 'tests/samples/sample1.pdf');
 await page.waitForSelector('.page-slot canvas'); await page.waitForTimeout(1200);
 await page.click('#workspace', { position: { x: 5, y: 5 } });

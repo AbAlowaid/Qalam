@@ -10,7 +10,7 @@ const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
 const errs = [];
 page.on('console', m => { if (['error', 'warning'].includes(m.type())) errs.push(m.text()); });
 page.on('pageerror', e => errs.push('pageerror ' + e.message));
-await page.goto(`http://localhost:${port}/index.html`);
+await page.goto(`http://localhost:${port}/pdf/index.html`);
 const bytes = await page.evaluate(async () => {
   const doc = await PDFLib.PDFDocument.create(); const f = await doc.embedFont(PDFLib.StandardFonts.Helvetica);
   for (let i = 0; i < 300; i++) { const p = doc.addPage([595, 842]); p.drawText('Page number ' + (i + 1), { x: 60, y: 760, size: 24, font: f }); for (let j = 0; j < 40; j++) p.drawText('Line ' + j + ' lorem ipsum dolor sit amet consectetur', { x: 60, y: 720 - j * 16, size: 10, font: f }); }

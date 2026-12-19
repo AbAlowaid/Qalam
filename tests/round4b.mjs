@@ -15,7 +15,7 @@ process.on('uncaughtException', e => { console.log(log.join('\n')); console.log(
   const ctx = await browser.newContext({ viewport: { width: 1360, height: 880 } });
   const page = await ctx.newPage();
   page.on('console', m => { if (['error', 'warning'].includes(m.type())) errors.push(m.text()); });
-  await page.goto(`http://localhost:${port}/index.html`); await page.waitForTimeout(400);
+  await page.goto(`http://localhost:${port}/pdf/index.html`); await page.waitForTimeout(400);
   await page.setInputFiles('#fileInput', 'tests/samples/sample1.pdf'); await page.waitForSelector('.page-slot canvas.ready');
   await page.click('[data-tool=sign]'); await page.waitForSelector('#signDialog[open]'); await page.waitForTimeout(500);
   const tabs = await page.$$('#signDialog .tabs button, #signDialog [role=tab]');
@@ -41,7 +41,7 @@ for (const dark of [false, true]) for (const rtl of [false, true]) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 780 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
   const page = await ctx.newPage();
   page.on('console', m => { if (['error', 'warning'].includes(m.type())) errors.push('mobile: ' + m.text()); });
-  await page.goto(`http://localhost:${port}/index.html`); await page.waitForTimeout(400);
+  await page.goto(`http://localhost:${port}/pdf/index.html`); await page.waitForTimeout(400);
   if (dark) await page.evaluate(() => document.getElementById('themeBtn').click()); if (rtl) await page.evaluate(() => document.getElementById('langBtn').click());
   const tag = `m-${dark ? 'dark' : 'light'}-${rtl ? 'ar' : 'en'}`;
   await page.setInputFiles('#fileInput', 'tests/samples/sample1.pdf'); await page.waitForSelector('.page-slot canvas.ready'); await page.waitForTimeout(900);

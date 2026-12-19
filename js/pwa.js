@@ -26,7 +26,7 @@ export function registerWorker() {
   if (!('serviceWorker' in navigator) || !location.protocol.startsWith('http')) return;
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
   if (local && !/[?&]sw\b/.test(location.search)) return; // keep local development free of cached files
-  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  window.addEventListener('load', () => navigator.serviceWorker.register(new URL('../sw.js', import.meta.url).href).catch(() => {}));
 }
 
 // An open file handed over by the system (double-clicking a PDF with the installed app).

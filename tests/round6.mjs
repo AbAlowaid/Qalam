@@ -11,7 +11,7 @@ process.on('uncaughtException', e => { console.log(log.join('\n')); console.log(
 const ctx = await browser.newContext({ viewport: { width: 1360, height: 880 } });
 const page = await ctx.newPage();
 page.on('console', m => { if (['error', 'warning'].includes(m.type())) errors.push(m.text()); });
-await page.goto(`http://localhost:${port}/index.html`); await page.waitForTimeout(400);
+await page.goto(`http://localhost:${port}/pdf/index.html`); await page.waitForTimeout(400);
 for (const f of ['alpha', 'beta', 'gamma']) { await page.setInputFiles('#fileInput', `/tmp/claude-1000/s/816967906895/scratchpad/${f}.pdf`); await page.waitForTimeout(1200); }
 const names = () => page.$$eval('.doctab-name', e => e.map(x => x.textContent));
 let n0 = await names();

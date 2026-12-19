@@ -1,18 +1,58 @@
 # Warraq (وَرَّاق)
 
-A PDF editor for Arabic and English that runs entirely in the browser. Files are never uploaded.
+Office tools that read Arabic properly. Warraq is a set of editors for PDF files, spreadsheets, documents and slides, built for Arabic and English together. Everything runs in the browser and files are never uploaded.
+
+| Tool | Name | Opens | Status |
+| --- | --- | --- | --- |
+| PDF editor | **قلم · Qalam** (`/pdf/`) | .pdf, and Word, PowerPoint and Excel files as editable pages | Live |
+| Spreadsheets | **دفتر · Daftar** (`/sheets/`) | .xlsx, .csv, .tsv | Live |
+| Documents | **مداد · Midad** | .docx | Planned |
+| Presentations | **منبر · Minbar** | .pptx | Planned |
+
+The home page (`/`) introduces the tools and runs Daftar's real calculation engine in a small live sheet. Each tool has its own name, colour and mark, and they share fonts, the light/dark theme and the Arabic/English setting (same storage keys, so a choice made in one tool applies to all).
 
 ## Run it
 
-The app uses ES modules and loads fonts, so it must be served over http (double-clicking `index.html` will not work):
+The apps use ES modules and load fonts, so they must be served over http (double-clicking `index.html` will not work):
 
 ```
-python3 -m http.server 8000
+node tests/server.mjs 8099      # or: python3 -m http.server 8000
 ```
 
-Then open http://localhost:8000. Any static host works (Vercel, Netlify, GitHub Pages, nginx); it must be served from the site root and over https for installing and offline use (localhost counts). On localhost the offline worker is off unless you add `?sw` to the address, so development never serves stale files.
+Then open http://localhost:8099. Any static host works (Vercel, Netlify, GitHub Pages, nginx); serve from the site root and over https for installing and offline use (localhost counts). On localhost the offline worker is off unless you add `?sw` to the address, so development never serves stale files. `vercel.json` sets `trailingSlash` so `/pdf` and `/sheets` always resolve with their folder.
 
-## What it does
+After adding or removing files, refresh the offline cache list with `node tests/gen-precache.mjs`.
+
+## Layout
+
+```
+index.html, css/platform.css, js/platform.js   Warraq home page
+css/warraq.css                                  shared tokens, fonts, buttons, menus, dialogs
+pdf/index.html + js/, css/app.css               Qalam (PDF editor)
+sheets/                                         Daftar (spreadsheet)
+  js/engine/                                    DOM-free spreadsheet engine (runs in Node too)
+  js/*.js                                       canvas grid, editor, menus, dialogs, charts
+vendor/, fonts/, icons/                         shared libraries, fonts and icons
+```
+
+## Daftar (دفتر): the spreadsheet
+
+- **Excel files**: opens and saves .xlsx with formulas (shared and array formulas), styles with theme colours, number formats, merges, freeze panes, right-to-left sheets, conditional formats, data validation, hyperlinks, filters, defined names, charts and pictures. CSV and TSV import detect the delimiter and the encoding (UTF-8, UTF-16 and Windows-1256 Arabic exports); sheets export to CSV, TSV and a lossless backup.
+- **Formulas**: over 250 functions across math, statistics, text, logic, lookup, date and time, financial and information, including the modern ones (`XLOOKUP`, `FILTER`, `SORT`, `UNIQUE`, `SEQUENCE`, `LET`, `LAMBDA`, `MAP`, `REDUCE`). Array results spill into neighbouring cells, edits recalculate only what depends on them, and circular references are reported. Formulas are written, copied, filled and shifted by rewriting their references in place.
+- **Arabic and Hijri**: sheets can run right-to-left (column A on the right, mirrored scrolling and selection); text direction and alignment follow the text; Arabic-Indic digits are a number format; Hijri dates use the Umm al-Qura calendar (`HIJRI`, `HIJRIDATE`, `[$-hijri]` formats and a converter); `SPELLNUMBER` (also `تفقيط`) writes amounts in words in Arabic or English with SAR, AED, EGP, KWD, QAR, USD or EUR; `NETWORKDAYS.INTL(…, 7)` handles a Friday–Saturday weekend.
+- **Editing**: virtual canvas grid for very large sheets, formula bar with name box, colour-coded references with click-to-insert, autocomplete and argument hints, fill handle with series (including Arabic month and day names), drag to move, multi-range selection, undo and redo for everything, find and replace (regex, all sheets), sort, filter by values or condition, remove duplicates, split text, named ranges, notes, links, checkboxes, dropdown lists, conditional formatting (rules, colour scales, data bars, icon sets), charts (column, bar, line, area, pie, donut, scatter), pictures, printing and PDF through the print dialog, a command palette (Ctrl+Shift+P) and the shortcuts from Excel and Google Sheets.
+- **Local first**: documents autosave to the browser's IndexedDB, appear on the start screen with previews, and work offline once installed. Templates: monthly budget, invoice (with VAT, Hijri date and total in words), attendance, gradebook, loan calculator and project tracker.
+
+The engine in `sheets/js/engine/` has no DOM dependency, so it can be tested from Node:
+
+```js
+import { Doc } from './sheets/js/engine/doc.js';
+const d = new Doc(); const s = d.wb.sheets[0];
+d.setInput(s, 0, 0, '10'); d.setInput(s, 1, 0, '=A1*2');
+console.log(s.getCell(1, 0).v); // 20
+```
+
+## Qalam (قلم): the PDF editor
 
 - Double-click existing text or tap twice on a phone. The editor keeps the baseline, size and color and looks for an editable font in the PDF. Finish with the check mark or Esc. Opening and closing a text block without changing it leaves the original intact. Select an edit and use Restore original to revert it.
 - Try the three-page [AlUla field notes](assets/field-notes.pdf) from the welcome screen. The sample includes selectable Arabic and English text.

@@ -7,7 +7,7 @@ const browser = await chromium.launch({ executablePath: '/home/dxgam/.cache/ms-p
 for (const [name, vp] of [['phone 390x780', { width: 390, height: 780 }], ['phone 360x640', { width: 360, height: 640 }], ['tablet 820x1180', { width: 820, height: 1180 }]]) {
   const ctx = await browser.newContext({ viewport: vp, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
-  await page.goto(`http://localhost:${port}/index.html`);
+  await page.goto(`http://localhost:${port}/pdf/index.html`);
   await page.setInputFiles('#fileInput', 'tests/samples/sample1.pdf');
   await page.waitForSelector('.page-slot canvas'); await page.waitForTimeout(1200);
   const small = [];

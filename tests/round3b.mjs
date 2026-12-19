@@ -21,7 +21,7 @@ await gen.setContent(`<html><body style="margin:0;font-family:sans-serif"><div s
 await gen.pdf({ path: SP + 'color.pdf', printBackground: true, format: 'A4' });
 await gen.close();
 
-await page.goto(`http://localhost:${port}/index.html`);
+await page.goto(`http://localhost:${port}/pdf/index.html`);
 await page.waitForTimeout(500);
 await page.setInputFiles('#fileInput', SP + 'color.pdf');
 await page.waitForSelector('.page-slot canvas.ready'); await page.waitForTimeout(1500);

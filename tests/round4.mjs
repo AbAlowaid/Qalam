@@ -15,7 +15,7 @@ page.on('pageerror', e => errors.push('pageerror: ' + e.message));
 const ok = (name, cond, extra = '') => log.push(`${cond ? 'PASS' : 'FAIL'}  ${name} ${extra}`);
 const Q = fn => page.evaluate(fn);
 process.on('uncaughtException', e => { console.log(log.join('\n')); console.log('CRASH', e.message); console.log(errors); process.exit(1); });
-await page.goto(`http://localhost:${port}/index.html`);
+await page.goto(`http://localhost:${port}/pdf/index.html`);
 await page.waitForTimeout(500);
 await page.setInputFiles('#fileInput', 'tests/samples/sample1.pdf');
 await page.waitForSelector('.page-slot canvas.ready'); await page.waitForTimeout(1200);

@@ -8,7 +8,7 @@ const browser = await chromium.launch({ executablePath: '/home/dxgam/.cache/ms-p
 const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
 const errs = [];
 page.on('pageerror', e => errs.push(e.message)); page.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
-await page.goto(`http://localhost:${port}/index.html`);
+await page.goto(`http://localhost:${port}/pdf/index.html`);
 const shot = async (file, pageIdx, name) => {
   await page.setInputFiles('#fileInput', SP + 'conv/' + file); await page.waitForTimeout(2500);
   await page.selectOption('#zoomSelect', 'fitp'); await page.waitForTimeout(600);

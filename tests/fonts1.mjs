@@ -11,7 +11,7 @@ const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
 const errs = [];
 page.on('console', m => { if (['error', 'warning'].includes(m.type())) errs.push(m.text()); });
 page.on('pageerror', e => errs.push('pageerror ' + e.message));
-await page.goto(`http://localhost:${port}/index.html`);
+await page.goto(`http://localhost:${port}/pdf/index.html`);
 await page.evaluate(() => window.__qalam.newBlank());
 await page.waitForSelector('.page-slot canvas'); await page.waitForTimeout(600);
 const res = await page.evaluate(async () => {
