@@ -30,7 +30,7 @@ export class Marks {
     const next = [];
     for (const w of want) {
       let b = have.get(w.key); have.delete(w.key);
-      if (!b) { b = { key: w.key, node: el('button', { class: 'mark ' + w.kind, type: 'button', tabindex: -1 }) }; b.node.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); }); this.root.append(b.node); }
+      if (!b) { b = { key: w.key, node: el('button', { class: 'cellmark ' + w.kind, type: 'button', tabindex: -1 }) }; b.node.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); }); this.root.append(b.node); }
       b.node.onclick = e => { e.stopPropagation(); if (w.kind === 'filter') this.openFilter(w.c, b.node); else this.openList(w.r, w.c, b.node, w.rule); };
       b.node.innerHTML = icon(w.kind === 'filter' ? 'filter' : 'down', '', w.kind === 'filter' ? 13 : 14); b.node.classList.toggle('on', !!w.active); b.node.setAttribute('aria-label', w.kind === 'filter' ? t('Filter', 'تصفية') : t('Show choices', 'عرض الخيارات'));
       const s = 18; const x = g.rtl ? w.rect.x + 3 : w.rect.x + w.rect.w - s - 3; const y = w.rect.y + w.rect.h - s - 3;

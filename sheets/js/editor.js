@@ -230,7 +230,7 @@ export class Editor {
     this.close(); if (!keep) app.afterCommit(e.sheet, e.r, e.c, move);
     return true;
   }
-  cancel() { if (!this.edit) return; this.close(); this.app.grid.canvas.focus({ preventScroll: true }); this.app.emit('selection'); }
+  cancel() { if (!this.edit) return; this.close(); this.app.grid.focus({ preventScroll: true }); this.app.emit('selection'); }
   close() {
     this.edit = null; this.box.hidden = true; this.hidePop(); this.app.grid.editing = null; this.app.grid.refHighlights = [];
     this.ta.value = ''; this.app.grid.invalidate(); this.app.emit('editing', false); this.app.refreshBar();

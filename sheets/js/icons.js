@@ -103,23 +103,8 @@ export function icon(name, cls = '', size = 20) {
 }
 export const hasIcon = n => !!ICONS[n];
 
-// Product marks. Each tool has one simple picture of what it does, drawn on a rounded tile in its own colour.
-export function toolMark(tool, size = 40) {
-  const s = size;
-  const tiles = {
-    // Qalam: a reed pen with a split nib writing a line
-    qalam: `<rect width="40" height="40" rx="10" fill="var(--c, #BF3B24)"/><path d="M27.5 8.5 L31.5 12.5 L17.5 26.5 L12 28 L13.5 22.5 Z" fill="#fff"/><path d="M13.5 22.5 L17.5 26.5" stroke="var(--c, #BF3B24)" stroke-width="1.4"/><path d="M9 32 H28" stroke="#fff" stroke-width="2.2" stroke-linecap="round" opacity=".85"/>`,
-    // Daftar: a ledger book. Binding rings on the spine, a grid of cells, one cell filled
-    daftar: `<rect width="40" height="40" rx="10" fill="var(--c, #1B7A53)"/><rect x="9" y="8" width="22" height="24" rx="2.5" fill="#fff"/><path d="M9 14.2 H31 M9 20.2 H31 M9 26.2 H31 M17 8 V32 M24 8 V32" stroke="var(--c, #1B7A53)" stroke-width="1.3" opacity=".55"/><rect x="17.7" y="14.9" width="6.6" height="4.6" fill="var(--c, #1B7A53)"/><circle cx="9" cy="12" r="1.9" fill="var(--c, #1B7A53)" stroke="#fff" stroke-width="1.2"/><circle cx="9" cy="20" r="1.9" fill="var(--c, #1B7A53)" stroke="#fff" stroke-width="1.2"/><circle cx="9" cy="28" r="1.9" fill="var(--c, #1B7A53)" stroke="#fff" stroke-width="1.2"/>`,
-    // Midad: an ink drop over lines of text
-    midad: `<rect width="40" height="40" rx="10" fill="var(--c, #2D5FA8)"/><path d="M20 7.5 C20 7.5 12.8 15.2 12.8 20.2 A7.2 7.2 0 0 0 27.2 20.2 C27.2 15.2 20 7.5 20 7.5 Z" fill="#fff"/><path d="M10.5 31.5 H29.5" stroke="#fff" stroke-width="2.2" stroke-linecap="round" opacity=".85"/><path d="M17 20 A3 3 0 0 0 20 23.2" stroke="var(--c, #2D5FA8)" stroke-width="1.6" stroke-linecap="round" fill="none"/>`,
-    // Minbar: a lectern with a slide above it
-    minbar: `<rect width="40" height="40" rx="10" fill="var(--c, #B8620A)"/><rect x="8" y="8.5" width="24" height="15" rx="2" fill="#fff"/><path d="M12.5 19 L16.5 14.5 L20 17.5 L23 13.5 L27.5 19" stroke="var(--c, #B8620A)" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M20 23.5 V30 M14 31.5 H26" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/>`,
-  };
-  return `<svg class="tool-mark" viewBox="0 0 40 40" width="${s}" height="${s}" aria-hidden="true" focusable="false">${tiles[tool] || ''}</svg>`;
-}
 // Warraq's own mark: the roof-line caret, the same one Qalam shows in its top bar.
-export const warraqMark = (size = 30) => `<svg viewBox="3 6 26 20" width="${size}" height="${Math.round(size * 0.77)}" aria-hidden="true" focusable="false"><path d="M6 22 L16 9 L26 22" fill="none" stroke="var(--brand, var(--accent))" stroke-width="4" stroke-linejoin="miter" stroke-linecap="butt"/></svg>`;
+export const warraqMark = (size = 30) => `<svg viewBox="3 6 26 20" width="${size}" height="${Math.round(size * 0.77)}" aria-hidden="true" focusable="false"><path d="M6 22 L16 9 L26 22"/></svg>`;
 
 export function hydrate(root = document) {
   root.querySelectorAll('[data-icon]').forEach(el => { if (el.dataset.iconDone) return; el.insertAdjacentHTML('afterbegin', icon(el.dataset.icon)); el.dataset.iconDone = '1'; });

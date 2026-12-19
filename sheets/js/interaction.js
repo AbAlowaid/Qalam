@@ -37,7 +37,7 @@ export function bindInteraction(app) {
       if (ed.isFormula && ed.expectsRef(ta)) { e.preventDefault(); const rg = { r1: h.r, c1: h.c, r2: h.r, c2: h.c }; ed.point(rg, app.sheet, true); drag = { kind: 'point', anchor: { r: h.r, c: h.c } }; return; }
       if (!ed.commit({ move: null })) { e.preventDefault(); return; }
     } else if (ed.active) ed.commit({ move: null });
-    cv.focus({ preventScroll: true }); e.preventDefault();
+    g.focus({ preventScroll: true }); e.preventDefault();
     if (h.type === 'corner') { sel.all(); return; }
     if (h.type === 'colResize') {
       if (e.detail >= 2) { app.autofitCols(sel.ranges.some(x => h.c >= x.c1 && h.c <= x.c2 && x.r1 === 0 && x.r2 === MAXR - 1) ? colsOfSelection() : [h.c]); return; }
@@ -181,7 +181,7 @@ export function bindInteraction(app) {
     const tag = (document.activeElement && document.activeElement.tagName) || ''; const inField = /INPUT|TEXTAREA|SELECT/.test(tag) || (document.activeElement && document.activeElement.isContentEditable);
     if (document.querySelector('.veil')) return; // a dialog is open
     const mod = e.ctrlKey || e.metaKey; const k = e.key; const ed = app.editor;
-    if (inField && document.activeElement !== cv) { if (mod && app.handleGlobalKey(e, true)) return; return; }
+    if (inField && document.activeElement !== g.catcher) { if (mod && app.handleGlobalKey(e, true)) return; return; }
     if (ed.active) return;
     if (app.handleGlobalKey(e, false)) return;
     const sh = e.shiftKey;
@@ -212,7 +212,7 @@ export function bindInteraction(app) {
   document.addEventListener('copy', e => { if (inEditor()) return; if (!document.querySelector('.veil') && app.copySelection(false, e)) { /* handled */ } });
   document.addEventListener('cut', e => { if (inEditor()) return; if (!document.querySelector('.veil') && app.copySelection(true, e)) { /* handled */ } });
   document.addEventListener('paste', e => { if (inEditor() || document.querySelector('.veil')) return; e.preventDefault(); app.pasteEvent(e); });
-  const inEditor = () => { const a = document.activeElement; return a && (a === app.editor.ta || a === app.editor.bar || (/INPUT|TEXTAREA/.test(a.tagName) && a !== cv)); };
+  const inEditor = () => { const a = document.activeElement; return a && (a === app.editor.ta || a === app.editor.bar || (/INPUT|TEXTAREA/.test(a.tagName) && a !== g.catcher)); };
 
   return { cancelDrag: () => { drag = null; } };
 }

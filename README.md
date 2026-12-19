@@ -9,7 +9,7 @@ Office tools that read Arabic properly. Warraq is a set of editors for PDF files
 | Documents | **مداد · Midad** | .docx | Planned |
 | Presentations | **منبر · Minbar** | .pptx | Planned |
 
-The home page (`/`) introduces the tools and runs Daftar's real calculation engine in a small live sheet. Each tool has its own name, colour and mark, and they share fonts, the light/dark theme and the Arabic/English setting (same storage keys, so a choice made in one tool applies to all).
+The home page (`/`) lists the tools side by side with equal weight. All pages share one look: the same paper and ink colours, the same fonts, flat controls, and the Warraq caret as the logo. A tool is told apart only by the colour of that caret (Qalam red, Daftar green, Midad blue, Minbar amber). Theme and language are shared too (same storage keys), so a choice made in one tool applies to all.
 
 ## Run it
 

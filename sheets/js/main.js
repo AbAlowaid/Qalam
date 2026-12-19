@@ -5,7 +5,7 @@ import { ObjectsLayer } from './objects.js';
 import { Marks } from './marks.js';
 import { renderHome } from './home.js';
 import { TEMPLATES } from './templates.js';
-import { icon, toolMark, warraqMark, hydrate } from './icons.js';
+import { icon, warraqMark, hydrate } from './icons.js';
 import { t, isAr, getLang, getTheme, onChange as onI18n, num, toggleLang, toggleTheme, apply as applyI18n } from './i18n.js';
 import { el, FONT_CHOICES, fontStack, clamp, download } from './util.js';
 import { showMenu, popover, closePops, bindTip, toast, dialog, pickColor, confirmDialog } from './ui-kit.js';
@@ -30,9 +30,9 @@ Object.assign(app, {
   currencyCode() { try { return localStorage.getItem('daftar.currency') || (isAr() ? 'SAR' : 'USD'); } catch { return 'SAR'; } },
   currencyFormat() { return ({ SAR: '#,##0.00" ر.س"', USD: '"$"#,##0.00', EUR: '"€"#,##0.00', AED: '#,##0.00" د.إ"', EGP: '"ج.م" #,##0.00', KWD: '#,##0.000" د.ك"' })[this.currencyCode()] || '"$"#,##0.00'; },
   toggleFormulaBar() { dom.app.classList.toggle('no-fbar'); setTimeout(() => app.grid.resize(), 0); app.emit('toolbar'); },
-  showEditor() { dom.app.dataset.view = 'editor'; setTimeout(() => { app.grid.resize(); app.grid.canvas.focus({ preventScroll: true }); }, 0); },
+  showEditor() { dom.app.dataset.view = 'editor'; setTimeout(() => { app.grid.resize(); app.grid.focus({ preventScroll: true }); }, 0); },
   async goHome(push = true) { if (this.editor.active) this.editor.commit({ move: null }); await this.persist(); dom.app.dataset.view = 'home'; document.title = t('Daftar · Warraq', 'دفتر · وَرَّاق'); if (push && location.hash) history.pushState(null, '', location.pathname); renderHome(this, dom.home); this.emit('view'); },
-  async newDocument(tpl = 'blank') { const tp = TEMPLATES.find(x => x.id === tpl) || TEMPLATES[0]; const doc = tp.build(); const id = newId(); this.loadDocument(doc, { id, name: tpl === 'blank' ? '' : (isAr() ? tp.ar : tp.en), created: Date.now() }); this.meta.saved = false; this.sel.cell(0, 0, { ensure: false }); this.showEditor(); history.pushState(null, '', '#/doc/' + id); this.persist(); this.emit('doc'); if (tpl === 'blank') setTimeout(() => app.grid.canvas.focus(), 60); },
+  async newDocument(tpl = 'blank') { const tp = TEMPLATES.find(x => x.id === tpl) || TEMPLATES[0]; const doc = tp.build(); const id = newId(); this.loadDocument(doc, { id, name: tpl === 'blank' ? '' : (isAr() ? tp.ar : tp.en), created: Date.now() }); this.meta.saved = false; this.sel.cell(0, 0, { ensure: false }); this.showEditor(); history.pushState(null, '', '#/doc/' + id); this.persist(); this.emit('doc'); if (tpl === 'blank') setTimeout(() => app.grid.focus(), 60); },
   async openStoredAndShow(id) { if (await this.openStored(id)) { this.showEditor(); history.pushState(null, '', '#/doc/' + id); document.title = (this.meta.name || t('Untitled spreadsheet', 'جدول بلا عنوان')) + ' · ' + t('Daftar', 'دفتر'); } else toast(t('Could not find that spreadsheet.', 'تعذّر العثور على هذا الجدول.'), { kind: 'bad' }); },
   autoFunction(fn) {
     const sh = this.sheet; const g = normRange(this.sel.last); const isNum = (r, c) => { const x = sh.getCell(r, c); return x && typeof x.v === 'number'; };
@@ -81,19 +81,17 @@ Object.assign(app, {
 // Top bar
 function buildTop() {
   const top = dom.top; top.replaceChildren();
-  const apps = el('button', { class: 'btn icon quiet', type: 'button', 'aria-label': t('Warraq tools', 'أدوات وَرَّاق'), 'aria-haspopup': 'menu', onclick: e => toolSwitcher(e.currentTarget), html: icon('apps') });
-  const brand = el('a', { class: 'brand-link', href: '../', 'aria-label': 'Warraq', title: 'Warraq' }, el('span', { class: 'brand-mark', html: warraqMark(26) }));
-  const toolId = el('button', { class: 'tool-id', type: 'button', onclick: () => app.goHome(), title: t('All spreadsheets', 'كل الجداول') }, el('span', { html: toolMark('daftar', 30) }), el('span', { class: 'tool-name' }, el('b', { lang: 'ar', text: 'دفتر' }), el('small', { text: 'Daftar' })));
+  const brand = el('a', { class: 'brandline', href: '../', 'aria-label': t('Warraq home', 'الصفحة الرئيسية لوَرَّاق'), title: 'Warraq' }, el('span', { class: 'mark', html: warraqMark(30) }), el('span', { class: 'wm', text: 'Warraq' }));
+  const toolLabel = el('button', { class: 'tool-label', type: 'button', onclick: () => app.goHome(), title: t('All spreadsheets', 'كل الجداول') }, el('b', { lang: 'ar', text: 'دفتر' }), el('span', { text: 'Daftar' }));
   dom.docName = el('input', { class: 'doc-name', id: 'docName', type: 'text', spellcheck: 'false', placeholder: t('Untitled spreadsheet', 'جدول بلا عنوان'), 'aria-label': t('Spreadsheet name', 'اسم الجدول'), dir: 'auto', value: app.meta.name || '', maxlength: 120 });
-  dom.docName.addEventListener('input', () => app.setName(dom.docName.value)); dom.docName.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); dom.docName.blur(); app.grid.canvas.focus(); } });
+  dom.docName.addEventListener('input', () => app.setName(dom.docName.value)); dom.docName.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); dom.docName.blur(); app.grid.focus(); } });
   dom.docName.addEventListener('blur', () => { document.title = (app.meta.name || t('Untitled spreadsheet', 'جدول بلا عنوان')) + ' · ' + t('Daftar', 'دفتر'); });
   dom.saveState = el('span', { class: 'save-state', role: 'status', 'aria-live': 'polite' });
-  const spacer = el('span', { class: 'grow' });
-  const cmdBtn = el('button', { class: 'btn quiet cmd-btn', type: 'button', onclick: () => app.run('palette') }, el('span', { html: icon('search', '', 18) }), el('span', { class: 'cmd-label', text: t('Search commands', 'ابحث عن أمر') }), el('span', { class: 'kbd', text: MOD + 'Shift+P' }));
-  const themeBtn = el('button', { class: 'btn icon quiet', type: 'button', 'aria-label': t('Light or dark', 'فاتح أو داكن'), onclick: toggleTheme, html: icon(getTheme() === 'dark' ? 'sun' : 'moon') }); bindTip(themeBtn, t('Light / dark', 'فاتح / داكن'));
-  const langBtn = el('button', { class: 'btn quiet lang-btn', type: 'button', lang: isAr() ? 'en' : 'ar', onclick: toggleLang, text: isAr() ? 'EN' : 'عربي' }); bindTip(langBtn, isAr() ? 'English' : 'العربية');
-  const dl = el('div', { class: 'split' }, el('button', { class: 'btn primary', type: 'button', onclick: () => app.run('downloadXlsx') }, el('span', { html: icon('download', '', 18) }), el('span', { class: 'dl-label', text: t('Download .xlsx', 'تنزيل Excel') })), el('button', { class: 'btn primary split-caret', type: 'button', 'aria-label': t('More download options', 'خيارات تنزيل أخرى'), 'aria-haspopup': 'menu', onclick: e => showMenu(e.currentTarget, [it('downloadXlsx'), it('downloadCsv'), it('downloadTsv'), it('downloadJson'), { sep: true }, it('pdf'), it('print')], { align: 'end' }), html: icon('down', '', 16) }));
-  top.append(apps, brand, toolId, dom.docName, dom.saveState, spacer, cmdBtn, themeBtn, langBtn, dl);
+  const cmdBtn = el('button', { class: 'btn quiet icon cmd-btn', type: 'button', 'aria-label': t('Search commands', 'ابحث عن أمر'), onclick: () => app.run('palette'), html: icon('search') }); bindTip(cmdBtn, t('Search commands', 'ابحث عن أمر'), MOD + 'Shift+P');
+  const themeBtn = el('button', { class: 'btn icon quiet', type: 'button', 'aria-label': t('Light or dark', 'فاتح أو داكن'), onclick: toggleTheme, html: icon(getTheme() === 'dark' ? 'sun' : 'moon') });
+  const langBtn = el('button', { class: 'btn quiet', type: 'button', lang: isAr() ? 'en' : 'ar', onclick: toggleLang, text: isAr() ? 'English' : 'العربية' });
+  const dl = el('div', { class: 'split' }, el('button', { class: 'btn primary', type: 'button', onclick: () => app.run('downloadXlsx') }, el('span', { html: icon('download', '', 18) }), el('span', { class: 'dl-label', text: t('Download', 'تنزيل') })), el('button', { class: 'btn primary split-caret', type: 'button', 'aria-label': t('More download options', 'خيارات تنزيل أخرى'), 'aria-haspopup': 'menu', onclick: e => showMenu(e.currentTarget, [it('downloadXlsx'), it('downloadCsv'), it('downloadTsv'), it('downloadJson'), { sep: true }, it('pdf'), it('print')], { align: 'end' }), html: icon('down', '', 16) }));
+  top.append(brand, toolLabel, dom.docName, dom.saveState, el('span', { class: 'grow' }), cmdBtn, themeBtn, langBtn, dl);
   updateSaveState();
 }
 const it = (id, extra = {}) => { const c = app.commands.get(id); return { label: app.cmdLabel(c), icon: c.icon, keys: c.keys, disabled: c.enabled ? !c.enabled(app) : false, run: () => app.run(id), ...extra }; };
@@ -103,12 +101,6 @@ function updateSaveState() {
   const map = { saved: [t('Saved on this device', 'محفوظ على هذا الجهاز'), 'cloud'], saving: [t('Saving…', 'جارٍ الحفظ…'), 'clock'], dirty: [t('Unsaved changes', 'تغييرات غير محفوظة'), 'clock'], error: [t('Could not save here', 'تعذّر الحفظ هنا'), 'warn'] };
   const [text, ic] = map[s] || map.saved; n.className = 'save-state ' + s; n.replaceChildren(el('span', { html: icon(ic, '', 15) }), el('span', { class: 'ss-text', text }));
 }
-function toolSwitcher(anchor) {
-  const tools = [['qalam', 'قلم', 'Qalam', t('PDF editor', 'محرر PDF'), '../pdf/', true], ['daftar', 'دفتر', 'Daftar', t('Spreadsheets', 'جداول البيانات'), './', true], ['midad', 'مداد', 'Midad', t('Documents', 'المستندات'), null, false], ['minbar', 'منبر', 'Minbar', t('Presentations', 'العروض'), null, false]];
-  const box = el('div', { class: 'switcher' }, el('a', { class: 'sw-home', href: '../' }, el('span', { html: warraqMark(22) }), el('b', { text: t('Warraq home', 'الرئيسية — وَرَّاق') })), el('div', { class: 'sw-grid' }, ...tools.map(([id, ar, en, desc, href, ready]) => el(ready ? 'a' : 'div', { class: 'sw-tool' + (id === 'daftar' ? ' here' : '') + (ready ? '' : ' soon'), href: ready ? href : null, 'aria-current': id === 'daftar' ? 'page' : null, 'aria-disabled': ready ? null : 'true' }, el('span', { html: toolMark(id, 40) }), el('b', { lang: 'ar', text: ar }), el('small', { text: en + ' · ' + desc }), ready ? null : el('em', { text: t('Soon', 'قريباً') })))));
-  popover(anchor, box, { class: 'switch-pop' });
-}
-
 // ---------------------------------------------------------------------------------------------------------------------------------------------
 // Menu bar
 function menuDefs() {
@@ -132,7 +124,8 @@ function buildMenubar() {
   defs.forEach(([label, items], i) => {
     const b = el('button', { class: 'mb', type: 'button', role: 'menuitem', 'aria-haspopup': 'menu', onclick: () => open(b, i), onmouseenter: () => { if (openIdx >= 0 && openIdx !== i) open(b, i); } }, label); bar.append(b);
   });
-  function open(b, i) { openIdx = i; showMenu(b, menuDefs()[i][1](), { focus: true, onClose: () => { if (openIdx === i) openIdx = -1; }, iconSpace: true }); [...bar.children].forEach((x, j) => x.setAttribute('aria-expanded', String(j === i))); }
+  const plain = items => items.map(x => (x.sep || x.header || x.node ? x : { ...x, icon: undefined, submenu: Array.isArray(x.submenu) ? plain(x.submenu) : x.submenu }));
+  function open(b, i) { openIdx = i; showMenu(b, plain(menuDefs()[i][1]()), { focus: true, onClose: () => { if (openIdx === i) openIdx = -1; } }); [...bar.children].forEach((x, j) => x.setAttribute('aria-expanded', String(j === i))); }
   bar.addEventListener('keydown', e => { const bs = [...bar.children]; const i = bs.indexOf(document.activeElement); if (i < 0) return; if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); const d = (e.key === 'ArrowRight') === !isAr() ? 1 : -1; bs[(i + d + bs.length) % bs.length].focus(); } });
   document.addEventListener('pointerdown', () => { setTimeout(() => { if (!document.querySelector('.pop.menu')) openIdx = -1; }, 0); }, true);
 }
@@ -164,7 +157,7 @@ const sep = () => el('span', { class: 'tb-sep', role: 'separator' });
 function buildToolbar() {
   const tb = dom.toolbar; tb.replaceChildren(); synced.length = 0; tb.setAttribute('role', 'toolbar'); tb.setAttribute('aria-label', t('Formatting', 'التنسيق'));
   const font = dropBtn(() => { const f = app.activeStyle().fn || 'Plex'; return f === 'Plex' ? t('Default', 'الافتراضي') : f; }, () => FONT_CHOICES.map(f => ({ label: f === 'Plex' ? t('Default', 'الافتراضي') : f, checked: (app.activeStyle().fn || 'Plex') === f, run: () => app.setFont(f), node: undefined })).map(m => ({ ...m, label: m.label })), { cls: 'font-btn', width: 104 });
-  const size = el('span', { class: 'tb-size' }, el('button', { class: 'tb', type: 'button', 'aria-label': t('Smaller', 'أصغر'), onclick: () => app.stepSize(-1), html: icon('minus', '', 16) }), (() => { const inp = el('input', { class: 'size-in', type: 'text', inputmode: 'numeric', 'aria-label': t('Font size', 'حجم الخط'), value: '11' }); inp.addEventListener('change', () => { const v = parseFloat(inp.value); if (v >= 4 && v <= 400) app.setSize(v); inp.value = app.activeStyle().sz || 11; }); inp.addEventListener('keydown', e => { if (e.key === 'Enter') { inp.blur(); app.grid.canvas.focus(); } }); inp.addEventListener('focus', () => inp.select()); synced.push(() => { if (document.activeElement !== inp) inp.value = app.activeStyle().sz || 11; }); return inp; })(), el('button', { class: 'tb', type: 'button', 'aria-label': t('Larger', 'أكبر'), onclick: () => app.stepSize(1), html: icon('plus', '', 16) }));
+  const size = el('span', { class: 'tb-size' }, el('button', { class: 'tb', type: 'button', 'aria-label': t('Smaller', 'أصغر'), onclick: () => app.stepSize(-1), html: icon('minus', '', 16) }), (() => { const inp = el('input', { class: 'size-in', type: 'text', inputmode: 'numeric', 'aria-label': t('Font size', 'حجم الخط'), value: '11' }); inp.addEventListener('change', () => { const v = parseFloat(inp.value); if (v >= 4 && v <= 400) app.setSize(v); inp.value = app.activeStyle().sz || 11; }); inp.addEventListener('keydown', e => { if (e.key === 'Enter') { inp.blur(); app.grid.focus(); } }); inp.addEventListener('focus', () => inp.select()); synced.push(() => { if (document.activeElement !== inp) inp.value = app.activeStyle().sz || 11; }); return inp; })(), el('button', { class: 'tb', type: 'button', 'aria-label': t('Larger', 'أكبر'), onclick: () => app.stepSize(1), html: icon('plus', '', 16) }));
   const zoom = dropBtn(() => Math.round(app.sheet.zoom * 100) + '%', () => [50, 75, 90, 100, 125, 150, 200].map(z => ({ label: z + '%', checked: Math.round(app.sheet.zoom * 100) === z, run: () => app.setZoom(z / 100) })), { cls: 'zoom-btn', width: 62 });
   const numfmt = dropBtn(() => '123', () => numberMenu().map(x => ({ ...x, icon: undefined })), { cls: 'nf-btn', width: 52 });
   const align = dropBtn(() => '', () => ['alignLeft', 'alignCenter', 'alignRight', 'alignJustify', 'alignAuto'].map(id => ({ ...it(id), checked: undefined })), { icn: 'alignLeft', cls: 'icon-drop' });
@@ -193,7 +186,7 @@ app.commands.get('rotate').run = (a, anchor) => D.rotateMenu(app, anchor || dom.
 // Formula bar
 function buildFormulaBar() {
   const nb = dom.nameBox; nb.setAttribute('aria-label', t('Cell reference', 'مرجع الخلية'));
-  nb.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); if (!app.goTo(nb.value)) { toast(t('That isn\'t a cell or range.', 'هذا ليس خلية أو نطاقاً.'), { kind: 'bad' }); return; } app.grid.canvas.focus(); } else if (e.key === 'Escape') { nb.blur(); app.refreshBar(); app.grid.canvas.focus(); } });
+  nb.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); if (!app.goTo(nb.value)) { toast(t('That isn\'t a cell or range.', 'هذا ليس خلية أو نطاقاً.'), { kind: 'bad' }); return; } app.grid.focus(); } else if (e.key === 'Escape') { nb.blur(); app.refreshBar(); app.grid.focus(); } });
   nb.addEventListener('focus', () => nb.select()); nb.addEventListener('blur', () => app.refreshBar());
   $('nameDrop').addEventListener('click', e => { const names = [...app.wb.names.values()]; showMenu(e.currentTarget, names.length ? names.map(n => ({ label: n.name, sub: n.ref, run: () => app.goTo(n.name) })) : [{ label: t('No named ranges', 'لا نطاقات مسماة'), disabled: true }, { sep: true }, it('names')], { align: 'start' }); });
   $('fxBtn').addEventListener('click', () => app.run('insertFunction'));
@@ -238,7 +231,7 @@ function buildSheetBar() {
   const refreshStats = () => {
     const s = app.selectionStats(); const mode = app.status.stats; const f = v => num(+v.toFixed(2), { maximumFractionDigits: 2 });
     let text = '';
-    if (s.count > 1 || s.nums > 0) { const parts = s.nums ? [[t('Sum', 'المجموع'), f(s.sum)], [t('Average', 'المتوسط'), f(s.avg)], [t('Count', 'العدد'), num(s.count)]] : [[t('Count', 'العدد'), num(s.count)]]; text = (mode === 'auto' ? parts.slice(0, 3) : parts.filter(p => p[0] === mode)).map(p => `${p[0]}: ${p[1]}`).join('   '); }
+    if (s.count > 1) { const parts = s.nums ? [[t('Sum', 'المجموع'), f(s.sum)], [t('Average', 'المتوسط'), f(s.avg)], [t('Count', 'العدد'), num(s.count)]] : [[t('Count', 'العدد'), num(s.count)]]; text = (mode === 'auto' ? parts.slice(0, 3) : parts.filter(p => p[0] === mode)).map(p => `${p[0]}: ${p[1]}`).join('   '); }
     stats.textContent = text; stats.hidden = !text;
   };
   const refreshStatsSoon = debounceFn(refreshStats, 60);
@@ -257,7 +250,8 @@ app.openContextMenu = (x, y, hit) => {
   if (type === 'colHeader') items = [...clip, { sep: true }, c('insertColLeft'), c('insertColRight'), c('deleteCols'), c('clearValues'), { sep: true }, c('hideCols'), c('showCols'), c('resizeCols'), c('fitCols'), { sep: true }, c('sortAsc'), c('sortDesc')];
   else if (type === 'rowHeader') items = [...clip, { sep: true }, c('insertRowAbove'), c('insertRowBelow'), c('deleteRows'), c('clearValues'), { sep: true }, c('hideRows'), c('showRows'), c('resizeRows'), c('fitRows')];
   else items = [...clip, { sep: true }, sub(t('Insert', 'إدراج'), [c('insertRowAbove'), c('insertRowBelow'), c('insertColLeft'), c('insertColRight')]), sub(t('Delete', 'حذف'), [c('deleteRows'), c('deleteCols'), c('clearValues'), c('clearFormats')]), { sep: true }, c('sortAsc'), c('sortDesc'), { ...c('filter'), checked: !!app.sheet.filter, icon: undefined }, { sep: true }, c('link'), c('note'), c('validation'), c('chart'), { sep: true }, c('formatCells')];
-  showMenu(anchor, items.filter(Boolean), { focus: true });
+  const plain = list => list.map(x => (x.sep || x.header || x.node ? x : { ...x, icon: undefined, submenu: Array.isArray(x.submenu) ? plain(x.submenu) : x.submenu }));
+  showMenu(anchor, plain(items.filter(Boolean)), { focus: true });
 };
 app.openObjectMenu = (x, y, ob) => showMenu({ x, y }, [ob.kind === 'chart' ? { label: t('Edit chart', 'تعديل الرسم'), icon: 'chart', run: () => app.run('chartEdit', ob.o) } : null, { label: t('Delete', 'حذف'), icon: 'trash', danger: true, run: () => app.objects.remove(ob) }].filter(Boolean));
 

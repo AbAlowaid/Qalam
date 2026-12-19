@@ -3,11 +3,10 @@
 @font-face { font-family: "Warraq UI"; font-weight: 400; src: url(../fonts/plexar-400.ttf) format("truetype"); font-display: swap; }
 @font-face { font-family: "Warraq UI"; font-weight: 500; src: url(../fonts/plexar-500.ttf) format("truetype"); font-display: swap; }
 @font-face { font-family: "Warraq UI"; font-weight: 600; src: url(../fonts/plexar-600.ttf) format("truetype"); font-display: swap; }
+@font-face { font-family: "Warraq Serif"; src: url(../fonts/tinos-400.ttf) format("truetype"); font-display: swap; }
+@font-face { font-family: "Warraq Serif"; font-style: italic; src: url(../fonts/tinos-400i.ttf) format("truetype"); font-display: swap; }
+@font-face { font-family: "Warraq Naskh"; src: url(../fonts/amiri-400.ttf) format("truetype"); font-display: swap; }
 @font-face { font-family: "Warraq UI"; font-weight: 700; src: url(../fonts/plexar-700.ttf) format("truetype"); font-display: swap; }
-@font-face { font-family: "Warraq Display"; font-weight: 400; font-style: normal; src: url(../fonts/amiri-400.ttf) format("truetype"); font-display: swap; }
-@font-face { font-family: "Warraq Display"; font-weight: 400; font-style: italic; src: url(../fonts/amiri-400i.ttf) format("truetype"); font-display: swap; }
-@font-face { font-family: "Warraq Display"; font-weight: 700; font-style: normal; src: url(../fonts/amiri-700.ttf) format("truetype"); font-display: swap; }
-@font-face { font-family: "Warraq Display"; font-weight: 700; font-style: italic; src: url(../fonts/amiri-700i.ttf) format("truetype"); font-display: swap; }
 
 :root {
   --paper: #FBF8F1; --paper-2: #F1ECE0; --paper-3: #E7E1D2; --desk: #E9E7E1; --raised: #FFFFFF;
@@ -23,7 +22,7 @@
   --t1: 110ms; --t2: 190ms; --t3: 300ms;
   --sat: env(safe-area-inset-top, 0px); --sab: env(safe-area-inset-bottom, 0px); --sal: env(safe-area-inset-left, 0px); --sar: env(safe-area-inset-right, 0px);
   --font: "Warraq UI", "IBM Plex Sans Arabic", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --display: "Warraq Display", "Amiri", "Iowan Old Style", Georgia, serif;
+  --serif: "Warraq Serif", Georgia, serif;
   --mono: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
   color-scheme: light;
 }
@@ -136,3 +135,17 @@ textarea.input { padding: 8px 10px; line-height: 1.45; min-height: 72px; resize:
 .tip { position: fixed; z-index: 800; pointer-events: none; padding: 5px 9px; background: var(--ink); color: var(--paper); border-radius: 6px; font: 500 12px/1.3 var(--font); max-width: 260px; box-shadow: var(--shadow-1); }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; } }
+
+/* ---- shared by every Warraq page: the brand line and the headline ---- */
+.brandline { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); text-decoration: none; border-radius: var(--radius); padding: 4px 6px; }
+.brandline:hover { background: var(--paper-2); }
+.brandline .mark { display: block; color: var(--accent); }
+.brandline .mark path { fill: none; stroke: currentColor; stroke-width: 4; stroke-linejoin: miter; stroke-linecap: butt; }
+.brandline .wm { font: 600 25px/1 var(--font); letter-spacing: -0.035em; }
+[lang="ar"] .brandline .wm { font-size: 29px; letter-spacing: 0; }
+.hero-h { margin: 0; font: 400 clamp(44px, 5.4vw, 76px)/1.05 var(--serif); letter-spacing: -0.048em; text-wrap: balance; }
+.hero-h em { display: block; color: var(--accent); }
+:lang(ar) .hero-h { font: 400 clamp(38px, 4.8vw, 66px)/1.5 "Warraq Naskh", var(--font); letter-spacing: 0; }
+:lang(ar) .hero-h em { font-style: normal; }
+.note-line { display: flex; align-items: center; justify-content: center; gap: 7px; color: var(--ink-2); font-size: 14px; }
+.btn.big { min-height: 52px; padding-inline: 24px; font-size: 16px; gap: 11px; border-radius: 8px; }

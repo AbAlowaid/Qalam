@@ -100,7 +100,7 @@ export class App {
     this.autofitWrapRows([r]); return { ok: true };
   }
   afterCommit(sheet, r, c, move) {
-    this.grid.canvas.focus({ preventScroll: true }); if (sheet !== this.sheet) this.setActive(this.wb.sheets.indexOf(sheet));
+    this.grid.focus({ preventScroll: true }); if (sheet !== this.sheet) this.setActive(this.wb.sheets.indexOf(sheet));
     this.sel.cell(r, c, { ensure: false });
     if (move === 'stay' || move === null) { this.grid.ensureVisible(r, c); this.emit('selection'); return; }
     this.sel.advance(move); this.refreshBar();

@@ -14,93 +14,48 @@
       document.querySelector('meta[name=theme-color]').setAttribute('content', theme === 'dark' ? '#172226' : '#FBF8F1');
     })();
   </script>
-  <title>Warraq · Office tools that read Arabic properly</title>
+  <title>Warraq</title>
   <meta name="description" content="Warraq (وَرَّاق) is a set of editors for PDF files, spreadsheets, documents and slides, built for Arabic and English. Files stay on your device.">
   <meta name="color-scheme" content="light dark">
-  <meta property="og:title" content="Warraq · وَرَّاق">
-  <meta property="og:description" content="Office tools that read Arabic properly. PDF and spreadsheets today, documents and slides next.">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" href="icons/favicon-32.png" type="image/png" sizes="32x32">
+  <link rel="icon" href="icons/warraq.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="css/warraq.css">
   <link rel="stylesheet" href="css/platform.css">
-  <script src="vendor/jszip.min.js" defer></script>
   <script type="module" src="js/platform.js"></script>
 </head>
 <body>
 <a class="skip-link" href="#tools" data-i="skip">Skip to the tools</a>
 
-<header class="nav" id="nav">
-  <a class="nav-brand" href="./" aria-label="Warraq">
-    <span class="nav-mark" id="navMark"></span>
-    <span class="nav-word"><b lang="ar">وَرَّاق</b><small>Warraq</small></span>
-  </a>
-  <nav class="nav-links" aria-label="Sections">
-    <a href="#tools" data-i="navTools">Tools</a>
-    <a href="#why" data-i="navWhy">Why Warraq</a>
-    <a href="#privacy" data-i="navPrivacy">Privacy</a>
-  </nav>
-  <span class="grow"></span>
-  <button class="btn quiet icon" id="themeBtn" type="button" aria-label="Light or dark"></button>
-  <button class="btn quiet lang" id="langBtn" type="button"></button>
-  <a class="btn primary" href="sheets/" id="navCta" data-i="navCta">Open Daftar</a>
-</header>
+<div class="page">
+  <header class="top">
+    <a class="brandline" href="./" aria-label="Warraq"><span class="mark" id="topMark"></span><span class="wm">Warraq</span></a>
+    <span class="grow"></span>
+    <button class="btn quiet icon" id="themeBtn" type="button"></button>
+    <button class="btn quiet" id="langBtn" type="button"></button>
+  </header>
 
-<main>
-  <section class="hero" aria-labelledby="h1">
-    <div class="hero-text">
-      <p class="hero-kicker" data-i="kicker">PDF · Spreadsheets · Documents · Slides</p>
-      <h1 id="h1" data-i="h1">Office tools that read Arabic properly.</h1>
-      <p class="hero-lede" data-i="lede">Warraq is a set of editors built for Arabic and English together. Right-to-left, Hijri dates and mixed-language text work from the first keystroke, and your files never leave your device.</p>
-      <div class="hero-actions">
-        <a class="btn primary big" href="sheets/" data-i="ctaSheets">Open a spreadsheet</a>
-        <a class="btn big" href="pdf/" data-i="ctaPdf">Edit a PDF</a>
-      </div>
-      <p class="hero-note" data-i="note">No account. No upload. Works offline once installed.</p>
-    </div>
+  <main>
+    <section class="intro">
+      <h1 class="hero-h"><span data-i="h1a">Office tools for</span> <em data-i="h1b">Arabic &amp; English.</em></h1>
+      <p data-i="lede">Edit PDFs, work with spreadsheets, write documents and build slides, right in your browser.</p>
+    </section>
 
-    <div class="live" aria-labelledby="liveTitle">
-      <div class="live-bar">
-        <span class="live-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-        <span class="live-title" id="liveTitle" data-i="liveTitle">Try Daftar right here</span>
-        <button class="btn small quiet" id="liveOpen" type="button" data-i="liveOpen">Open in Daftar</button>
-      </div>
-      <div class="live-fbar"><span class="live-name" id="liveName">A1</span><span class="live-fx" id="liveFx"></span></div>
-      <div class="live-grid" id="liveGrid" role="grid" aria-label="Sample spreadsheet"></div>
-      <p class="live-foot" id="liveFoot"></p>
-    </div>
-  </section>
+    <section class="tools" id="tools" aria-labelledby="toolsH">
+      <h2 id="toolsH" data-i="toolsH">Tools</h2>
+      <ul class="cards" id="toolRow"></ul>
+    </section>
 
-  <section class="shelf" id="tools" aria-labelledby="toolsH">
-    <header class="sec-head">
-      <h2 id="toolsH" data-i="toolsH">Four tools, one workshop</h2>
-      <p data-i="toolsP">Each tool has its own name and its own colour, and they share the same fonts, shortcuts and settings.</p>
-    </header>
-    <ul class="tool-row" id="toolRow"></ul>
-  </section>
+    <section class="facts" aria-label="About Warraq">
+      <div><h3 data-i="f1h">Arabic comes first</h3><p data-i="f1p">Right-to-left layout, correct letter shaping, mixed Arabic and English text, Arabic-Indic digits and Hijri dates work in every tool.</p></div>
+      <div><h3 data-i="f2h">One look, one set of settings</h3><p data-i="f2p">Every tool shares the same fonts, language and light or dark theme. Only its colour tells it apart.</p></div>
+      <div><h3 data-i="f3h">Your files stay with you</h3><p data-i="f3p">Files are opened, edited and saved in your browser. Nothing is uploaded and no account is needed.</p></div>
+    </section>
+  </main>
 
-  <section class="why" id="why" aria-labelledby="whyH">
-    <header class="sec-head"><h2 id="whyH" data-i="whyH">Made for the way people here actually work</h2></header>
-    <div class="why-grid">
-      <article><div class="why-ic" data-ic="rtl"></div><h3 data-i="why1h">Arabic is the starting point</h3><p data-i="why1p">Sheets can run right-to-left. Text shapes and aligns by itself, Arabic-Indic digits and Hijri dates (Umm al-Qura) are formats, and amounts can be written out in words for cheques and invoices.</p></article>
-      <article><div class="why-ic" data-ic="grid"></div><h3 data-i="why2h">Familiar from the first minute</h3><p data-i="why2p">Daftar opens and saves .xlsx files, understands more than two hundred of the formulas you know, and keeps the shortcuts from Excel and Google Sheets.</p></article>
-      <article><div class="why-ic" data-ic="shield"></div><h3 data-i="why3h">Yours, on your device</h3><p data-i="why3p">Files open and save inside the browser. Nothing is uploaded, nothing needs an account, and everything keeps working when you are offline.</p></article>
-    </div>
-  </section>
-
-  <section class="band" id="privacy" aria-labelledby="privH">
-    <div class="band-inner">
-      <h2 id="privH" data-i="privH">Your files stay where they are</h2>
-      <p data-i="privP">Warraq runs entirely in your browser. A spreadsheet you open is read on your device, saved on your device, and downloaded to your device. We never see it.</p>
-      <ul class="formats" id="formats"></ul>
-    </div>
-  </section>
-</main>
-
-<footer class="foot">
-  <span class="foot-brand"><span id="footMark"></span><b lang="ar">وَرَّاق</b> Warraq</span>
-  <span class="foot-links"><a href="pdf/">Qalam</a><a href="sheets/">Daftar</a></span>
-  <small data-i="footNote">Built for Arabic and English.</small>
-</footer>
+  <footer class="foot">
+    <p class="note-line" id="footNote"></p>
+  </footer>
+</div>
 </body>
 </html>

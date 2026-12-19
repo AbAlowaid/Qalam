@@ -12,8 +12,12 @@ const BSTYLE = { thin: [1, null], medium: [2, null], thick: [3, null], dashed: [
 export class Grid {
   constructor(host, app) {
     this.app = app; this.host = host;
-    this.canvas = document.createElement('canvas'); this.canvas.className = 'grid-canvas'; this.canvas.tabIndex = 0; this.canvas.setAttribute('role', 'grid'); this.canvas.setAttribute('aria-label', 'Spreadsheet');
+    this.canvas = document.createElement('canvas'); this.canvas.className = 'grid-canvas';
     host.append(this.canvas);
+    // Keyboard focus lives in an invisible text box so that any keyboard layout, IME or phone keyboard can start typing into a cell.
+    this.catcher = document.createElement('textarea'); this.catcher.className = 'catcher'; this.catcher.setAttribute('inputmode', 'none'); this.catcher.setAttribute('autocomplete', 'off'); this.catcher.setAttribute('autocapitalize', 'off'); this.catcher.spellcheck = false; this.catcher.setAttribute('role', 'grid'); this.catcher.setAttribute('aria-label', 'Spreadsheet');
+    host.append(this.catcher);
+    this.catcher.addEventListener('input', e => { if (e.isComposing) return; this.takeTyping(); }); this.catcher.addEventListener('compositionend', () => this.takeTyping());
     this.ctx = this.canvas.getContext('2d', { alpha: false });
     this.layer = document.createElement('div'); this.layer.className = 'grid-layer'; host.append(this.layer);   // DOM overlays: charts, pictures, filter buttons, editor
     this.vbar = this._bar('v'); this.hbar = this._bar('h');
@@ -29,6 +33,8 @@ export class Grid {
   }
 
   get doc() { return this.app.doc; }
+  focus() { this.catcher.focus({ preventScroll: true }); }
+  takeTyping() { const v = this.catcher.value; this.catcher.value = ''; if (v && !this.app.editor.active) { const a = this.sel.active; this.app.startEdit(a.r, a.c, { text: v, mode: 'enter' }); } }
 
   readTheme() {
     const cs = getComputedStyle(document.documentElement); const g = n => cs.getPropertyValue(n).trim();
