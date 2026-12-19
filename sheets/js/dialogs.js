@@ -14,6 +14,7 @@ import { findRule, describe as describeDv } from './validation.js';
 import { setCondFilter } from './marks.js';
 import { buildPrintHtml } from './print.js';
 import { isMac } from './commands.js';
+import { ONLINE_FEATURES, grantedConsents, revokeConsent } from './consent.js';
 export { formatCells, pickFormatColor, bordersMenu, rotateMenu, conditionalFormatting, alternatingColors, chartPanel } from './dialog-format.js';
 
 const field = (label, node, cls = '') => el('div', { class: 'field ' + cls }, el('label', { text: label }), node);
@@ -252,9 +253,26 @@ export function docInfo(app) {
     ]));
   dialog({ icon: 'info', title: t('Document details', 'تفاصيل المستند'), body, buttons: [{ label: t('Close', 'إغلاق'), primary: true }] });
 }
+// Online features: what has been allowed to contact a third party, with a way to take it back.
+function onlineBlock() {
+  const host = el('div', { class: 'online-features' });
+  const draw = () => {
+    const granted = grantedConsents();
+    host.replaceChildren(el('h3', { text: t('Online features', 'الميزات التي تحتاج الإنترنت') }),
+      el('p', { class: 'online-note', text: t('Daftar works on your device. These features contact another service, and only after you agree.', 'يعمل دفتر على جهازك. هذه الميزات تتصل بخدمة أخرى، ولا تعمل إلا بعد موافقتك.') }),
+      ...Object.entries(ONLINE_FEATURES).map(([id, f]) => el('div', { class: 'online-row' },
+        el('span', { class: 'online-ic', html: icon(f.icon, '', 18) }),
+        el('span', { class: 'grow' }, el('b', { text: f.name() }), el('small', { text: ' · ' + f.provider })),
+        granted.includes(id)
+          ? el('button', { class: 'btn small', type: 'button', onclick: () => { revokeConsent(id); draw(); }, text: t('Withdraw', 'سحب الموافقة') })
+          : el('span', { class: 'online-off', text: t('Asks first', 'يسأل أولاً') }))));
+  };
+  draw();
+  return host;
+}
 export function settingsDialog(app) {
   const wb = app.wb;
-  dialog({ icon: 'sliders', title: t('Settings', 'الإعدادات'), body: el('div', {}, field(t('Language', 'اللغة'), select([['en', 'English'], ['ar', 'العربية']], getLang(), v => setLang(v))), field(t('Appearance', 'المظهر'), select([['light', t('Light', 'فاتح')], ['dark', t('Dark', 'داكن')]], getTheme(), v => setTheme(v))), field(t('Typed dates are read as', 'تُقرأ التواريخ المكتوبة بصيغة'), select([['mdy', t('Month / Day / Year', 'شهر / يوم / سنة')], ['dmy', t('Day / Month / Year', 'يوم / شهر / سنة')]], wb.locale.dateOrder, v => { wb.locale.dateOrder = v; app.meta.saved = false; app.autosave(); })), field(t('Default currency for the currency button', 'العملة الافتراضية لزر العملة'), select([['SAR', 'SAR · ر.س'], ['USD', 'USD · $'], ['EUR', 'EUR · €'], ['AED', 'AED · د.إ'], ['EGP', 'EGP · ج.م'], ['KWD', 'KWD · د.ك']], app.currencyCode(), v => { try { localStorage.setItem('daftar.currency', v); } catch { /* ignore */ } }))), buttons: [{ label: t('Done', 'تم'), primary: true }] });
+  dialog({ icon: 'sliders', title: t('Settings', 'الإعدادات'), body: el('div', {}, field(t('Language', 'اللغة'), select([['en', 'English'], ['ar', 'العربية']], getLang(), v => setLang(v))), field(t('Appearance', 'المظهر'), select([['light', t('Light', 'فاتح')], ['dark', t('Dark', 'داكن')]], getTheme(), v => setTheme(v))), field(t('Typed dates are read as', 'تُقرأ التواريخ المكتوبة بصيغة'), select([['mdy', t('Month / Day / Year', 'شهر / يوم / سنة')], ['dmy', t('Day / Month / Year', 'يوم / شهر / سنة')]], wb.locale.dateOrder, v => { wb.locale.dateOrder = v; app.meta.saved = false; app.autosave(); })), field(t('Default currency for the currency button', 'العملة الافتراضية لزر العملة'), select([['SAR', 'SAR · ر.س'], ['USD', 'USD · $'], ['EUR', 'EUR · €'], ['AED', 'AED · د.إ'], ['EGP', 'EGP · ج.م'], ['KWD', 'KWD · د.ك']], app.currencyCode(), v => { try { localStorage.setItem('daftar.currency', v); } catch { /* ignore */ } })), onlineBlock()), buttons: [{ label: t('Done', 'تم'), primary: true }] });
 }
 export function shortcutsDialog() {
   const M = isMac ? '⌘' : 'Ctrl'; const groups = [[t('General', 'عام'), [[`${M}+Z / ${M}+Y`, t('Undo / redo', 'تراجع / إعادة')], [`${M}+C / X / V`, t('Copy / cut / paste', 'نسخ / قص / لصق')], [`${M}+F / ${M}+H`, t('Find / replace', 'بحث / استبدال')], [`${M}+S`, t('Download as Excel', 'تنزيل بصيغة Excel')], [`${M}+Shift+P`, t('Search commands', 'ابحث عن أمر')], [`${M}+/`, t('Show shortcuts', 'عرض الاختصارات')]]], [t('Moving', 'التنقل'), [['← ↑ → ↓', t('Move one cell', 'خلية واحدة')], [`${M}+←↑→↓`, t('Jump to edge of data', 'إلى طرف البيانات')], ['Tab / Enter', t('Next cell right / down', 'الخلية التالية يميناً / أسفل')], ['Home / End', t('Row start / last used cell', 'بداية الصف / آخر خلية')], [`${M}+Home`, 'A1'], ['Shift+Space', t('Select row', 'تحديد الصف')], [`${M}+Space`, t('Select column', 'تحديد العمود')], [`${M}+A`, t('Select data, then all', 'تحديد البيانات ثم الكل')]]], [t('Editing', 'التحرير'), [['F2 / Enter', t('Edit cell', 'تحرير الخلية')], ['Alt+Enter', t('New line in a cell', 'سطر جديد في الخلية')], ['F4', t('Cycle $ in a reference', 'تبديل $ في المرجع')], [`${M}+D / ${M}+R`, t('Fill down / right', 'تعبئة لأسفل / لليمين')], [`${M}+;`, t('Insert today', 'إدراج تاريخ اليوم')], [`${M}+K`, t('Insert link', 'إدراج رابط')], ['Delete', t('Clear contents', 'مسح المحتوى')]]], [t('Format', 'التنسيق'), [[`${M}+B / I / U`, t('Bold / italic / underline', 'غامق / مائل / تسطير')], [`${M}+1`, t('Format cells', 'تنسيق الخلايا')], [`${M}+Shift+4 / 5`, t('Currency / percent', 'عملة / نسبة')], [`${M}+Shift+L`, t('Toggle filter', 'تشغيل/إيقاف التصفية')], [`${M}+\\`, t('Clear formatting', 'مسح التنسيق')]]]];

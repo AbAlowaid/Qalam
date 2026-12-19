@@ -178,6 +178,7 @@ export function registerCommands(app) {
   C('recalc', 'Recalculate', 'إعادة الحساب', () => { app.doc.calc.fullRecalc(); app.grid.invalidate(); toast(t('Recalculated.', 'تمت إعادة الحساب.'), { ms: 1200 }); }, { keys: 'F9' });
   C('spellNumbers', 'Spell out numbers…', 'كتابة الأرقام بالحروف…', () => D.spellDialog(app), { icon: 'spark' });
   C('hijriTool', 'Hijri date converter…', 'محوّل التاريخ الهجري…', () => D.hijriDialog(app), { icon: 'calendar' });
+  C('streetMap', 'Street map…', 'خريطة الشوارع…', () => import('./geo/streetmap.js').then(m => m.openStreetMap(app)), { icon: 'pin' });
   C('settings', 'Settings…', 'الإعدادات…', () => D.settingsDialog(app), { icon: 'sliders' });
   C('shortcuts', 'Keyboard shortcuts', 'اختصارات لوحة المفاتيح', () => D.shortcutsDialog(app), { icon: 'keys', keys: 'Ctrl+/' });
   C('functions', 'Function list', 'قائمة الدوال', () => D.functionDialog(app, true), { icon: 'fx' });

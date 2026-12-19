@@ -28,7 +28,8 @@ Warraq is an Arabic and English document platform. Before changing an interface,
 
 ## Document integrity and performance
 
-- Process user documents on the device. Keep dependencies and assets local. Treat imported text, metadata, URLs, styles and chart values as untrusted. Use text nodes and validate attributes before generating SVG or HTML.
+- Process user documents on the device. Keep dependencies and assets local.
+- A feature that contacts a third party (map tiles, geocoding, fonts, analytics) must ask first. Register it in `ONLINE_FEATURES` in `sheets/js/consent.js` with its provider, what it receives and what stays local, and call `requestConsent(id)` before any request or script load. Send only what the feature needs, never cell contents or file names. Keep the library itself in `vendor/` with its license. Settings lists each allowed feature and can withdraw it. Test that nothing is requested before consent (see `tests/daftar-online.mjs`). Treat imported text, metadata, URLs, styles and chart values as untrusted. Use text nodes and validate attributes before generating SVG or HTML.
 - Route changes through the editor's history. A drag produces one undo step. Use animation frames for previews, release pointer capture cleanly and cancel without committing. Avoid copying or recalculating a whole workbook for a geometry change.
 - Keep source metadata, file timestamps, local edits and local saves distinct. Show unavailable metadata honestly. Test save, reload, browser Back, failed storage and rapid document switching. An earlier save must never mark a later edit as saved.
 - Keep actual document dimensions independent of screen zoom. Verify exports by reopening them. Check mixed Arabic and English text, styles, formulas, sheet direction, charts, page sizes and rotation as applicable. Explain unsupported formats and any loss of fidelity.
