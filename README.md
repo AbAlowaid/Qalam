@@ -6,10 +6,10 @@ Office tools that read Arabic properly. Warraq is a set of editors for PDF files
 | --- | --- | --- | --- |
 | PDF editor | **قلم · Qalam** (`/pdf/`) | .pdf, and Word, PowerPoint and Excel files as editable pages | Live |
 | Spreadsheets | **دفتر · Daftar** (`/sheets/`) | .xlsx, .csv, .tsv | Live |
-| Documents | **مداد · Midad** | .docx | Planned |
+| Documents | **مداد · Midad** (`/midad/`) | .docx, .txt, .html | Live |
 | Presentations | **منبر · Minbar** | .pptx | Planned |
 
-The home page (`/`) opens local files in the appropriate editor. All three start pages share the Warraq wordmark, typography and layout. Qalam uses red accents and Daftar uses green. Theme and language changes carry across open tabs. Daftar lets you search, rename and duplicate recent spreadsheets on this device.
+The home page (`/`) opens local files in the appropriate editor. All the start pages share the Warraq wordmark, typography and layout. Qalam uses red accents, Daftar green and Midad blue. Theme and language changes carry across open tabs. Daftar lets you search, rename and duplicate recent spreadsheets on this device.
 
 
 ## Run it
@@ -31,10 +31,23 @@ index.html, css/platform.css, js/platform.js   Warraq home page
 css/warraq.css                                  shared tokens, fonts, buttons, menus, dialogs
 pdf/index.html + js/, css/app.css               Qalam (PDF editor)
 sheets/                                         Daftar (spreadsheet)
+midad/                                          Midad (word processor)
+  js/model.js, docx-read.js, docx-write.js      document model, .docx reader and writer (DOM-light, tested in the browser)
+  js/editor.js, layout.js, tables.js            editing, history, pages and zoom, tables
   js/engine/                                    DOM-free spreadsheet engine (runs in Node too)
   js/*.js                                       canvas grid, editor, menus, dialogs, charts
 vendor/, fonts/, icons/                         shared libraries, fonts and icons
 ```
+
+## Midad (مداد): the word processor
+
+- **Word files**: opens and saves .docx. Paragraph and heading styles, direction and alignment of each paragraph, fonts and sizes, bold, italic, underline, strikethrough, super and subscript, colours and highlights, links, bulleted and numbered lists (including Arabic letter numbering), tables (merged cells, shading, borders), pictures, page breaks, page size and margins, a plain header and footer, and page numbers. Plain text and web pages open as documents too, and a document downloads as .docx, .html or .txt. Printing and PDF go through the browser's print dialog.
+- **Arabic and English together**: each paragraph takes its direction from its own text, or you can set it. Right-to-left documents open with the right base direction and numbering. Find and replace can ignore diacritics and letter variants (alef forms, ta marbuta, ya). Hijri dates, Arabic-Indic digits, tatweel and the marks palette are in the Insert and Tools menus.
+- **Pages on screen**: the page is a real size (A4, A5, A3, Letter, Legal, any margins) whatever the zoom. Zoom with Ctrl and the wheel, pinch, the status bar or Ctrl plus and minus; the point under the cursor stays put. Phones use a web layout that follows the screen width.
+- **Local first**: documents autosave to the browser's IndexedDB and appear on the start screen. A save only counts for the edit it was made from. Document details keep the source file's own details apart from when you last edited and saved on this device.
+- **What is not kept** when a .docx is opened is listed right after opening: comments, tracked changes, footnotes, equations, text boxes and shapes, floating pictures, columns and section changes.
+
+Page breaks on screen are approximate. Blocks and table rows are moved whole to the next page, so a single paragraph taller than a page runs past the page edge, and Word or LibreOffice may break pages in slightly different places. Layout is checked by reopening exports, not by comparing against Word.
 
 ## Daftar (دفتر): the spreadsheet
 

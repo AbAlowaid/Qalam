@@ -1,19 +1,35 @@
-// Warraq service worker: makes every tool (home, Qalam, Daftar) installable and usable offline.
+// Warraq service worker: makes every tool (home, Qalam, Daftar, Midad) installable and usable offline.
 // Code, styles and pages: network first (so a new deploy shows up on the next open), cache when offline.
 // Fonts, libraries and icons rarely change: cache first.
 // PRECACHE lists the app shell; tests/pwa.mjs checks that it matches the files on disk.
-const VERSION = 'warraq-v18';
+const VERSION = 'warraq-v19';
 const PRECACHE = [
   "./",
   "index.html",
   "pdf/index.html",
   "sheets/index.html",
+  "midad/index.html",
   "manifest.webmanifest",
   "css/app.css",
   "css/landing.css",
   "css/platform.css",
   "css/warraq.css",
   "sheets/css/daftar.css",
+  "midad/css/midad.css",
+  "midad/js/app.js",
+  "midad/js/docx-read.js",
+  "midad/js/docx-write.js",
+  "midad/js/editor.js",
+  "midad/js/files.js",
+  "midad/js/fonts.js",
+  "midad/js/home.js",
+  "midad/js/icons.js",
+  "midad/js/layout.js",
+  "midad/js/main.js",
+  "midad/js/model.js",
+  "midad/js/store.js",
+  "midad/js/tables.js",
+  "midad/js/templates.js",
   "js/bgremove.js",
   "js/calendar.js",
   "js/compress.js",
@@ -127,6 +143,8 @@ const PRECACHE = [
   "icons/icon-mono-512.png",
   "icons/qalam-192.png",
   "icons/daftar-192.png",
+  "icons/midad-192.png",
+  "icons/midad.svg",
   "icons/daftar.svg",
   "icons/qalam.svg",
   "icons/warraq.svg",

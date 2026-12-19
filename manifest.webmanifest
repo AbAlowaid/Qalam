@@ -1,7 +1,7 @@
 {
   "name": "Warraq · وَرَّاق",
   "short_name": "Warraq",
-  "description": "Office tools that read Arabic properly: a PDF editor and a spreadsheet for Arabic and English. Files stay on your device. أدوات مكتبية تقرأ العربية كما ينبغي: محرر PDF وجدول بيانات، وتبقى ملفاتك على جهازك.",
+  "description": "Office tools that read Arabic properly: a PDF editor, a spreadsheet and a word processor for Arabic and English. Files stay on your device. أدوات مكتبية تقرأ العربية كما ينبغي: محرر PDF وجدول بيانات ومعالج نصوص، وتبقى ملفاتك على جهازك.",
   "id": "./",
   "start_url": "./?source=pwa",
   "scope": "./",
@@ -33,6 +33,24 @@
         },
         {
           "src": "icons/daftar.svg",
+          "sizes": "any",
+          "type": "image/svg+xml"
+        }
+      ]
+    },
+    {
+      "name": "Midad · Documents",
+      "short_name": "Midad",
+      "description": "Open the word processor",
+      "url": "./midad/?source=shortcut",
+      "icons": [
+        {
+          "src": "icons/midad-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        },
+        {
+          "src": "icons/midad.svg",
           "sizes": "any",
           "type": "image/svg+xml"
         }
@@ -101,6 +119,9 @@
         ],
         "application/vnd.oasis.opendocument.spreadsheet": [
           ".ods"
+        ],
+        "text/plain": [
+          ".txt"
         ],
         "text/csv": [
           ".csv"

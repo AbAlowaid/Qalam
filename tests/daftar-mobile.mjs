@@ -26,7 +26,7 @@ try {
     await p.goto(base + path);
     await p.locator('.tool-switch').tap();
     await p.waitForSelector('#toolLinks a');
-    assert.equal(await p.locator('#toolLinks a').count(), 2);
+    assert.equal(await p.locator('#toolLinks a').count(), 3); // every other page: Warraq, Qalam, Daftar and Midad without the current one
     assert(await p.evaluate(() => framesSeen.length && framesSeen.every(([title, lang, logo]) =>
       lang === 'ar' && !/Warraq|Daftar|Qalam/.test(title) && logo !== 'Warraq')));
     assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));

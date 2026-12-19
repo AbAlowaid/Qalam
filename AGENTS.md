@@ -57,10 +57,13 @@ node tests/daftar-paste.mjs
 node tests/daftar-touch.mjs
 node tests/daftar-online.mjs
 node tests/viewport.mjs
+node tests/midad.mjs
+node tests/midad-save.mjs
+node tests/midad-docx.mjs
 git diff --check
 ```
 
-The engine, `.xlsx`, `.ods` and large-workbook checks need no browser. When you change calculation, sorting, row insertion or file import, run them and keep the large-workbook budget passing.
+`tests/midad-docx.mjs` also runs `tests/tools/check-docx.py` on the exported file when `MIDAD_PYTHON` (or `python3`) has `lxml`; `python-docx` adds an independent reader. The engine, `.xlsx`, `.ods` and large-workbook checks need no browser. When you change calculation, sorting, row insertion or file import, run them and keep the large-workbook budget passing.
 
 - Test the affected flows in English and Arabic, light and dark, desktop and touch. Compare header and action alignment at 320, 360, 768 and 1280px. Check narrow screens for clipped menus and page-level overflow. Verify the first visible frame after a cold load.
 - Add regression coverage for new behavior. Check the console and network for errors. Explain what was tested and what remains unverified.

@@ -40,6 +40,11 @@ a.card:hover { border-color: var(--c); }
 .mini img { width: 100%; height: auto; aspect-ratio: 320 / 149; display: block; }
 .mini span { display: block; text-align: center; font-size: clamp(9px,1vw,13px); margin-top: 5px; }
 .mini.daftar { transform: rotate(-5deg); color: #1b704b; }
+.mini.midad { transform: rotate(3deg); color: #2d5fa8; }
+.mini.midad strong { display: block; font: 700 22px/1.5 "Amiri", serif; text-align: center; }
+.lines { display: grid; gap: 8%; padding-block: 6%; border-block: 1px solid #d3deef; }
+.lines i { display: block; height: 2px; background: currentColor; opacity: .35; border-radius: 1px; }
+.lines i:nth-child(2) { width: 82%; margin-inline-start: auto; } .lines i:nth-child(4) { width: 55%; margin-inline-start: auto; }
 .bars { aspect-ratio: 2.15; display: flex; gap: 7%; align-items: end; background: repeating-linear-gradient(#d8e3da 0 1px, transparent 1px 25%); border-bottom: 1px solid; }
 .bars i { flex: 1; background: currentColor; height: 55%; }
 .bars i:nth-child(even) { background: #87bb9c; height: 77%; }

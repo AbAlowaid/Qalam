@@ -134,6 +134,8 @@ export function icon(name, cls = '', size = 20) {
   return `<svg class="ic ${cls}" viewBox="0 0 20 20" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${body}</svg>`;
 }
 export const hasIcon = n => !!ICONS[n];
+// Other Warraq tools add the line icons they need to this same set.
+export function addIcons(extra) { for (const k in extra) if (!ICONS[k]) ICONS[k] = P(extra[k]); }
 
 // Warraq's own mark: the roof-line caret, the same one Qalam shows in its top bar.
 export const warraqMark = (size = 30) => `<svg viewBox="3 6 26 20" width="${size}" height="${Math.round(size * 0.77)}" aria-hidden="true" focusable="false"><path d="M6 22 L16 9 L26 22"/></svg>`;

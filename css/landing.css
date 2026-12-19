@@ -72,6 +72,10 @@ html.boot body { visibility: hidden; }
 }
 @media (max-width: 360px) {
   .app:is([data-view="home"],[data-state="empty"]) .tool-label { margin-inline-start: 4px; padding-inline-start: 8px; }
+  /* The wordmark, tool name, switcher and both preference buttons share one line: keep the last button inside the gutter. */
+  .app[data-view="home"] .top { gap: 0; }
+  .app[data-view="home"] .top :is(.theme-btn, .lang-btn) { min-width: 34px; padding-inline: 6px; }
+  .app[data-view="home"] .top .tool-label { padding-inline-end: 4px; margin-inline-end: 0; }
 }
 
 /* Shared tool shortcut, independent of each editor's menus and document scroll. */

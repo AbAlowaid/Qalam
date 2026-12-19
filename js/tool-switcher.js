@@ -4,6 +4,7 @@ const destinations = [
   ['home', '', 'Warraq', 'وَرَّاق', 'All tools', 'كل الأدوات', 'warraq'],
   ['pdf', 'pdf/', 'Qalam', 'قلم', 'PDF editor', 'محرر PDF', 'qalam'],
   ['sheets', 'sheets/', 'Daftar', 'دفتر', 'Spreadsheets', 'جداول البيانات', 'daftar'],
+  ['midad', 'midad/', 'Midad', 'مداد', 'Documents', 'المستندات', 'midad'],
 ];
 const button = document.createElement('button');
 button.type = 'button';

@@ -20,14 +20,14 @@ const STR = {
   brand: ['Warraq', 'وَرَّاق'],
   skip: ['Skip to the tools', 'انتقل إلى الأدوات'],
   h1a: ['Office tools for', 'أدوات مكتبية'], h1b: ['Arabic & English.', 'للعربية والإنجليزية.'],
-  lede: ['Edit PDFs and spreadsheets on your device. No account required.', 'حرّر ملفات PDF وجداول البيانات على جهازك دون إنشاء حساب.'],
+  lede: ['Edit PDFs, spreadsheets and documents on your device. No account required.', 'حرّر ملفات PDF وجداول البيانات والمستندات على جهازك دون إنشاء حساب.'],
   open: ['Open a file', 'فتح ملف'], drop: ['or drop it here', 'أو أفلت الملف هنا'],
   toolsH: ['Tools', 'الأدوات'],
 };
 const TOOLS = [
   { id: 'qalam', ar: 'قلم', en: 'Qalam', role: ['PDF editor', 'محرر PDF'], color: ['#BF3B24', '#F07456'], href: 'pdf/', desc: ['Edit text, fill forms, sign and rearrange pages.', 'حرّر النصوص، واملأ النماذج، ووقّع ورتّب الصفحات.'] },
   { id: 'daftar', ar: 'دفتر', en: 'Daftar', role: ['Spreadsheets', 'جداول البيانات'], color: ['#1B7A53', '#4CC38A'], href: 'sheets/', desc: ['Work with Excel files, formulas, filters and charts.', 'اعمل على ملفات Excel والصيغ والفلاتر والرسوم البيانية.'] },
-  { id: 'midad', ar: 'مداد', en: 'Midad', role: ['Documents', 'المستندات'], color: ['#2D5FA8', '#7FAEF0'], href: null, desc: ['A word processor with proper Arabic typography.', 'معالج نصوص بطباعة عربية صحيحة.'] },
+  { id: 'midad', ar: 'مداد', en: 'Midad', role: ['Documents', 'المستندات'], color: ['#2D5FA8', '#7FAEF0'], href: 'midad/', desc: ['A word processor with proper Arabic typography.', 'معالج نصوص بطباعة عربية صحيحة.'] },
   { id: 'minbar', ar: 'منبر', en: 'Minbar', role: ['Presentations', 'العروض'], color: ['#B8620A', '#F0A24A'], href: null, desc: ['Slides that work right-to-left without extra effort.', 'شرائح تعمل من اليمين إلى اليسار بلا جهد إضافي.'] },
 ];
 
@@ -75,7 +75,9 @@ function render() {
     const title = `<h3><b>${i ? t.ar : t.en}</b><span lang="${i ? 'en' : 'ar'}">${i ? t.en : t.ar}</span></h3>`;
     const art = t.id === 'qalam'
       ? '<strong>AlUla</strong><img width="320" height="149" decoding="async" src="assets/alula-card.webp" alt=""><span>بين جبال الحجر الرملي</span>'
-      : '<strong>∑</strong><div class="bars"><i></i><i></i><i></i><i></i><i></i></div><span>=SUM(B2:B6)</span>';
+      : t.id === 'midad'
+        ? '<strong lang="ar" dir="rtl">مداد</strong><div class="lines"><i></i><i></i><i></i><i></i></div><span lang="ar" dir="rtl">بسم الله</span>'
+        : '<strong>∑</strong><div class="bars"><i></i><i></i><i></i><i></i><i></i></div><span>=SUM(B2:B6)</span>';
     card.innerHTML = t.href
       ? `<div class="description">${title}<div class="role">${t.role[i]}</div><p>${t.desc[i]}</p><span class="go">${i ? 'فتح' : 'Open'} ${svg('<path d="M3 10h14m-6-6 6 6-6 6"/>',17)}</span></div><div class="mini ${t.id}" dir="ltr" aria-hidden="true">${art}</div>`
       : `${title}<span>${t.role[i]}</span><small>${i ? 'قريباً' : 'Coming soon'}</small>`;
@@ -94,7 +96,8 @@ import { handoff } from '../sheets/js/store.js';
 async function openFile(file) {
   if (!file || $('#openFile').disabled) return;
   const sheet = /\.(xlsx|xlsm|ods|csv|tsv|daftar\.json)$/i.test(file.name);
-  if (!sheet && !/\.(pdf|docx|pptx|txt|png|jpe?g|webp)$/i.test(file.name)) {
+  const doc = /\.(docx|txt)$/i.test(file.name);
+  if (!sheet && !doc && !/\.(pdf|pptx|png|jpe?g|webp)$/i.test(file.name)) {
     $('#openError').textContent = lang === 'ar' ? 'صيغة الملف غير مدعومة.' : 'Unsupported file type.';
     return;
   }
@@ -102,7 +105,7 @@ async function openFile(file) {
   $('#openError').textContent = '';
   try {
     const key = await handoff(file);
-    location.href = (sheet ? 'sheets/' : 'pdf/') + '?handoff=' + key;
+    location.href = (sheet ? 'sheets/' : doc ? 'midad/' : 'pdf/') + '?handoff=' + key;
   } catch {
     $('#openFile').disabled = false;
     $('#openError').textContent = lang === 'ar' ? 'افتح الملف من داخل الأداة مباشرة.' : 'Open the file directly from the editor.';
