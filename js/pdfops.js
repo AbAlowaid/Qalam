@@ -110,11 +110,12 @@ const mul = (m1, m2) => [
 const apply = (m, x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
 const hex = (r, g, b) => '#' + [r, g, b].map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
 
-export async function analyzePage(page, pdfjs) {
+export async function analyzePage(page, pdfjs, collectGlyphs = true) {
   const OPS = pdfjs.OPS;
   const list = await page.getOperatorList();
   const vt = page.getViewport({ scale: 1 }).transform;
   const shows = [];
+  const glyphRuns = new Map();
 
   let ctm = [1, 0, 0, 1, 0, 0];
   const stack = [];
@@ -154,9 +155,15 @@ export async function analyzePage(page, pdfjs) {
       const origin = apply(full, 0, rise);
       // The glyph characters of an Arabic-only run (or spaces), in drawing order (see repairRuns in viewer.js).
       let vis = null;
-      if (count >= 1 && count <= 40) {
+      if (collectGlyphs && count >= 1) {
         const u = glyphs.filter(g => g && typeof g !== 'number').map(g => g.unicode || '');
         if (u.every(x => /^[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF ]+$/.test(x))) vis = u;
+      }
+      // Save the character codes separately from PDF.js's normalized text.
+      // Composite Identity-H fonts use these codes to address glyphs.
+      if (collectGlyphs && count && fontName) {
+        if (!glyphRuns.has(fontName)) glyphRuns.set(fontName, []);
+        glyphRuns.get(fontName).push({ index: shows.length, glyphs: glyphs.filter(g => g && typeof g !== 'number') });
       }
       shows.push({
         index: shows.length,
@@ -218,7 +225,7 @@ export async function analyzePage(page, pdfjs) {
       case OPS.showSpacedText: doShow(a[0]); break;
       case OPS.nextLineShowText: moveText(0, -leading); doShow(a[0]); break;
       case OPS.nextLineSetSpacingShowText: ws = a[0]; cs = a[1]; moveText(0, -leading); doShow(a[2]); break;
-      case OPS.setFillRGBColor: fill = hex(a[0], a[1], a[2]); break;
+      case OPS.setFillRGBColor: fill = typeof a[0] === 'string' ? a[0] : hex(a[0], a[1], a[2]); break;
       case OPS.setFillGray: fill = hex(a[0], a[0], a[0]); break;
       case OPS.setFillCMYKColor: {
         const [c, m, y, k] = a;
@@ -228,7 +235,42 @@ export async function analyzePage(page, pdfjs) {
       default: break;
     }
   }
-  return { shows, vt };
+  return { shows, vt, glyphRuns };
+}
+
+export function pageContentBytes(page) {
+  const { PDFArray, PDFRawStream, decodePDFRawStream } = PDFLib;
+  const c = page.node.Contents();
+  const streams = [];
+  if (c instanceof PDFArray) { for (let i = 0; i < c.size(); i++) streams.push(c.lookup(i)); }
+  else if (c) streams.push(c);
+  const chunks = streams.map(s => (s instanceof PDFRawStream ? decodePDFRawStream(s).decode() : s.getUnencodedContents()));
+  const len = chunks.reduce((a, b) => a + b.length + 1, 0);
+  const out = new Uint8Array(len);
+  let o = 0;
+  for (const ch of chunks) { out.set(ch, o); o += ch.length; out[o++] = 10; }
+  return out;
+}
+
+// Match marked content against the same operator indices used for removal.
+// Discard the logical string too when its visible text is rewritten.
+export function markedLines(bytes, ops = scanOps(bytes)) {
+  const lines = [], stack = [];
+  let count = 0;
+  const decode = new TextDecoder('latin1');
+  for (const op of ops) {
+    if (SHOW_OPS.has(op.op)) count++;
+    if (op.op === 'BDC' || op.op === 'BMC') {
+      const args = decode.decode(bytes.subarray(op.argStart, op.start));
+      const match = /\/ActualText\s*<([\da-f]+)>/i.exec(args);
+      const dir = /\/WarraqDir\s*\/(ltr|rtl)/.exec(args)?.[1];
+      stack.push(match && { start: op.argStart, end: op.end, first: count, dir, hex: match[1] });
+    } else if (op.op === 'EMC') {
+      const line = stack.pop();
+      if (line && count > line.first) lines.push({ ...line, stop: count });
+    }
+  }
+  return { lines, count };
 }
 
 // ---- Rewrite -------------------------------------------------------------
@@ -237,7 +279,14 @@ const num = n => (Math.round(n * 1000) / 1000).toString();
 
 // removals: Map<showIndex, skipNumber>. Returns { bytes, removed: Set<showIndex> }.
 export function rewriteStream(bytes, removals) {
-  const shows = showOps(bytes);
+  const ops = scanOps(bytes);
+  const shows = ops.filter(o => SHOW_OPS.has(o.op));
+  const changed = markedLines(bytes, ops).lines.filter(l => {
+    if (!l.dir) return false;
+    for (let i = l.first; i < l.stop; i++) if (removals.has(i)) return true;
+    return false;
+  });
+  const edits = changed.map(l => ({ ...l, replacement: '/Span BMC' }));
   const pieces = [];
   const removed = new Set();
   let cursor = 0;
@@ -247,11 +296,13 @@ export function rewriteStream(bytes, removals) {
     if (s.op === '"') return; // rare; handled by the cover fallback
     const skip = removals.get(idx);
     if (skip == null || !isFinite(skip)) return;
-    pieces.push(bytes.subarray(cursor, s.argStart));
-    pieces.push(enc((s.op === "'" ? 'T* ' : '') + `[${num(skip)}] TJ`));
-    cursor = s.end;
+    edits.push({ start: s.argStart, end: s.end, replacement: (s.op === "'" ? 'T* ' : '') + `[${num(skip)}] TJ` });
     removed.add(idx);
   });
+  for (const edit of edits.sort((a, b) => a.start - b.start)) {
+    pieces.push(bytes.subarray(cursor, edit.start), enc(edit.replacement));
+    cursor = edit.end;
+  }
   pieces.push(bytes.subarray(cursor));
   let len = 0; for (const p of pieces) len += p.length;
   const out = new Uint8Array(len);

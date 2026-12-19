@@ -53,6 +53,7 @@
     <h1 class="sr-only" data-i18n="appTitle">Warraq Editor</h1>
     <div class="brand" role="img" data-i18n-aria="appName" data-i18n-title="appName" aria-label="Warraq">
       <svg class="brand-mark" viewBox="3 6 26 20" width="30" height="23" aria-hidden="true"><path d="M6 22 L16 9 L26 22" class="bm-caret"/></svg>
+      <span class="wordmark" data-i18n="appName">Warraq</span>
     </div>
 
     <button class="btn icon-btn only-narrow" id="pagesToggle" type="button" data-icon="pages" data-i18n-aria="pages" data-i18n-title="pages" aria-expanded="false" aria-controls="thumbs"></button>
@@ -76,10 +77,10 @@
       <button class="btn icon-btn" id="zoomInBtn" type="button" data-icon="zoomIn" data-i18n-aria="zoomIn" data-i18n-title="zoomIn"></button>
     </div>
 
-    <div class="topbar-group wide-only">
+    <div class="topbar-group wide-only preferences">
       <button class="btn icon-btn" id="themeBtn" type="button" data-i18n-aria="theme" data-i18n-title="theme"></button>
       <button class="btn text-btn" id="langBtn" type="button" lang="ar" data-i18n-aria="switchLang" data-i18n-title="switchLang">العربية</button>
-      <button class="btn icon-btn keys-btn" id="keysBtn" type="button" data-icon="keys" data-i18n-aria="keys.open" data-i18n-title="keys.open" aria-haspopup="dialog"><svg class="keys-spark" viewBox="0 0 20 20" width="9" height="9" aria-hidden="true"><path d="M10 1 L11.8 8.2 L19 10 L11.8 11.8 L10 19 L8.2 11.8 L1 10 L8.2 8.2 Z"/></svg></button>
+      <button class="btn icon-btn keys-btn" id="keysBtn" type="button" data-icon="keys" data-i18n-aria="keys.open" data-i18n-title="keys.open" aria-haspopup="dialog"></button>
     </div>
 
     <div class="topbar-group">
@@ -108,6 +109,7 @@
     <button class="tool" type="button" data-tool="image" data-icon="image" aria-pressed="false"><span data-i18n="tool.image">Image</span></button>
     <button class="tool" type="button" data-tool="sign" data-icon="sign" aria-pressed="false"><span data-i18n="tool.sign">Sign</span></button>
     <button class="tool" type="button" data-tool="link" data-icon="link" aria-pressed="false"><span data-i18n="tool.link">Link</span></button>
+    <button class="tool" type="button" data-tool="scan" data-icon="scan" aria-pressed="false"><span data-i18n="tool.scan">Read text</span></button>
   </nav>
 
   <div class="scrim" id="scrim" aria-hidden="true"></div>
@@ -128,32 +130,79 @@
     <div class="pages" id="pages"></div>
 
     <section class="empty" id="empty">
-      <div class="empty-card">
-        <div class="empty-brand">
-          <svg class="empty-caret" viewBox="0 0 64 40" width="64" height="40" aria-hidden="true"><path d="M6 34 L32 6 L58 34"/></svg>
-          <span class="empty-name" data-i18n="appName">Warraq</span>
+      <div class="welcome">
+        <div class="empty-card">
+          <h2><span data-i18n="welcome.title">Edit PDFs in</span> <em data-i18n="welcome.lang">Arabic &amp; English.</em></h2>
+          <p data-i18n="emptyBody">Edit text, mark up pages and sign documents, right in your browser.</p>
+          <div class="empty-actions">
+            <button class="btn primary big" id="emptyOpen" type="button" data-icon="open"><span data-i18n="openCta">Open a file</span></button>
+            <button class="btn big" id="emptyBlank" type="button" data-icon="plus"><span data-i18n="blankCta">Blank page</span></button>
+          </div>
+          <p class="formats" data-i18n="welcome.formats"></p>
         </div>
-        <h2 data-i18n="emptyTitle">Edit a PDF in Arabic or English</h2>
-        <p data-i18n="emptyBody">Change existing text, add your own, draw, place images and signatures.</p>
-        <div class="empty-actions">
-          <button class="btn primary big" id="emptyOpen" type="button" data-icon="open"><span data-i18n="openCta">Open a PDF</span></button>
-          <button class="btn big" id="emptyBlank" type="button" data-icon="blank"><span data-i18n="blankCta">Start with a blank page</span></button>
-        </div>
+        <button type="button" class="sample" id="emptySample" data-i18n-aria="welcome.sample">
+          <span class="paper-stack" aria-hidden="true" dir="ltr">
+            <span class="specimen">
+              <span class="spec-head"><span>FIELD NOTES</span><span>01 &nbsp;/&nbsp; 03</span></span>
+              <span class="spec-title"><span>AlUla</span><span lang="ar">العلا</span></span>
+              <img width="1280" height="596" src="assets/alula.jpg" alt="">
+              <span class="spec-ar" dir="rtl" lang="ar">بين جبال الحجر الرملي، تمتد واحة العلا.</span>
+              <span class="spec-en">An oasis among <span>sandstone</span> cliffs.</span>
+              <span class="spec-foot"><span>26°37′ N &nbsp; 37°55′ E</span><span>السعودية</span></span>
+            </span>
+            <svg class="paper-clip" viewBox="0 0 22 65" fill="none" stroke-linecap="round"><path d="M20 20V51a9 9 0 0 1-18 0V10a7 7 0 0 1 14 0v36a4 4 0 0 1-8 0V19" stroke="#ad422e" stroke-width="3"/></svg>
+          </span>
+          <span class="sample-label"><span data-i18n="welcome.sample">Try a sample PDF</span><span data-icon="next"></span></span>
+        </button>
       </div>
+      <p class="empty-note" data-icon="lock"><span data-i18n="welcome.private"></span></p>
     </section>
   </main>
 
   <div class="findbar" id="findBar" role="search" hidden>
-    <span class="find-icon" id="findIcon" aria-hidden="true"></span>
-    <input type="search" id="findInput" class="find-input" autocomplete="off" spellcheck="false" enterkeyhint="search" data-i18n-ph="find.placeholder" data-i18n-aria="find.label" placeholder="Find in document" aria-label="Find in document">
+    <div class="find-row">
+    <button type="button" id="findToggle" class="btn icon-btn" data-i18n-title="find.toggle" data-i18n-aria="find.toggle" aria-expanded="false" aria-controls="replaceRow" data-icon="chevR"></button>
+    <input type="search" id="findInput" dir="auto" class="find-input" autocomplete="off" spellcheck="false" enterkeyhint="search" data-i18n-ph="find.placeholder" data-i18n-aria="find.label" placeholder="Find in document" aria-label="Find in document">
     <span class="find-count" id="findCount" aria-live="polite"></span>
     <button class="btn icon-btn" id="findPrev" type="button" data-i18n-aria="find.prev" data-i18n-title="find.prev" disabled></button>
     <button class="btn icon-btn" id="findNext" type="button" data-i18n-aria="find.next" data-i18n-title="find.next" disabled></button>
     <button class="btn icon-btn" id="findClose" type="button" data-i18n-aria="close" data-i18n-title="close"></button>
+    </div>
+    <div class="find-row" id="replaceRow" hidden>
+      <input type="text" id="replaceInput" dir="auto" class="find-input" autocomplete="off" data-i18n-ph="find.with" data-i18n-aria="find.with">
+      <button class="btn small" type="button" id="replaceOne" data-i18n="find.replace" disabled></button>
+      <button class="btn primary small" type="button" id="replaceAll" data-i18n="find.all" disabled></button>
+    </div>
   </div>
 
   <div class="statusbar" id="statusbar" aria-live="polite"></div>
 </div>
+
+<dialog class="dialog review-dialog" id="reviewDialog" aria-labelledby="reviewTitle">
+  <form class="dialog-inner" method="dialog">
+    <div class="dialog-head">
+      <h2 id="reviewTitle" data-i18n="review.title"></h2>
+      <button class="btn icon-btn" type="submit" value="cancel" data-icon="close" data-i18n-aria="close"></button>
+    </div>
+    <div class="review-crop"><canvas id="reviewPreview" data-i18n-aria="review.original"></canvas></div>
+    <div class="review-row">
+      <select class="select" id="reviewLang" data-i18n-aria="review.language">
+        <option value="eng+ara">English + العربية</option>
+        <option value="ara+eng">العربية + English</option>
+        <option value="ara">العربية</option>
+        <option value="eng">English</option>
+      </select>
+      <button type="button" id="reviewRead" class="btn" data-icon="scan"><span data-i18n="review.read"></span></button>
+    </div>
+    <textarea rows="4" id="reviewText" class="input" dir="auto" data-i18n-ph="review.placeholder" data-i18n-aria="review.title"></textarea>
+    <p class="muted" role="status" id="reviewStatus"></p>
+    <div class="dialog-actions">
+      <button type="button" class="btn" id="reviewCopy" data-icon="copy"><span data-i18n="review.copy"></span></button>
+      <span class="spacer"></span>
+      <button type="submit" class="btn primary" value="apply" id="reviewApply" data-i18n="review.apply"></button>
+    </div>
+  </form>
+</dialog>
 
 <dialog id="signDialog" class="dialog" aria-labelledby="signTitle">
   <form method="dialog" class="dialog-inner" id="signForm">

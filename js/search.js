@@ -34,7 +34,8 @@ export function normalize(text) {
     const n = foldOne(ch);
     for (const c of n) {
       if (c === ' ' && (s.endsWith(' ') || s === '')) continue; // collapse runs of spaces
-      s += c; map.push(i);
+      s += c;
+      for (let unit = 0; unit < c.length; unit++) map.push(i);
     }
     i += ch.length;
   }
@@ -52,6 +53,8 @@ export function findAll(text, query) {
     const at = s.indexOf(q, from);
     if (at < 0) break;
     const last = at + q.length - 1;
+    // Never split an expanded ligature or a supplementary code point.
+    if (map[at] === map[at - 1] || map[last] === map[last + 1]) { from = at + 1; continue; }
     const start = map[at];
     // end: just past the original character that produced the last matched letter
     const nextStart = map[last + 1] !== undefined ? map[last + 1] : len;

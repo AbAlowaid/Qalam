@@ -52,10 +52,10 @@ export async function closeTab(id) {
   const i = entries.findIndex(e => e.id === id);
   if (i < 0) return;
   const e = entries[i];
+  if (id === activeId) env.beforeSwitch();
   if (dirtyOf(e) && !(await env.confirmDiscard(e.id === activeId ? state.name : e.snap.name))) return;
   if (id === activeId) {
     const next = entries[i + 1] || entries[i - 1];
-    env.beforeSwitch();
     const doomed = captureDoc();
     if (next) {
       loadDoc(next.snap); next.snap = null; activeId = next.id;

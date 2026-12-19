@@ -115,15 +115,15 @@ const open = async p => { await p.setInputFiles('#fileInput', 'tests/samples/sam
   ok('manifest has the install basics', m.display === 'standalone' && m.icons.length >= 3 && m.start_url && m.name && m.short_name === 'Warraq');
   ok('every manifest icon exists', m.icons.every(i => fs.existsSync(i.src)));
   ok('apple touch icon exists', fs.existsSync('icons/apple-touch-icon.png'));
-  const files = [...fs.readdirSync('js').filter(f => f.endsWith('.js')).map(f => 'js/' + f), ...fs.readdirSync('js/convert').map(f => 'js/convert/' + f), ...fs.readdirSync('vendor').map(f => 'vendor/' + f), ...fs.readdirSync('icons').filter(f => f.endsWith('.png')).map(f => 'icons/' + f)];
+  const files = [...fs.readdirSync('js').filter(f => f.endsWith('.js')).map(f => 'js/' + f), ...fs.readdirSync('js/convert').map(f => 'js/convert/' + f), ...fs.readdirSync('vendor').filter(f => fs.statSync('vendor/' + f).isFile()).map(f => 'vendor/' + f), ...fs.readdirSync('icons').filter(f => f.endsWith('.png')).map(f => 'icons/' + f)];
   const sw = fs.readFileSync('sw.js', 'utf8');
   const missing = files.filter(f => !sw.includes(`"${f}"`));
-  ok('service worker precaches every script, library and icon', missing.length === 0, missing.join());
+  ok('service worker precaches core scripts, libraries and icons', missing.length === 0, missing.join());
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const p = await ctx.newPage(); watch(p);
   await p.goto(url + '?sw'); await p.waitForTimeout(500);
   await p.evaluate(() => navigator.serviceWorker.ready); await p.waitForTimeout(2500);
-  const cached = await p.evaluate(async () => (await (await caches.open('warraq-v4')).keys()).length);
+  const cached = await p.evaluate(async () => (await (await caches.open((await caches.keys()).find(k => k.startsWith('warraq-')))).keys()).length);
   ok('shell cached after first visit', cached >= 30, String(cached));
   await ctx.setOffline(true);
   await p.reload(); await p.waitForTimeout(1500);

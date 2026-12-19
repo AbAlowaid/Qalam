@@ -7,14 +7,15 @@
 
 import * as pdfjs from '../vendor/pdf.min.mjs';
 import { state } from './store.js';
+import { familyForText } from './fonts.js';
 import { FontEmbedder, shapeLine, lineOps } from './textengine.js';
 import { layoutText, effectiveDir, physicalAlign } from './textlayout.js';
-import { showOps, analyzePage, rewriteStream } from './pdfops.js';
+import { showOps, analyzePage, rewriteStream, pageContentBytes } from './pdfops.js';
 import { smoothSegments, arrowHead, MARK_PRIMS, markWidth, shapeInner, shapeTextObj, corners, trianglePts } from './objects.js';
 import { qrRuns } from './qr.js';
 import { recompressImages } from './compress.js';
 
-const { PDFDocument, PDFName, PDFArray, PDFRawStream, decodePDFRawStream, degrees, PDFString } = PDFLib;
+const { PDFDocument, PDFName, PDFArray, degrees, PDFString } = PDFLib;
 
 const f = n => {
   if (!isFinite(n)) return '0';
@@ -52,19 +53,6 @@ function ellipseOps(cx, cy, rx, ry) {
     `${f(cx + K * rx)} ${f(cy - ry)} ${f(cx + rx)} ${f(cy - K * ry)} ${f(cx + rx)} ${f(cy)} c`,
     'h',
   ];
-}
-
-function pageContentBytes(page) {
-  const c = page.node.Contents();
-  const streams = [];
-  if (c instanceof PDFArray) { for (let i = 0; i < c.size(); i++) streams.push(c.lookup(i)); }
-  else if (c) streams.push(c);
-  const chunks = streams.map(s => (s instanceof PDFRawStream ? decodePDFRawStream(s).decode() : s.getUnencodedContents()));
-  const len = chunks.reduce((a, b) => a + b.length + 1, 0);
-  const out = new Uint8Array(len);
-  let o = 0;
-  for (const ch of chunks) { out.set(ch, o); o += ch.length; out[o++] = 10; }
-  return out;
 }
 
 const inRegion = (cx, cy, regions, pad = 1.2) => regions.some(r => cx >= r.x - pad && cx <= r.x + r.w + pad && cy >= r.y - pad && cy <= r.y + r.h + pad);
@@ -123,6 +111,9 @@ export async function exportPdf(opts = {}) {
       else page = (await out.copyPages(libs.get(p.docId), [p.src]))[0];
       out.addPage(page);
     }
+    // Merged pages can have different writers. Preserve the reading order
+    // hint for untouched runs even when our document metadata replaces theirs.
+    if (p.fromSkia) page.node.set(PDFName.of('WarraqSkia'), PDFLib.PDFBool.True);
     if (p.rot) page.setRotation(degrees((page.getRotation().angle + p.rot) % 360));
 
     // A cropped page keeps its rotation and content but shows only the chosen box.
@@ -154,16 +145,21 @@ export async function exportPdf(opts = {}) {
     if (replacing.length && pdfjsPage) {
       const bytes = pageContentBytes(page);
       const tokens = showOps(bytes);
-      const an = await analyzePage(pdfjsPage, pdfjs);
+      const an = await analyzePage(pdfjsPage, pdfjs, false);
       const aligned = tokens.length === an.shows.length;
       const removals = new Map();
       const perObj = new Map();
       if (aligned) {
         for (const s of an.shows) {
+          if (!s.glyphCount) continue; // numeric-only TJ left by an earlier edit
           const cx = (s.bbox.x0 + s.bbox.x1) / 2, cy = (s.bbox.y0 + s.bbox.y1) / 2;
           for (const o of replacing) {
             if (!inRegion(cx, cy, o.replaces.regions)) continue;
-            if (s.vertical || s.skip == null) continue;
+            if (s.vertical || s.skip == null || o.replaces.scan) continue;
+            // A show can span two columns. Removing the whole operator
+            // would erase adjacent text outside the edited area.
+            if (s.letters > 1 && !o.replaces.regions.some(r =>
+              s.bbox.x0 >= r.x - s.size * 0.3 && s.bbox.x1 <= r.x + r.w + s.size * 0.3)) continue;
             removals.set(s.index, s.skip);
             perObj.set(o.id, (perObj.get(o.id) || 0) + 1);
             break;
@@ -180,7 +176,7 @@ export async function exportPdf(opts = {}) {
         if (complete) {
           // Anything still overlapping the area that was not removed means the cover is needed.
           for (const s of an.shows) {
-            if (result.removed.has(s.index)) continue;
+            if (!s.glyphCount || result.removed.has(s.index)) continue;
             const area = (s.bbox.x1 - s.bbox.x0) * (s.bbox.y1 - s.bbox.y0);
             if (area <= 0) continue;
             if (o.replaces.regions.some(r => overlapArea(s.bbox, r) / area > 0.3)) { complete = false; break; }
@@ -300,6 +296,7 @@ async function shapeTextBody(o, emb, page, gsName, warnings) {
 async function textBody(o, emb, page, gsName, warnings) {
   if (!o.text || !o.text.trim()) return [];
   const layout = await layoutText(o);
+  const family = familyForText(o.family, o.text);
   const dir = effectiveDir(o);
   const align = physicalAlign(o);
   const body = [];
@@ -308,13 +305,19 @@ async function textBody(o, emb, page, gsName, warnings) {
   for (const ln of layout.lines) {
     const text = ln.text.trim();
     if (!text) continue;
-    const shaped = await shapeLine(text, { family: o.family, bold: o.bold, italic: o.italic, size: o.size, dir });
+    const shaped = await shapeLine(text, { family, bold: o.bold, italic: o.italic, size: o.size, dir });
     shaped.unsupported.forEach(c => warnings.badChars.add(c));
     let x;
     if (align === 'left') x = ln.x0;
     else if (align === 'right') x = ln.x1 - shaped.width;
     else x = (ln.x0 + ln.x1) / 2 - shaped.width / 2;
-    body.push(...lineOps(shaped, emb, page, x, ln.baseline, o.size));
+    const line = lineOps(shaped, emb, page, x, ln.baseline, o.size);
+    // One logical string for the entire line, even when visual glyphs are
+    // reordered or split across fonts. Readers can copy the intended text.
+    if (line.length) {
+      const actual = PDFLib.PDFHexString.fromText(text);
+      body.push(`/Span << /ActualText ${actual} /WarraqDir /${dir} >> BDC`, ...line, 'EMC');
+    }
     if (o.underline) {
       const th = Math.max(0.5, o.size * 0.055);
       body.push(`${f(x)} ${f(ln.baseline + o.size * 0.1)} ${f(shaped.width)} ${f(th)} re f`);

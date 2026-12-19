@@ -33,7 +33,9 @@ ok('vowel signs kept (يُعدّ ... ملخصاً)', all.includes('يُعدّ') 
 ok('tanween on short words (ثانٍ، قليلاً)', all.includes('ثانٍ') && all.includes('قليلاً'));
 ok('Arabic-Indic numbers keep digit order (١٢٠, ٣٫٥٠)', all.includes('١٢٠') && all.includes('٣٫٥٠') && !all.includes('٠٢١'));
 ok('Latin and digits inside Arabic kept', all.includes('INV-2026-0042') && all.includes('4,800.00'));
-ok('text with unnamed letters is flagged unreadable', b.some(x => x.corrupt));
+ok('reconstructs Naskh letters and marks from dots and bases', all.includes('ذهب الطالبُ إلى المدرسةِ صباحاً وقرأ كتاباً'));
+ok('reconstructs Kufi dots', all.includes('بسم الله الرحمن الرحيم'));
+ok('reconstructs Lateef combined vowels', all.includes('اللُّغَةُ العَرَبِيَّةُ مِنْ أَجْمَلِ اللُّغَاتِ وَأَغْنَاهَا'));
 ok('clean text is not flagged', b.filter(x => /^الشركة العربية|^سياسة الخصوصية/.test(x.text)).every(x => !x.corrupt));
 // edit round trip on the 3-line justified paragraph
 await page.selectOption('#zoomSelect', 'fitw'); await page.waitForTimeout(700);

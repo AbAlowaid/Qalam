@@ -14,13 +14,15 @@ Then open http://localhost:8000. Any static host works (Vercel, Netlify, GitHub 
 
 ## What it does
 
-- Edit the document's own text: double-click it (or use the Text tool). The matching bundled font, size, color and line spacing are picked up automatically, and the original text is removed from the page content, not just covered.
+- Double-click existing text or tap twice on a phone. The editor keeps the baseline, size and color and looks for an editable font in the PDF. Finish with the check mark or Esc. Opening and closing a text block without changing it leaves the original intact. Select an edit and use Restore original to revert it.
+- Try the three-page [AlUla field notes](assets/field-notes.pdf) from the welcome screen. The sample includes selectable Arabic and English text.
+- For a scan, choose Read text and drag across the words. For an unreadable selection, open the review dialog. Compare the original image with the suggested text, correct it and apply or copy it. Recognition runs locally in a WebAssembly worker. The language data and engine download on first use, so first use requires a connection. Manual entry also works without recognition.
 - Add text: click empty space. Near existing text it continues that line or paragraph in the same font, size and baseline. Arabic and mixed Arabic/English text is shaped and ordered correctly, on screen and in the saved file.
 - Draw, highlight / underline / strike through, shapes and symbols (rectangle, ellipse, triangle, line, arrow, check, cross, dot, dash), images, signatures (draw, type or upload). A filled rectangle also covers old content, so there is no separate Cover tool.
 - Text inside shapes: double-click a shape (or press Enter, or tap it twice on a touch screen) and type. The text takes the same font, size, color and alignment controls as any text.
 - Signatures typed with a choice of 12 handwriting fonts: six Latin and six Arabic, switched by a Latin / Arabic selector in the dialog.
 - Links and QR codes: the Link tool draws a clickable area that becomes a real link in the saved PDF (addresses without `https://` get it). The same bar makes a QR code for the address, placed on the page as a picture-like object that stays sharp at any size.
-- Find (`Ctrl+F`): matches in the document's text and your own text, highlighted on the page, with next and previous. Arabic matches ignore vowel signs, tatweel and alef / hamza / yeh / teh marbuta variants, and Arabic-Indic digits match ordinary digits.
+- Find and replace with Ctrl+F or the phone menu. Search ignores Arabic vowel marks and tatweel and matches common alef, ya and kaf variants and Arabic-Indic digits. Replace All skips unreadable text and can be undone in one step.
 - Print (`Ctrl+P` when nothing is selected to duplicate, or the printer button): prints the edited file; on phones it opens the PDF so the browser's own viewer can print it.
 - Date stamps (Shapes, the calendar symbol): pick the day, the calendar (Gregorian or Hijri, Umm al-Qura), the format, the language (English or Arabic) and the digits (123 or ١٢٣). The day is picked in a themed calendar window that works for both calendars (Hijri follows Umm al-Qura month lengths), with month and year controls, a Today button and arrow-key navigation. The stamp is ordinary text; select it later to change any of these, or type over it to make it plain text.
 - File name: click the name at the top to rename it. Until you do, the download is called `<name>-edited.pdf` (shown in muted type); once you type a name it is used as is and marked with an underline.
@@ -44,7 +46,7 @@ Then open http://localhost:8000. Any static host works (Vercel, Netlify, GitHub 
 - `Ctrl+A` selects every text box you made; press it again to select all the text in the document. Changing the font or color then restyles the whole document's text. Text whose letters the PDF does not store (shown as unreadable) is left alone.
 - Pictures: select one and choose "Remove background" in the bar. It works in the browser, has a strength slider, can also clear enclosed areas, and "Restore original" brings the picture back. Pasting a picture or text from another program places it on the page.
 - Move, resize, rotate; snapping guides to text baselines, edges and centers; undo and redo (works from anywhere, including right after a toolbar click); copy, paste, duplicate (`Ctrl+C` then `Ctrl+V` or `Ctrl+P`).
-- Fonts: 16 bundled families (grouped Latin and Arabic) plus "Add a font from a file..." for your own TrueType fonts, which are embedded in the saved PDF and also used to match PDFs that name them.
+- The font picker includes bundled Arabic and Latin families and accepts editable TrueType and OpenType/CFF files. Where supported, choose the device font option and grant access to look for a matching installed font. A document's embedded face is scoped to its source font resource.
 - Pages: thumbnails, rotate, delete, reorder (drag or Alt+Arrow), blank page, append pages from another PDF.
 - English and Arabic interface (right-to-left), light and dark theme, keyboard access, touch sizes.
 - Phone layout: one slim top bar (pages, name, undo, redo, download, menu with open, zoom, theme and language), a single scrolling options row, the tools along the bottom, and the page number floating over the document. Alignment, direction and line spacing sit under a "Paragraph" button so the options stay on one row.
@@ -61,20 +63,22 @@ On touch screens: tap to select, tap selected text again to edit, drag a selecte
 ## Known limits
 
 - Password-protected PDFs are refused with a message (remove the password first).
-- Some PDFs do not store the Unicode letters of certain glyphs (seen with fully voweled Arabic made by some generators). That text is flagged as unreadable: it can be retyped or deleted but not restyled in place.
-- Only TrueType fonts (.ttf) can be added; OpenType files with CFF outlines are refused with a message.
+- A PDF may store drawing instructions instead of readable characters. When recovering glyph sequences, the editor checks that shaping the proposed text reproduces the original glyphs. Some encodings and ligatures remain ambiguous. Verify spelling, numbers and vowel marks before saving, especially after OCR.
+- Some PDF fonts are incomplete subsets, lack the character mapping or Arabic joining rules needed for new text, or restrict embedding. The editor uses a matching bundled or fallback face when needed. Import an editable font file to supply a missing font.
 - Fonts added from files last until the tab is closed.
 - Background removal assumes a fairly plain backdrop; photos with busy backgrounds need a high strength or will keep parts of it.
 - Rotated text on the page cannot be edited in place; draw a filled rectangle over it and type over that.
 - Converted Word and PowerPoint files are approximate: each paragraph keeps one style (the one used most), so a bold word inside a sentence becomes plain; fonts that are not bundled are replaced by the closest family, so line breaks can move. Old binary formats (.doc, .ppt, .xls), OpenDocument and RTF are not read; save them as .docx, .pptx, .xlsx or PDF first. Charts, SmartArt and equations in Office files are skipped.
-- Arabic PDFs made by Chrome / Skia store some letters in an unusual order or without names; the editor repairs joined letter pairs, vowel signs and numbers on read. Lines whose letters the file does not name are flagged as unreadable instead of being edited into a damaged copy.
+- Saving tries to remove replaced text operators. Scans and some complex PDF layouts require a visual cover. Underlying text or images may remain accessible. Do not use these edits to redact confidential information.
 - Edited paragraphs do not push the content below them down.
-- A PDF font that is not bundled or added is mapped to the closest family by name and flags (serif, mono, bold, italic, Arabic style).
+
 
 ## Tests
+
+Run `node tests/text-recovery.mjs` with Playwright and Chromium installed. You can set `CHROMIUM_PATH` to an existing Chromium executable. This test generates local PDF fixtures and checks Arabic glyph recovery, eight embedded Arabic fonts, Latin alternates, repeated edits, scan recognition, mobile replacement and undo.
 
 `tests/` holds Playwright scripts (`gate.mjs` clicks every control, `feat1.mjs` / `feat2.mjs` cover selection, clipboard, delete, undo, background removal, fonts; `mobile1.mjs` and `tap.mjs` cover touch; `fonts1.mjs` exports every font; `feat3.mjs` shapes, links, QR and signature fonts; `feat4.mjs` find and print; `feat5.mjs` page numbers; `conv1.mjs` / `conv2.mjs` open Word, PowerPoint, Excel, CSV and Markdown; `arabic1.mjs` Arabic text read-back and editing; `e2e*.mjs` cover editing and export) and a tiny static server. They expect Playwright and Chromium to be installed.
 
 `feat6.mjs` covers the opening theme, date stamps, renaming, phone wording, the install files and offline start.
 
-Bundled libraries live in `vendor/` (pdf.js, pdf-lib, fontkit, bidi-js, JSZip, qrcode-generator); fonts in `fonts/` are open-licensed (SIL OFL or Apache).
+Bundled libraries live in `vendor/` (pdf.js, pdf-lib, fontkit, bidi-js, JSZip, qrcode-generator and [Tesseract](vendor/ocr/NOTICE.md)); fonts in `fonts/` are open-licensed (SIL OFL or Apache).

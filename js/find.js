@@ -4,7 +4,7 @@
 import { state, objectsOf, on } from './store.js';
 import { t, formatNumber, onLang } from './i18n.js';
 import { icon } from './icons.js';
-import { viewer, loadPageText, isBlockReplaced, endEdit } from './viewer.js';
+import { viewer, loadPageText, isBlockReplaced, endEdit, replaceMatches } from './viewer.js';
 import { cssStack, ensureStyleReady } from './fonts.js';
 import { findAll } from './search.js';
 
@@ -16,6 +16,7 @@ let cur = -1;
 let token = 0;
 let timer = 0;
 let lastQuery = '';
+let busy = false;
 
 // Fraction of the line's width that lies before character i, measured from the line's start edge.
 function fraction(text, i, fm, dir) {
@@ -55,6 +56,7 @@ async function run(query) {
   hits = []; cur = -1;
   lastQuery = query;
   if (!query.trim()) { render(); return; }
+  render();
   setCount(t('find.searching'));
   const found = [];
   for (const p of state.pages) {
@@ -63,16 +65,13 @@ async function run(query) {
     if (p.docId && !pv.blocks) { try { await loadPageText(pv); } catch { /* unreadable page */ } }
     if (my !== token) return;
     for (const b of pv.blocks || []) {
-      if (isBlockReplaced(pv, b)) continue;
-      const text = b.lines.map(l => l.text).join(' ');
-      for (const m of findAll(text, query)) found.push({ pv, kind: 'block', b, m });
+      if (b.corrupt || isBlockReplaced(pv, b)) continue;
+      const text = b.text;
+      for (const m of findAll(text, query)) found.push({ pv, kind: 'block', b, m, text });
     }
     for (const o of objectsOf(p.id)) {
       if ((o.type === 'text' || o.type === 'shape') && o.text) {
-        if (findAll(o.text, query).length) {
-          const n = findAll(o.text, query).length;
-          for (let k = 0; k < n; k++) found.push({ pv, kind: 'obj', o });
-        }
+        for (const m of findAll(o.text, query)) found.push({ pv, kind: 'obj', o, m, text: o.text });
       }
     }
   }
@@ -127,6 +126,9 @@ function render() {
   else if (!hits.length) setCount(t('find.none'));
   else setCount(t('find.count', { n: formatNumber(cur + 1), total: formatNumber(hits.length) }));
   $('findPrev').disabled = $('findNext').disabled = hits.length < 1;
+  const stale = busy || $('findInput').value !== lastQuery || !hits.length;
+  $('replaceOne').disabled = stale || !!hits[cur]?.b?.corrupt;
+  $('replaceAll').disabled = stale || hits.every(h => h.b?.corrupt);
   $('findBar').dataset.empty = String(!!q && !hits.length);
 }
 
@@ -146,6 +148,7 @@ export function closeFind() {
   if (bar.hidden) return;
   bar.hidden = true;
   token++;
+  clearTimeout(timer);
   clearMarks();
   hits = []; cur = -1;
 }
@@ -154,9 +157,38 @@ export function initFind() {
   $('findPrev').innerHTML = icon('up');
   $('findNext').innerHTML = icon('down');
   $('findClose').innerHTML = icon('close');
-  $('findIcon').innerHTML = icon('search');
+  const row = $('replaceRow');
+  $('findToggle').onclick = () => {
+    row.hidden = !row.hidden;
+    $('findToggle').setAttribute('aria-expanded', String(!row.hidden));
+    $(row.hidden || !$('findInput').value ? 'findInput' : 'replaceInput').focus();
+  };
+  const replace = async all => {
+    if (busy || $('findInput').value !== lastQuery || !hits.length) return;
+    busy = true;
+    render();
+    const matches = all ? hits : [hits[cur]];
+    const session = token;
+    try {
+      const count = await replaceMatches(matches, $('replaceInput').value, () => token === session);
+      if (count) window.dispatchEvent(new CustomEvent('qalam:toast', { detail: { text: t('find.replaced', { n: formatNumber(count) }), ms: 2400 } }));
+    } finally {
+      busy = false;
+      clearTimeout(timer);
+      if (!$('findBar').hidden) run($('findInput').value);
+    }
+  };
+  $('replaceAll').onclick = () => replace(true);
+  $('replaceOne').onclick = () => replace(false);
+  $('replaceInput').onkeydown = e => {
+    if (e.key === 'Enter') { e.preventDefault(); $('replaceOne').click(); }
+  };
+  $('findBar').addEventListener('keydown', e => {
+    if (e.key === 'Escape') { e.stopPropagation(); closeFind(); }
+  });
+  window.addEventListener('qalam:shell', closeFind);
   const input = $('findInput');
-  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => run(input.value), 180); });
+  input.addEventListener('input', () => { token++; render(); clearTimeout(timer); timer = setTimeout(() => run(input.value), 180); });
   input.addEventListener('keydown', e => {
     if (e.key === 'Enter') { e.preventDefault(); clearTimeout(timer); if (input.value !== lastQuery) run(input.value); else go(cur + (e.shiftKey ? -1 : 1)); }
     else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeFind(); }
@@ -165,12 +197,13 @@ export function initFind() {
   $('findPrev').addEventListener('click', () => go(cur - 1));
   $('findClose').addEventListener('click', closeFind);
   window.addEventListener('keydown', e => {
+    if (document.querySelector('dialog[open]')) return;
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') {
       if (!state.pages.length) return;
       e.preventDefault(); openFind();
     } else if (e.key === 'F3' && !$('findBar').hidden) { e.preventDefault(); go(cur + (e.shiftKey ? -1 : 1)); }
   }, true);
   // Edits change what there is to find.
-  on('change', () => { if (!$('findBar').hidden && input.value.trim()) { clearTimeout(timer); timer = setTimeout(() => run(input.value), 400); } });
+  on('change', () => { if (!$('findBar').hidden && input.value.trim()) { token++; hits = []; cur = -1; clearMarks(); render(); clearTimeout(timer); timer = setTimeout(() => run(input.value), 400); } });
   onLang(() => render());
 }

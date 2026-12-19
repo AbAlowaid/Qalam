@@ -6,7 +6,7 @@
 //              user applied (0, 90, 180, 270). w and h are the page size in points
 //              at its natural rotation.
 //   objects: pageId -> array of objects, drawn in order (last is on top).
-//   docs:    docId -> { id, name, bytes, pdf (pdf.js document) }  (not in history)
+//   docs:    docId -> { id, name, bytes, pdf (pdf.js), source (pdf-lib) }  (not in history)
 //   assets:  assetId -> { bytes, mime, url, w, h }                (not in history)
 //
 // History stores clones of pages + objects only, so undo is cheap and exact.
@@ -71,6 +71,7 @@ export function initHistory() {
 // Record the current pages/objects as one undo step.
 //   scope: { structure: bool, pageIds: [...] } tells the viewer what to redraw.
 export function commit(scope = {}) {
+  if (state.savedCursor > state.cursor) state.savedCursor = -1; // a new edit discards the saved redo branch
   state.history = state.history.slice(0, state.cursor + 1);
   state.history.push(snapshot());
   if (state.history.length > 120) { state.history.shift(); state.savedCursor = Math.max(-1, state.savedCursor - 1); }

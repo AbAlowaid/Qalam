@@ -1,12 +1,14 @@
-// Hand-drawn icon set. 20 x 20 grid, 1.6 stroke, square caps and mitred joins,
-// so the set reads as pencil marks on paper rather than a rounded UI kit.
+// Hand-drawn icon set. 20 x 20 grid, 1.6 stroke, rounded caps and joins.
 // Every icon is decorative: the control that holds it carries the accessible name.
 
 const P = (d, extra = '') => `<path d="${d}" ${extra}/>`;
 
 const ICONS = {
+  scan: P('M3 7V3H7 M13 3H17V7 M17 13V17H13 M7 17H3V13 M7 7H13 M10 7V13 M8 13H12'),
+  lock: P('M4 9H16V17H4Z M6.5 9V6.5a3.5 3.5 0 0 1 7 0V9 M10 12V14'),
+  next: P('M3 10H16 M11 5L16 10L11 15'),
   select: P('M5 3 V16.5 L8.7 13 L11.3 18 L13.5 17 L10.9 12 H15.8 Z'),
-  hand: P('M6.5 11.5 V6 M9 9.5 V3.5 M11.5 9.5 V4 M14 10 V6.5 M6.5 11.5 L4.8 9.8 M6.5 11.5 L8.3 16.5 H13.3 L14 13.5 V10'),
+  hand: P('M6.5 11V5.5a1.3 1.3 0 0 1 2.6 0V9 M9.1 5V3.6a1.3 1.3 0 0 1 2.6 0V9 M11.7 5.2a1.3 1.3 0 0 1 2.6 0V10 M14.3 7.5a1.3 1.3 0 0 1 2.6 0V12Q16.9 18 11 18Q8 18 6.5 16L3 11a1.5 1.5 0 0 1 2-2Z'),
   text: P('M4 6 V3.5 H16 V6 M10 3.5 V16.5 M7 16.5 H13'),
   draw: P('M3 17 L3.8 13 L13.3 3.5 L16.5 6.7 L7 16.2 Z M11.3 5.5 L14.5 8.7'),
   highlight: P('M3.5 17 H16.5 M6 13 L12.5 6.5 L15 9 L9 15 H6.5 Z M12.5 6.5 L14 5 L16.5 7.5 L15 9'),
@@ -78,7 +80,7 @@ const ICONS = {
 export function icon(name, cls = '') {
   const body = ICONS[name];
   if (!body) return '';
-  return `<svg class="ic ${cls}" viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true" focusable="false">${body}</svg>`;
+  return `<svg class="ic ${cls}" viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${body}</svg>`;
 }
 
 export function hydrateIcons(root = document) {

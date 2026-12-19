@@ -3,7 +3,7 @@
 // where each line broke, where it starts and ends, and where its baseline sits.
 // The PDF export then paints exactly those lines, so the file matches the screen.
 
-import { cssStack, ensureStyleReady, detectDir } from './fonts.js';
+import { familyForText, cssStack, ensureStyleReady, detectDir } from './fonts.js';
 
 export function effectiveDir(obj) {
   if (obj.dir === 'rtl' || obj.dir === 'ltr') return obj.dir;
@@ -18,7 +18,7 @@ export function physicalAlign(obj) {
 
 export function applyTextStyle(el, obj) {
   const s = el.style;
-  s.fontFamily = cssStack(obj.family);
+  s.fontFamily = cssStack(familyForText(obj.family, obj.text));
   s.fontSize = obj.size + 'px';
   s.fontWeight = obj.bold ? '700' : '400';
   s.fontStyle = obj.italic ? 'italic' : 'normal';
@@ -70,6 +70,7 @@ export function layoutTextSync(obj) {
   const key = keyOf(obj);
   if (cache.has(key)) return cache.get(key);
   const r = measure(obj);
+  if (cache.size >= 400) cache.delete(cache.keys().next().value);
   cache.set(key, r);
   return r;
 }
@@ -88,8 +89,8 @@ function measure(obj) {
   el.textContent = text;
   h.appendChild(el);
   const box = el.getBoundingClientRect();
-  const w = el.offsetWidth;
-  const hh = el.offsetHeight;
+  const w = box.width;
+  const hh = box.height;
 
   // Pass 1: find where lines break by walking the characters.
   const lines = [];

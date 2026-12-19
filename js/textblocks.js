@@ -21,11 +21,13 @@ export function buildBlocks(textContent, vt, getFontInfo) {
     const raw = it.str || '';
     const str = normalizeExtracted(raw.replace(/\u0000/g, ''));
     const nul = raw.includes('\u0000');
+    const suspect = it.unreliable || /[\u0001-\u0008\u000B-\u001F\u007F-\u009F\uFFFD\uFFFE\uFFFF\p{Co}]/u.test(raw)
+      || /(?:Ã[\u0080-\u00BF]|[ØÙ][\u0080-\u00BF]){2,}/u.test(raw);
     const m = mul(vt, it.transform);
     const size = Math.hypot(m[2], m[3]);
     if (!(size > 0.5)) continue;
     const width = Math.abs(it.width * Math.hypot(vt[0], vt[1]));
-    const lost = nul && width > 0.35 * size; // a narrow NUL is just a space
+    const lost = suspect || (nul && width > 0.35 * size); // a narrow NUL is just a space
     // Some producers (Chrome, Skia) emit vowel signs and other combining marks as items of their own.
     // They are kept and put back after their base letter below, so editing a line does not strip them.
     if (str.trim() && /^[\p{M}\s]+$/u.test(str) && Math.abs(m[1]) <= 0.02 * Math.abs(m[0])) {
@@ -37,7 +39,7 @@ export function buildBlocks(textContent, vt, getFontInfo) {
     if (!str.trim() || /^[\p{M}\s]+$/u.test(str)) {
       if (lost && Math.abs(m[1]) <= 0.02 * Math.abs(m[0])) {
         const dx = m[0] >= 0 ? 1 : -1;
-        pieces.push({ str: '', x: dx > 0 ? m[4] : m[4] - width, w: width, y: m[5], size, fontName: it.fontName, dir: 'ltr', blank: true, lost: true });
+        pieces.push({ str: '', x: dx > 0 ? m[4] : m[4] - width, w: width, y: m[5], size, fontName: it.fontName, dir: it.dir || 'ltr', blank: true, lost: true });
       }
       continue;
     }
@@ -54,7 +56,7 @@ export function buildBlocks(textContent, vt, getFontInfo) {
       fontName: it.fontName,
       dir: it.dir === 'rtl' ? 'rtl' : 'ltr',
       blank: false,
-      lost,
+      lost, verified: it.verified,
     });
   }
 
@@ -82,17 +84,45 @@ export function buildBlocks(textContent, vt, getFontInfo) {
     if (!p.blank) target.size = Math.max(target.size, p.size);
   }
 
-  const out = [];
+  // Separate an inline bold word, or an Arabic span in an English
+  // sentence, so changing it doesn't flatten the surrounding typography.
+  const styled = [];
   for (const ln of lines) {
     ln.pieces.sort((a, b) => a.x - b.x);
+    const runs = [];
+    for (const piece of ln.pieces) {
+      const key = fontKey(piece.fontName, getFontInfo);
+      const prev = runs.at(-1);
+      if (!prev || prev.key !== key || Math.abs(prev.size - piece.size) > piece.size * 0.1) {
+        runs.push({ key, y: piece.y, size: piece.size, pieces: [], inline: true });
+      }
+      runs.at(-1).pieces.push(piece);
+    }
+    if (!ln.lost && runs.length > 1 && runs.every(r => r.pieces.some(p => /\p{L}/u.test(p.str)))) styled.push(...runs);
+    else styled.push(ln);
+  }
+
+  const out = [];
+  for (const ln of styled) {
     const real = ln.pieces.filter(p => !p.blank);
+    if (!real.length && ln.lost) real.push(...ln.pieces);
     if (!real.length) continue;
     // Direction of the line: the right-most meaningful piece leads in RTL text.
-    const hasRtl = real.some(p => p.dir === 'rtl' && ARABIC_RE.test(p.str));
-    const rightmost = real[real.length - 1];
+    const hasRtl = real.some(p => p.dir === 'rtl' && (p.blank || ARABIC_RE.test(p.str)));
+    const rightmost = real.findLast(p => /\p{L}/u.test(p.str)) || real.at(-1);
     const paraDir = hasRtl && (rightmost.dir === 'rtl' || real.every(p => p.dir === 'rtl' || !ARABIC_RE.test(p.str) && /^[\s\d.,:;()%/-]*$/.test(p.str))) ? 'rtl' : 'ltr';
     // Visual -> logical order of pieces.
     let seq = ln.pieces.slice();
+    if (paraDir === 'rtl') {
+      // A detached colon belongs to the preceding label, not the number.
+      // Brackets painted as individual glyphs are visually mirrored.
+      const mirror = { '(': ')', ')': '(', '[': ']', ']': '[', '{': '}', '}': '{' };
+      seq = seq.map((p, i) => {
+        if (!/^[.:;!?،؛؟()[\]{}]+$/.test(p.str) || p.verified) return p;
+        if (seq[i - 1]?.dir === 'ltr' && seq[i + 1]?.dir === 'ltr' && /^[.:]$/.test(p.str)) return p;
+        return { ...p, str: mirror[p.str] || p.str, dir: 'rtl' };
+      });
+    }
     const reverseRuns = (arr, dir) => {
       const res = [];
       for (let i = 0; i < arr.length;) {
@@ -123,7 +153,7 @@ export function buildBlocks(textContent, vt, getFontInfo) {
     const fontName = [...tally.entries()].sort((a, b) => b[1] - a[1])[0][0];
     const x0 = Math.min(...real.map(p => p.x));
     const x1 = Math.max(...real.map(p => p.x + p.w));
-    out.push({ text: text.trim(), x: x0, w: x1 - x0, y: ln.y, size: real.reduce((s, p) => Math.max(s, p.size), 0), fontName, dir: paraDir, lost: !!ln.lost });
+    out.push({ text: text.trim(), x: x0, w: x1 - x0, y: ln.y, size: real.reduce((s, p) => Math.max(s, p.size), 0), fontName, dir: paraDir, lost: !!ln.lost, inline: ln.inline, verified: real.every(p => p.verified) });
   }
 
   // 3. blocks (paragraphs)
@@ -134,11 +164,11 @@ export function buildBlocks(textContent, vt, getFontInfo) {
     for (let k = blocks.length - 1; k >= 0 && k >= blocks.length - 12; k--) {
       const b = blocks[k];
       const last = b.lines[b.lines.length - 1];
-      if (b.closed) continue;
+      if (ln.inline || last.inline) continue;
       const dy = ln.y - last.y;
       if (dy <= 0.5 * ln.size || dy > 1.75 * Math.max(ln.size, last.size)) continue;
       if (Math.abs(ln.size - last.size) > 0.12 * last.size) continue;
-      if (ln.dir !== last.dir) continue;
+      if (ln.dir !== last.dir || ln.lost || last.lost) continue;
       if (ln.fontName !== last.fontName && fontKey(ln.fontName, getFontInfo) !== fontKey(last.fontName, getFontInfo)) continue;
       if (b.lines.length >= 2) {
         const pitch = (last.y - b.lines[0].y) / (b.lines.length - 1);
@@ -223,7 +253,7 @@ function finishBlock(b, getFontInfo) {
   const x1 = Math.max(...lines.map(l => l.x + l.w));
   const size = lines.reduce((s, l) => s + l.size, 0) / lines.length;
   const dir = lines[0].dir;
-  const text = lines.map(l => l.text).join(' ').replace(/ +/g, ' ');
+  const text = lines.map(l => l.text).join(' ');
   let pitch = size * 1.2;
   if (lines.length > 1) pitch = (lines[lines.length - 1].y - lines[0].y) / (lines.length - 1);
   const align = b.align || (dir === 'rtl' ? 'right' : 'left');
@@ -246,6 +276,7 @@ function finishBlock(b, getFontInfo) {
     lineHeight: lines.length > 1 ? Math.max(1, pitch / size) : 1.2,
     multiline: lines.length > 1,
     corrupt: lines.some(l => l.lost),
+    verified: lines.every(l => l.verified),
     fontName,
     fontMatch,
     originalFont: info.name || fontName,

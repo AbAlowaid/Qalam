@@ -27,14 +27,14 @@ await page.click('#themeBtn'); ok('theme toggle -> light', (await attr('html', '
 await page.click('#langBtn'); ok('language -> Arabic (lang, dir)', (await attr('html', 'lang')) === 'ar' && (await attr('html', 'dir')) === 'rtl');
 ok('Arabic title applied', (await page.title()).includes('محرر'));
 await page.click('#langBtn'); ok('language -> English', (await attr('html', 'lang')) === 'en' && (await attr('html', 'dir')) === 'ltr');
-let [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#openBtn')]); ok('Open PDF opens file chooser', !!fc);
-[fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#emptyOpen')]); ok('empty-state Open opens file chooser', !!fc);
-await page.click('#zoomInBtn'); await page.click('#zoomOutBtn'); ok('zoom buttons without a document do not throw', errors.length === 0);
+ok('document-only controls hidden before opening a file', !await page.locator('#rail').isVisible() && !await page.locator('.zoom-group').isVisible());
+let [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#emptyOpen')]); ok('empty-state Open opens file chooser', !!fc);
 
 // ---- open document
 await page.setInputFiles('#fileInput', 'tests/samples/sample1.pdf');
 await page.waitForSelector('.page-slot canvas'); await page.waitForTimeout(1500);
 ok('document opened: 3 pages, thumbnails 3', (await page.evaluate(() => window.__qalam.state.pages.length)) === 3 && (await page.locator('.thumb').count()) === 3);
+[fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#openBtn')]); ok('Open PDF opens file chooser', !!fc);
 ok('rail enabled', !(await page.locator('[data-tool=text]').isDisabled()));
 
 // zoom controls

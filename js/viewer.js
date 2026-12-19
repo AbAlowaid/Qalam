@@ -12,7 +12,9 @@ import {
   createObjectEl, updateObjectEl, scaleGeometry, fitPathBounds, corners, aabb, rotPoint, syncTextSize, shapeInner, shapeTextObj,
 } from './objects.js';
 import { layoutTextSync, effectiveDir, physicalAlign } from './textlayout.js';
-import { ensureStyleReady, normalizeExtracted } from './fonts.js';
+import { reviewText } from './review.js';
+import { detectDir, ensureStyleReady, normalizeExtracted } from './fonts.js';
+import { fontResources, matchSourceFont, recoverGlyphs, restoreMarkedText } from './sourcefonts.js';
 import { buildBlocks } from './textblocks.js';
 import { cropRect, cropDisplay, toBase } from './crop.js';
 import { analyzePage } from './pdfops.js';
@@ -80,12 +82,32 @@ export function initViewer(ws, pagesContainer) {
     setZoom(base * Math.exp(-d * 0.0026), { clientX: e.clientX, clientY: e.clientY }, { smooth: true });
   }, { passive: false });
 
+  // Mobile keyboards shrink the visual viewport without resizing the
+  // layout. Scroll the document just enough to keep the caret above them.
+  let caretFrame;
+  function revealCaret() {
+    if (!viewer.editing || !window.visualViewport || !matchMedia('(pointer: coarse)').matches) return;
+    cancelAnimationFrame(caretFrame);
+    caretFrame = requestAnimationFrame(() => {
+      const sel = window.getSelection();
+      if (!sel.rangeCount || !sel.isCollapsed || !viewer.editing?.txt.contains(sel.anchorNode)) return;
+      const caret = sel.getRangeAt(0).getBoundingClientRect();
+      if (!caret.height) return;
+      const box = ws.getBoundingClientRect(), vp = window.visualViewport;
+      const bottom = Math.min(box.bottom, vp.offsetTop + vp.height) - 16;
+      const top = Math.max(box.top, vp.offsetTop) + 16;
+      if (caret.bottom > bottom) ws.scrollTop += caret.bottom - bottom;
+      else if (caret.top < top) ws.scrollTop += caret.top - top;
+    });
+  }
+  window.visualViewport?.addEventListener('resize', revealCaret);
+  document.addEventListener('selectionchange', revealCaret);
   initPinch(ws);
   initPan(ws);
   window.addEventListener('keydown', onKeyDown);
   document.addEventListener('pointerdown', e => {
     // Clicking outside the page (toolbars aside) finishes text editing.
-    if (viewer.editing && !viewer.editing.el.contains(e.target) && !e.target.closest('.contextbar')) endEdit();
+    if (viewer.editing && !viewer.editing.el.contains(e.target) && !e.target.closest('.contextbar, .menu.pop')) endEdit();
   }, true);
 
   on('change', scope => {
@@ -272,18 +294,9 @@ function releasePage(pv) {
 // The page's operators list the glyphs that went into each item, so the item is rebuilt in reading
 // order. Only documents made by that writer are touched, and only items whose letters are exactly
 // those of their runs (the fix reorders, it never adds or drops a letter).
-async function isSkiaDoc(pv) {
-  const doc = state.docs.get(pv.page.docId);
-  if (!doc) return false;
-  if (doc.skia === undefined) {
-    try { const m = await doc.pdf.getMetadata(); doc.skia = /skia/i.test(((m.info && m.info.Producer) || '') + ' ' + ((m.info && m.info.Creator) || '')); }
-    catch { doc.skia = false; }
-  }
-  return doc.skia;
-}
-async function repairRuns(pv, pg, tc, an) {
+function repairRuns(pv, pg, tc, an) {
   const runs = an.shows.filter(s => s.vis);
-  if (!runs.length || !(await isSkiaDoc(pv))) return;
+  if (!runs.length || !pv.page.fromSkia) return;
   const vt = pg.getViewport({ scale: 1 }).transform;
   // Reading order of text drawn left to right: letters run backwards, but a number keeps its digit order.
   const NUM = /([\u0660-\u0669\u06F0-\u06F9]+(?:[\u066B\u066C.,][\u0660-\u0669\u06F0-\u06F9]+)*)/;
@@ -314,7 +327,7 @@ export function loadPageText(pv) {
     if (!pg) { pv.blocks = []; return; }
     try {
       const [tc, an] = await Promise.all([pg.getTextContent(), analyzePage(pg, pdfjs)]);
-      await repairRuns(pv, pg, tc, an);
+      repairRuns(pv, pg, tc, an);
       const vt = pg.getViewport({ scale: 1 }).transform;
       const fonts = {};
       for (const k of Object.keys(tc.styles)) {
@@ -322,16 +335,22 @@ export function loadPageText(pv) {
         try { fo = pg.commonObjs.has(k) ? pg.commonObjs.get(k) : null; } catch { fo = null; }
         fonts[k] = fo ? { name: fo.name, bold: fo.bold || fo.black, italic: fo.italic, serif: fo.isSerifFont, mono: fo.isMonospace } : null;
       }
+      const doc = state.docs.get(pv.page.docId);
+      const sourcePage = doc?.source?.getPages()[pv.page.src];
+      const resources = fontResources(sourcePage);
+      await recoverGlyphs(tc, an, fonts, resources, pv.page.fromSkia);
+      an.glyphRuns.clear();
+      restoreMarkedText(sourcePage, tc, an);
       pv.an = an;
-      pv.blocks = buildBlocks(tc, vt, fn => fonts[fn]);
+      const blocks = buildBlocks(tc, vt, fn => fonts[fn]);
       // Fill color per block from the first text operator inside it.
-      for (const b of pv.blocks) {
+      for (const b of blocks) {
         const r = b.regions[0];
         const hit = an.shows.find(s => s.color && (s.bbox.x0 + s.bbox.x1) / 2 >= r.x - 1 && (s.bbox.x0 + s.bbox.x1) / 2 <= r.x + r.w + 1 && (s.bbox.y0 + s.bbox.y1) / 2 >= r.y - 1 && (s.bbox.y0 + s.bbox.y1) / 2 <= r.y + r.h + 1);
         b.color = hit ? hit.color : null;
         // Letters the file draws but cannot name: more glyphs on the line than characters we got back.
         // Editing such a block would silently drop them, so it is treated like unreadable text.
-        if (!b.corrupt) {
+        if (!b.corrupt && !b.verified) {
           let glyphs = 0;
           for (const s of an.shows) {
             if (!s.letters) continue;
@@ -341,7 +360,9 @@ export function loadPageText(pv) {
           const chars = [...b.text.replace(/\s/g, '')].length;
           if (glyphs - chars >= 2 && glyphs - chars >= 0.08 * glyphs) b.corrupt = true;
         }
+        if (!b.corrupt) await matchSourceFont(b, resources);
       }
+      pv.blocks = blocks;
     } catch (e) { console.error('text extraction failed', e); pv.blocks = []; }
   })();
   return pv.loadingText;
@@ -395,7 +416,7 @@ export function renderObjects(pv) {
       }
     }
   }
-  const frag = document.createDocumentFragment();
+  let cursor = pv.objLayer.firstChild;
   for (const o of objs) {
     seen.add(o.id);
     if (o.type === 'image') o.url = (state.assets.get(o.asset) || {}).url;
@@ -408,12 +429,12 @@ export function renderObjects(pv) {
       updateObjectEl(el, o, { editing: viewer.editing && viewer.editing.obj.id === o.id });
     }
     if (o.type === 'text') el.dataset.ph = t('emptyText');
-    frag.appendChild(el);
+    // Moving a focused contenteditable to a fragment loses the caret.
+    if (el !== cursor) pv.objLayer.insertBefore(el, cursor);
+    cursor = el.nextSibling;
   }
   for (const [id, el] of pv.objEls) if (!seen.has(id)) { el.remove(); pv.objEls.delete(id); }
-  pv.objLayer.appendChild(frag);
-  // re-append in z-order
-  for (const o of objs) { const el = pv.objEls.get(o.id); if (el && el.parentNode === pv.objLayer) pv.objLayer.appendChild(el); }
+
 }
 
 function refreshObject(pv, obj) {
@@ -1008,7 +1029,7 @@ function onPointerDown(e, pv, fromTap = false) {
       if (viewer.multi.length >= 2 && selectionItems().some(i => i.block === b)) { startGroupDrag(e, pv); return; }
       const again = fromTap && viewer.sel && viewer.sel.block === b && viewer.multi.length < 2;
       select(raw);
-      if (again) { editNative(pv, b); return; }
+      if (again) { editNative(pv, b, e); return; }
       if (!fromTap) startNativeDrag(e, pv, b);
       return;
     }
@@ -1025,7 +1046,7 @@ function onPointerDown(e, pv, fromTap = false) {
     }
     e.preventDefault();
     const b = blockAt(pv, pt);
-    if (b) { editNative(pv, b); return; }
+    if (b) { editNative(pv, b, e); return; }
     placeNewText(pv, pt);
     return;
   }
@@ -1033,6 +1054,7 @@ function onPointerDown(e, pv, fromTap = false) {
   e.preventDefault();
   if (tool === 'draw') return startDraw(e, pv, pt);
   if (tool === 'shape') return startShape(e, pv, pt);
+  if (tool === 'scan') return startRectTool(e, pv, pt, 'scan');
   if (tool === 'markup') return startRectTool(e, pv, pt, 'markup');
   if (tool === 'link') return startRectTool(e, pv, pt, 'link');
 }
@@ -1053,7 +1075,7 @@ function onDblClick(e, pv) {
     return;
   }
   const b = blockAt(pv, clientToBase(pv, e.clientX, e.clientY));
-  if (b) editNative(pv, b);
+  if (b) editNative(pv, b, e);
 }
 
 // A generic drag helper.
@@ -1191,6 +1213,7 @@ function startGroupDrag(e, pv) {
 }
 
 function startNativeDrag(e, pv, block) {
+  if (block.corrupt) return;
   const startX = e.clientX, startY = e.clientY;
   const cleanup = () => { window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', cleanup); window.removeEventListener('pointercancel', cleanup); };
   // A press on the document's own text selects it; dragging it turns it into a movable object.
@@ -1449,6 +1472,11 @@ function startRectTool(e, pv, pt, kind) {
   drag(e, ev => upd(clientToBase(pv, ev.clientX, ev.clientY)), () => {
     prev.remove();
     if (!rect || rect.w < 3 || rect.h < 3) return;
+    if (kind === 'scan') {
+      setTool('select');
+      reviewRegion(pv, rect);
+      return;
+    }
     // markup and link: snap to the text lines the drag crossed
     const rects = [];
     for (const b of pv.blocks || []) {
@@ -1596,7 +1624,7 @@ function sampleCanvas(pv, rect) {
   const c = pv.canvas;
   const x = Math.max(0, Math.floor(rect.x * sc)), y = Math.max(0, Math.floor(rect.y * sc));
   const w = Math.max(1, Math.min(c.width - x, Math.ceil(rect.w * sc))), h = Math.max(1, Math.min(c.height - y, Math.ceil(rect.h * sc)));
-  if (c.width < 4 || w <= 0 || h <= 0) return null;
+  if (!pv.rendered || !pv.canvasScale || c.width < 4 || w <= 0 || h <= 0) return null;
   try { return c.getContext('2d').getImageData(x, y, w, h); } catch { return null; }
 }
 const hex2 = v => Math.round(v).toString(16).padStart(2, '0');
@@ -1667,7 +1695,7 @@ function blockToObject(pv, b, { replaces = true } = {}) {
   const obj = makeText({
     ...style, text: b.text, dir: b.dir, align: b.align,
     autoWidth: !b.multiline, w: b.multiline ? b.w + 1 : b.w, x: b.x, y: b.y,
-    ...(replaces ? { replaces: { key: blockKey(b), regions: b.regions.map(r => ({ ...r })), bg: bg.color, uniform: bg.uniform, original: b.originalFont } } : {}),
+    ...(replaces ? { replaces: { key: blockKey(b), regions: b.regions.map(r => ({ ...r })), bg: bg.color, uniform: bg.uniform, original: b.originalFont, match: b.fontMatch.reason, family: b.fontMatch.family } } : {}),
   });
   const lay = layoutTextSync(obj);
   obj.y = b.baseline - lay.firstBaseline;
@@ -1737,16 +1765,118 @@ function primeKeyboard() {
   primeKeyboard.t = setTimeout(() => { if (document.activeElement === kbProxy) kbProxy.blur(); }, 2500);
 }
 
-async function editNative(pv, block) {
-  primeKeyboard();
+// Prepare changes off the page. A tab switch, undo or changed query during
+// an async font/page load cancels the whole operation before it mutates state.
+export async function replaceMatches(hits, replacement, current) {
+  endEdit();
+  const groups = new Map(), edits = [];
+  for (const hit of hits) {
+    if (hit.b?.corrupt) continue;
+    const target = hit.b || hit.o;
+    if (!groups.has(target)) groups.set(target, { ...hit, ranges: [] });
+    groups.get(target).ranges.push(hit.m);
+  }
+  let count = 0;
+  for (const { pv, b, o, text, ranges } of groups.values()) {
+    if (!current() || viewer.pageViews.get(pv.id) !== pv || (b || o).text !== text) return 0;
+    let next = text;
+    for (const m of ranges.reverse()) next = next.slice(0, m.start) + replacement + next.slice(m.end);
+    if (next === text) continue;
+    let obj = o;
+    if (b) {
+      if (isReplaced(pv, b)) return 0;
+      await prepareBlock(b);
+      const rendered = await ensureRendered(pv);
+      if (!current()) return 0;
+      obj = blockToObject(pv, b);
+      if (rendered && !pv.visible) releasePage(pv);
+    } else await ensureStyleReady(o.family, o.bold, o.italic);
+    edits.push({ pv, obj, next, add: !!b });
+    count += ranges.length;
+  }
+  if (!current() || !edits.length) return 0;
+  select(null);
+  for (const { pv, obj, next, add } of edits) {
+    if (add) objectsOf(pv.id).push(obj);
+    obj.text = next;
+    delete obj.stamp;
+    if (obj.type === 'text') {
+      const oldWidth = obj.w;
+      syncTextSize(obj);
+      const align = physicalAlign(obj);
+      if (align === 'right') obj.x += oldWidth - obj.w;
+      if (align === 'center') obj.x += (oldWidth - obj.w) / 2;
+    } else growShapeToText(obj);
+  }
+  commit({ pageIds: [...new Set(edits.map(e => e.pv.id))] });
+  return count;
+}
+
+export function restoreOriginal() {
+  const selected = getSelection();
+  if (!selected?.obj.replaces || viewer.editing) return;
+  const { obj, pageId } = selected;
+  const list = objectsOf(pageId);
+  list.splice(list.indexOf(obj), 1);
+  select(null);
+  commit({ pageIds: [pageId] });
+}
+
+export function reviewSelected() {
+  const [item] = selectionItems();
+  if (item?.block) reviewRegion(viewer.pageViews.get(item.pageId), item.block, item.block);
+}
+
+async function reviewRegion(pv, rect, block = null) {
+  const pg = await getPdfPage(pv);
+  if (document.getElementById('reviewDialog').open) return;
+  if (!pg) { hook('onToast', t('review.pdf')); return; }
+  const text = await reviewText(pg, rect, block);
+  if (!text || viewer.pageViews.get(pv.id) !== pv) return;
+  const dir = detectDir(text, block?.dir);
+  let obj;
+  if (block) {
+    if (isReplaced(pv, block)) return;
+    const corrected = { ...block, text, dir, align: dir === block.dir ? block.align : dir === 'rtl' ? 'right' : 'left' };
+    if (block.corrupt) {
+      corrected.fontMatch = { ...block.fontMatch };
+      const source = state.docs.get(pv.page.docId)?.source;
+      await matchSourceFont(corrected, fontResources(source?.getPages()[pv.page.src]));
+      corrected.ready = null;
+    }
+    await prepareBlock(corrected);
+    obj = blockToObject(pv, corrected);
+  } else {
+    const { x, y, w, h } = rect;
+    const bg = sampleBackground(pv, rect);
+    const family = dir === 'rtl' ? 'plexar' : 'arimo';
+    await ensureStyleReady(family, false, false);
+    obj = makeText({ text, x, y, w, h, dir, family, autoWidth: false, color: sampleInk(pv, rect),
+      size: Math.max(4, Math.min(100, h / (1.25 * text.split('\n').length))),
+      replaces: { scan: true, key: uid('scan'), regions: [rect], bg: bg.color, uniform: bg.uniform } });
+    // Fit the recognized lines, retaining the box the user drew.
+    for (let i = 0; i < 16 && obj.size > 4 && layoutTextSync(obj).h > h + 0.5; i++) obj.size *= 0.92;
+    obj.size = Math.max(4, Math.floor(obj.size * 10) / 10);
+    syncTextSize(obj);
+  }
+  if (viewer.pageViews.get(pv.id) !== pv) return;
+  objectsOf(pv.id).push(obj);
+  commit({ pageIds: [pv.id] });
+  select({ pageId: pv.id, id: obj.id });
+}
+
+async function editNative(pv, block, pointer) {
   if (viewer.tool !== 'select') setTool('select');
-  if (block.corrupt) hook('onToast', t('textLost'));
+  if (block.corrupt) { reviewRegion(pv, block, block); return; }
+  primeKeyboard();
+  select({ pageId: pv.id, block });
   await prepareBlock(block);
+  if (viewer.sel?.block !== block || viewer.pageViews.get(pv.id) !== pv || isReplaced(pv, block)) return;
   const obj = materialize(pv, block);
   renderObjects(pv);
   clearHover(pv);
   select({ pageId: pv.id, id: obj.id });
-  startEdit(pv, obj, { created: true, fromNative: true });
+  startEdit(pv, obj, { created: true, fromNative: block, pointer });
 }
 
 async function placeNewText(pv, pt) {
@@ -1837,7 +1967,7 @@ function readText(el) {
   return out.replace(/​/g, '');
 }
 
-export async function startEdit(pv, obj, { created = false, fromNative = false } = {}) {
+export async function startEdit(pv, obj, { created = false, fromNative = false, pointer = null } = {}) {
   primeKeyboard();
   if (viewer.editing) { if (viewer.editing.obj === obj) return; endEdit(); }
   await ensureStyleReady(obj.family, obj.bold, obj.italic);
@@ -1859,6 +1989,17 @@ export async function startEdit(pv, obj, { created = false, fromNative = false }
   const range = document.createRange();
   range.selectNodeContents(txt);
   range.collapse(false);
+  // Place the caret at the clicked word, even on a mixed-direction line.
+  if (pointer) {
+    const x = pointer.clientX, y = pointer.clientY;
+    const caret = document.caretPositionFromPoint?.(x, y);
+    const fallback = !caret && document.caretRangeFromPoint?.(x, y);
+    const node = caret?.offsetNode || fallback?.startContainer;
+    if (node && txt.contains(node)) {
+      range.setStart(node, caret?.offset ?? fallback.startOffset);
+      range.collapse(true);
+    }
+  }
   const domSel = window.getSelection();
   domSel.removeAllRanges(); domSel.addRange(range);
 
@@ -1950,18 +2091,17 @@ function syncAfterTyping(sess) {
   const { obj, el, pv } = sess;
   // The direction and alignment follow the first strong letter until the user sets them.
   updateObjectEl(el, obj, { editing: true });
+  // The live box already has a layout. Read it once instead of creating
+  // a Range and remeasuring every character on every keystroke.
+  const style = getComputedStyle(sess.txt);
+  obj.h = Math.max(parseFloat(style.height) || 0, obj.size * obj.lineHeight);
   if (obj.autoWidth) {
-    const r = layoutTextSync(obj);
-    obj.w = Math.max(r.w, 2);
-    obj.h = Math.max(r.h, obj.size * obj.lineHeight);
+    obj.w = Math.max(parseFloat(style.width) || 0, 2);
     const al = physicalAlign(obj);
     if (al === 'right') obj.x = sess.right - obj.w;
     else if (al === 'center') obj.x = sess.center - obj.w / 2;
     else obj.x = sess.left;
     el.style.left = obj.x + 'px';
-  } else {
-    const r = layoutTextSync(obj);
-    obj.h = Math.max(r.h, obj.size * obj.lineHeight);
   }
   updateSelBox();
   hook('onEditText', obj);
@@ -1991,6 +2131,16 @@ export function endEdit() {
   }
   const empty = !obj.text.trim();
   const list = objectsOf(pv.id);
+  if (s.fromNative && obj.text === s.before && !s.restyled) {
+    // Looking at a block must never turn it into a saved replacement.
+    const index = list.indexOf(obj);
+    if (index >= 0) list.splice(index, 1);
+    if (viewer.sel?.id === obj.id) viewer.sel = { pageId: pv.id, block: s.fromNative };
+    renderObjects(pv);
+    hook('onEditing', false);
+    announce();
+    return;
+  }
   if (empty && !obj.replaces) {
     const i = list.indexOf(obj);
     if (i >= 0) list.splice(i, 1);
@@ -1999,7 +2149,7 @@ export function endEdit() {
     if (viewer.sel && viewer.sel.id === obj.id) viewer.sel = null;
   } else {
     if (empty) obj.text = '';
-    const changed = obj.text !== s.before || s.created;
+    const changed = obj.text !== s.before || (s.created && !s.restyled);
     if (obj.stamp && obj.text !== s.before) delete obj.stamp; // typed over: no longer a date stamp
     syncTextSize(obj);
     if (changed) commit({ pageIds: [pv.id] });
@@ -2042,6 +2192,7 @@ function applyPatch(patch, commitIt) {
   const pages = new Set();
   for (const { obj: o, pageId } of items) {
     const pv = viewer.pageViews.get(pageId);
+    if (viewer.editing?.obj === o) viewer.editing.restyled = true;
     for (const [k, v] of Object.entries(patch)) {
       if (!several || k in o || (o.type === 'text' && TEXT_KEYS.has(k)) || k === 'opacity') o[k] = v;
     }
@@ -2099,7 +2250,7 @@ export async function deleteSelection() {
 
 // Copies of the selection as free objects (never hiding the document's own text).
 async function detachedCopies() {
-  const items = selectionItems();
+  const items = selectionItems().filter(i => !i.block?.corrupt);
   for (const i of items) if (i.block) await prepareBlock(i.block);
   const out = [];
   for (const it of items) {
@@ -2167,6 +2318,7 @@ export const hasClipboard = () => !!clipboard;
 export async function copySelection() {
   if (!selectionItems().length) return false;
   const items = await detachedCopies();
+  if (!items.length) return false;
   const text = items.filter(i => i.obj.type === 'text').map(i => i.obj.text).join('\n');
   // Pictures travel with their data, so they can be pasted into another open document too.
   const assets = new Map();
@@ -2415,7 +2567,7 @@ function onKeyDown(e) {
     if (key === 'c' || key === 'x') {
       if (!selectionItems().length) return;
       const cut = key === 'x';
-      copySelection().then(() => { if (cut) deleteSelection(); });
+      copySelection().then(copied => { if (cut && copied) deleteSelection(); });
       return; // the browser's own copy event follows and fills the system clipboard
     }
     if (key === 'v') {

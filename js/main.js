@@ -41,8 +41,9 @@ function isPdfBytes(b) {
 // Opens bytes with pdf.js and pdf-lib; returns null after telling the user what went wrong.
 async function openPdf(bytes, name) {
   if (!isPdfBytes(bytes)) { toast(t('notPdf'), { error: true }); return null; }
+  let source;
   try {
-    await PDFLib.PDFDocument.load(bytes, { updateMetadata: false });
+    source = await PDFLib.PDFDocument.load(bytes, { updateMetadata: false });
   } catch (e) {
     const msg = String((e && e.message) || e);
     if (/encrypt/i.test(msg)) await showMessage(t('encryptedTitle'), t('encryptedBody'));
@@ -59,15 +60,22 @@ async function openPdf(bytes, name) {
     await showMessage(t('loadFailTitle'), t('loadFailBody'));
     return null;
   }
+  let skia = false;
+  try {
+    const info = (await pdf.getMetadata()).info;
+    skia = /skia/i.test([info?.Producer, info?.Creator].join(' '));
+  } catch { /* Some files have no readable metadata. */ }
   const docId = uid('d');
   const pages = [];
+  const originals = source.getPages();
   for (let i = 1; i <= pdf.numPages; i++) {
     const pg = await pdf.getPage(i);
     const vp = pg.getViewport({ scale: 1 });
-    pages.push({ id: uid('p'), docId, src: i - 1, rot: 0, w: vp.width, h: vp.height });
+    const fromSkia = skia || originals[i - 1]?.node.get(PDFLib.PDFName.of('WarraqSkia')) === PDFLib.PDFBool.True;
+    pages.push({ id: uid('p'), docId, src: i - 1, fromSkia, rot: 0, w: vp.width, h: vp.height });
     if (i % 25 === 0) await new Promise(r => setTimeout(r)); // keep the page responsive on big files
   }
-  return { docId, record: { id: docId, name, bytes, pdf }, pages };
+  return { docId, record: { id: docId, name, bytes, pdf, source }, pages };
 }
 
 function releaseDocument() {
@@ -96,8 +104,8 @@ function makeRoom() {
 
 async function openFile(file) {
   if (!file) return;
-  if (!(await mayReplace())) return;
   endEdit();
+  if (!(await mayReplace())) return;
   toast(t('loading', { name: file.name }), { ms: 1500 });
   const bytes = await readBytes(file);
   const res = await openPdf(bytes, file.name);
@@ -122,8 +130,8 @@ async function openAny(file) {
   if (kind === 'pdf') return openFile(file);
   if (!kind) { toast(t('notSupported'), { error: true }); return; }
   if (kind === 'legacy') { await showMessage(t('legacyTitle'), t('legacyBody', { ext: e })); return; }
-  if (!(await mayReplace())) return;
   endEdit();
+  if (!(await mayReplace())) return;
   const doneConverting = toast(t('converting', { name: file.name }), { ms: 20000 });
   let res;
   try { res = await convertFile(file); }
@@ -506,6 +514,17 @@ initTabs({
 });
 updateShell();
 
+$('emptySample').addEventListener('click', async () => {
+  const btn = $('emptySample');
+  btn.disabled = true;
+  try {
+    const response = await fetch('assets/field-notes.pdf');
+    if (!response.ok) throw new Error('sample');
+    if (!state.pages.length) await openFile(new File([await response.blob()], 'AlUla.pdf', { type: 'application/pdf' }));
+  } catch { toast(t('loadFailTitle'), { error: true }); }
+  finally { btn.disabled = false; }
+});
+
 $('fileInput').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; openAny(f); });
 $('mergeInput').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; mergeFile(f); });
 $('imageInput').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) placeImageFile(f); });
@@ -558,7 +577,7 @@ window.addEventListener('drop', e => {
 window.addEventListener('dragend', () => { dragDepth = 0; showVeil(false); });
 
 window.addEventListener('beforeunload', e => {
-  if ((state.pages.length && isDirty()) || anyDirty()) { e.preventDefault(); e.returnValue = t('leaveWarn'); }
+  if (viewer.editing && viewer.editing.before !== viewer.editing.obj.text || (state.pages.length && isDirty()) || anyDirty()) { e.preventDefault(); e.returnValue = t('leaveWarn'); }
 });
 
 // Re-render page content when the language changes (placeholder text, labels)

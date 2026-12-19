@@ -4,11 +4,11 @@
 import { state, on, canUndo, canRedo, undo, redo, isDirty } from './store.js';
 import { t, getLang, setLang, onLang } from './i18n.js';
 import { icon } from './icons.js';
-import { PICKER_ORDER, FAMILIES, describeFamily, customFamilies, addFontFiles } from './fonts.js';
+import { PICKER_ORDER, FAMILIES, describeFamily, customFamilies, addFontFiles, matchDeviceFont } from './fonts.js';
 import {
   viewer, setTool, setToolOpts, select, getSelection, patchSelection, commitNow, deleteSelection,
   duplicateSelection, reorderSelection, rotateSelection, setZoom, fitWidth, fitPage, endEdit, flushNudge,
-  selectionItems, blockStyle, setMultiMode, selectAll, removeImageBackground, restoreImageBackground, normalizeUrl, editShapeText,
+  selectionItems, reviewSelected, restoreOriginal, blockStyle, setMultiMode, selectAll, removeImageBackground, restoreImageBackground, normalizeUrl, editShapeText,
   zoomBy, documentColors,
 } from './viewer.js';
 import { SYMBOL_KINDS, isSymbolKind, BASIC_COLORS } from './objects.js';
@@ -371,8 +371,13 @@ function fontOptions(lang) {
   const latin = PICKER_ORDER.filter(id => FAMILIES[id].script === 'latin');
   const arabic = PICKER_ORDER.filter(id => FAMILIES[id].script === 'arabic');
   const mine = customFamilies().map(f => f.id);
-  const opt = (id, group) => ({ value: id, label: describeFamily(id, lang), group });
+  const item = selectionItems()[0];
+  const original = item?.block?.originalFont || item?.obj?.replaces?.original;
+  const embedded = item?.block?.fontMatch.family || item?.obj?.replaces?.family || item?.obj?.family;
+  const opt = (id, group) => ({ value: id, label: touchUI() ? FAMILIES[id].name || FAMILIES[id].css : describeFamily(id, lang), group });
   return [
+    ...(FAMILIES[embedded]?.embedded ? [opt(embedded, t('font.pdf'))] : []),
+    ...(original && window.queryLocalFonts ? [{ value: '__device', label: t('font.local'), group: t('font.pdf') }] : []),
     ...latin.map(id => opt(id, t('fontGroupLatin'))),
     ...arabic.map(id => opt(id, t('fontGroupArabic'))),
     ...mine.map(id => opt(id, t('fontGroupMine'))),
@@ -383,7 +388,7 @@ function fontOptions(lang) {
 let fontInput = null;
 function pickFontFiles() {
   if (!fontInput) {
-    fontInput = el('input', '', { type: 'file', accept: '.ttf,.otf,.woff,.ttc', multiple: '', hidden: '', 'aria-hidden': 'true', tabindex: '-1' });
+    fontInput = el('input', '', { type: 'file', accept: '.ttf,.otf,.woff', multiple: '', hidden: '', 'aria-hidden': 'true', tabindex: '-1' });
     fontInput.addEventListener('change', async () => {
       const files = [...fontInput.files];
       fontInput.value = '';
@@ -405,7 +410,19 @@ function pickFontFiles() {
 function textControls({ flat = false } = {}) {
   const src = () => (source() || {}).obj || viewer.textStyle;
   const lang = getLang();
-  const fam = selectCtl(t('font'), fontOptions(lang), () => src().family, v => { if (v === ADD_FONT) pickFontFiles(); else applyPatch({ family: v }); }, 'font-select');
+  const fam = selectCtl(t('font'), fontOptions(lang), () => src().family, async v => {
+    if (v === ADD_FONT) return pickFontFiles();
+    if (v === '__device') {
+      const it = selectionItems()[0];
+      const id = await matchDeviceFont(it.block?.originalFont || it.obj?.replaces?.original).catch(() => null);
+      if (!id) { toast(t('font.unavailable')); return; }
+      const current = selectionItems()[0];
+      if (!current || (it.block || it.obj) !== (current.block || current.obj)) return;
+      renderContext(true);
+      v = id;
+    }
+    applyPatch({ family: v });
+  }, 'font-select');
   const size = numberCtl(t('size'), 4, 400, 0.5, () => src().size, (v, c) => applyPatch({ size: v }, c));
   const styles = el('div', 'seg', { role: 'group', 'aria-label': t('font') });
   const b = toggleBtn('<span class="letter-b" aria-hidden="true">B</span>', t('bold'), () => src().bold, v => applyPatch({ bold: v }));
@@ -481,12 +498,19 @@ function fontInfoText() {
   const items = selectionItems();
   const first = items[0];
   if (items.length !== 1 || (!first.block && !first.obj.replaces)) return '';
-  const original = first.block ? first.block.originalFont : first.obj.replaces.original;
+  const original = (first.block ? first.block.originalFont : first.obj.replaces.original)?.replace(/^[A-Z]{6}\+/, '');
   const f = source();
   const fam = f && f.obj ? f.obj.family : '';
   if (!fam || first.block && first.block.corrupt) return '';
   const font = describeFamily(fam, getLang());
-  return original ? t('fontUsing', { orig: original, font }) : t('fontUsingNone', { font });
+  const match = first.block?.fontMatch.reason || first.obj?.replaces.match;
+  const id = first.block?.fontMatch.family || first.obj?.replaces.family;
+  if (fam === id && ['embedded', 'bundled', 'custom'].includes(match)) {
+    const covers = FAMILIES[fam]?.covers;
+    const partial = covers && [...(first.block || first.obj).text].some(c => !/\s/.test(c) && !covers(c.codePointAt(0)));
+    return t(partial ? 'font.partial' : 'font.exact', { font: original || font });
+  }
+  return original ? t('font.approx', { orig: original, font }) : t('fontUsingNone', { font });
 }
 
 // Removing a picture's background: one button, a strength slider, and a way back.
@@ -619,6 +643,19 @@ function build() {
       n.textContent = t('nSelected', { n: items.length });
       parts.push(group(n));
     }
+    if (viewer.editing) {
+      const done = actionBtn('check', t('edit.done'), endEdit, 'edit-done');
+      parts.push(group(done));
+    } else if (single?.block) {
+      const review = actionBtn('scan', t('review.title'), reviewSelected, 'review-btn');
+      if (single.block.corrupt) {
+        review.classList.remove('icon-btn');
+        review.append(t('review.title'));
+      }
+      parts.push(group(review));
+    } else if (o?.replaces && !o.replaces.scan) {
+      parts.push(group(actionBtn('undo', t('edit.restore'), restoreOriginal)));
+    }
     if (items.length === 1 && items[0].block && items[0].block.corrupt) {
       const note = el('span', 'ctx-hint');
       note.textContent = t('textLost');
@@ -660,11 +697,14 @@ function build() {
     } else if (!o) {
       parts.push(opacityCtl(() => (source().obj.opacity ?? 1), (v, c) => applyPatch({ opacity: v }, c)));
     }
-    parts.push(objectActions());
-    if (tool === 'select' && touchUI()) parts.push(multiControls());
+    if (!viewer.editing && !single?.block?.corrupt) parts.push(objectActions());
+    else if (single?.block?.corrupt) parts.push(group(actionBtn('trash', t('delete'), deleteSelection, 'danger')));
+    if (tool === 'select' && !viewer.editing && touchUI()) parts.push(multiControls());
   } else if (tool === 'select' && state.pages.length) {
     parts.push(hint('hint.select'));
     if (touchUI()) parts.push(multiControls());
+  } else if (tool === 'scan') {
+    parts.push(hint('hint.scan'));
   } else if (tool === 'pan') {
     parts.push(hint('hint.pan'));
   } else if (tool === 'text') {
@@ -776,13 +816,16 @@ function contextKey() {
     const textual = isTextual(items);
     part = textual ? (items.length === 1 && items[0].block && items[0].block.corrupt ? 'X' : '') + (items.length === 1 && items[0].obj && items[0].obj.stamp ? 'D' + identity(items[0].obj) : '') + `T${items.length}${items.length === 1 && (items[0].block || items[0].obj.replaces) ? 'n' : ''}` : (items.length === 1 ? items[0].obj.id + items[0].obj.type + identity(items[0].obj) : 'M' + items.length);
   }
-  return [viewer.tool, part, viewer.tool === 'shape' ? (isSymbolKind(viewer.opts.shape.kind) ? (viewer.opts.shape.kind === 'date' ? 'D' : 'S') : 'F') : '', viewer.editing ? 'e' : '', getLang(), state.pages.length ? 1 : 0].join('|');
+  const first = items[0];
+  const original = first?.block?.fontMatch.family || first?.obj?.replaces?.family;
+  return [viewer.tool, part, first?.block ? 'block' : '', first?.obj?.replaces?.scan ? 'scan' : '', original || '', viewer.tool === 'shape' ? (isSymbolKind(viewer.opts.shape.kind) ? (viewer.opts.shape.kind === 'date' ? 'D' : 'S') : 'F') : '', viewer.editing ? 'e' : '', getLang(), state.pages.length ? 1 : 0].join('|');
 }
 
 export function renderContext(force = false) {
   const key = contextKey();
   if (!force && key === lastKey) { syncers.forEach(fn => fn()); updateStatus(); return; }
   lastKey = key;
+  bar().scrollLeft = 0;
   build();
   updateStatus();
 }
@@ -833,9 +876,9 @@ function updateStatus() {
   const contextShowsHint = !!bar().querySelector('.ctx-hint');
   let text = '';
   if (state.pages.length) {
-    const info = viewer.editing ? '' : fontInfoText();
-    if (viewer.editing) text = t('hint.editing');
-    else if (info) text = info;
+    const info = fontInfoText();
+    if (info) text = info;
+    else if (viewer.editing) text = t('hint.editing');
     else {
       const sel = selectionItems();
       if (sel.length === 1 && sel[0].obj && sel[0].obj.type === 'shape' && sel[0].obj.kind !== 'line') text = hintText('hint.shapeText');
@@ -951,6 +994,7 @@ function initMoreMenu(actions) {
     box.replaceChildren(
       item('open', t('open'), () => actions.pickFile()),
       item('search', t('find'), () => actions.find(), { disabled: !has }),
+      item('scan', t('tool.scan'), () => setTool('scan'), { disabled: !has }),
       item('print', t('print'), () => actions.print(), { disabled: !has }),
       item('zoomIn', t('zoomIn'), () => zoomBy(1.25), { disabled: !has }),
       item('zoomOut', t('zoomOut'), () => zoomBy(1 / 1.25), { disabled: !has }),
@@ -1150,7 +1194,11 @@ export function initUI(actions) {
   viewer.hooks.onSelect = () => renderContext();
   viewer.hooks.onToast = text => toast(text, { ms: 2600 });
   viewer.hooks.onMode = () => renderContext();
-  viewer.hooks.onEditing = () => renderContext();
+  viewer.hooks.onEditing = editing => {
+    $('app').classList.toggle('typing', editing);
+    renderContext();
+  };
+  viewer.hooks.onEditText = updateStatus;
   viewer.hooks.onPageRendered = pv => { if (pv.index === viewer.currentPage) renderContext(); }; // the document's colors are known once a page is drawn
   onLang(() => {
     updateLangBtn(); buildZoomSelect();
@@ -1162,6 +1210,7 @@ export function initUI(actions) {
   window.addEventListener('keydown', e => {
     const mod = e.ctrlKey || e.metaKey;
     if (e.key === 'Escape') closeCalendar();
+    if (e.target.closest?.('dialog')) return;
     if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); if (state.pages.length) actions.download(); }
     else if (mod && e.key.toLowerCase() === 'o') { e.preventDefault(); actions.pickFile(); }
   });

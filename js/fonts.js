@@ -81,6 +81,7 @@ export function resolveFile(familyId, bold, italic) {
 // Families tried in order when the chosen one has no glyph for a character.
 export function fallbackChain(familyId) {
   const fam = FAMILIES[familyId] || FAMILIES.arimo;
+  if (fam.embedded) return [fam.id, ...fallbackChain(fam.fallback)];
   const chain = [fam.id];
   const add = id => { if (!chain.includes(id)) chain.push(id); };
   if (fam.script === 'latin') {
@@ -92,6 +93,18 @@ export function fallbackChain(familyId) {
   }
   add('arimo'); add('plexar');
   return chain;
+}
+
+// Switching faces inside a joining sequence leaves isolated Arabic forms.
+// Use a complete face for this box if an Arabic subset runs out of letters.
+// Use the same decision for preview, line measurements and PDF output.
+export function familyForText(family, text) {
+  const face = FAMILIES[family];
+  if (!face?.embedded || !face.arabic) return family;
+  for (const ch of text || '') {
+    if (/\p{Script_Extensions=Arabic}/u.test(ch) && !face.covers(ch.codePointAt(0))) return face.fallback;
+  }
+  return family;
 }
 
 export function cssStack(familyId) {
@@ -155,7 +168,37 @@ export async function ensureSignatureFont(id) {
 
 let customSeq = 0;
 export const normName = n => String(n || '').toLowerCase().replace(/^[a-z]{6}\+/, '').replace(/[^a-z0-9\u0600-\u06ff]/g, '');
-export const customFamilies = () => Object.values(FAMILIES).filter(f => f.custom);
+export const customFamilies = () => Object.values(FAMILIES).filter(f => f.custom && !f.embedded);
+
+// An embedded face belongs to one PDF font resource. Never use its name to
+// satisfy a different document: two subsets can have disjoint alphabets.
+function editable(fk) {
+  const flags = fk['OS/2']?.fsType;
+  return !flags || !(flags.noEmbedding || flags.viewOnly || flags.bitmapOnly || flags.noSubsetting);
+}
+
+export async function registerEmbedded(name, bytes, fk, style) {
+  if (!editable(fk)) return null;
+  const id = 'pdf' + (++customSeq);
+  const cut = styleKey(style.bold, style.italic);
+  const file = id + '-' + cut;
+  const css = 'Warraq PDF ' + id;
+  const face = new FontFace(css, bytes, {
+    weight: style.bold ? '700' : '400', style: style.italic ? 'italic' : 'normal',
+  });
+  await face.load(); // let the browser's font sanitizer reject broken subsets
+  document.fonts.add(face);
+  customBytes.set(file, bytes);
+  faceLoaded.set(css + '|' + file, Promise.resolve());
+  FAMILIES[id] = {
+    id, css, embedded: true, name, files: { r: file, [cut]: file },
+    label: { en: name, ar: name }, fallback: style.family,
+    script: FAMILIES[style.family].script, kind: FAMILIES[style.family].kind,
+    arabic: fk.hasGlyphForCodePoint(0x0628) || fk.hasGlyphForCodePoint(0x0627),
+    covers: cp => fk.hasGlyphForCodePoint(cp),
+  };
+  return id;
+}
 
 // files: { r, b, i, bi } -> ArrayBuffer. script: 'arabic' | 'latin'.
 export function registerCustomFont({ id, name, files, script, kind = 'sans' }) {
@@ -178,15 +221,15 @@ export function unregisterCustomFont(id) {
 }
 
 // Read font files chosen by the user. Files of one family (regular, bold, italic) are grouped.
-// Only TrueType outlines can be embedded in the PDF; other files are reported back.
+// TrueType and OpenType/CFF outlines can be subset into the exported PDF.
 export async function addFontFiles(fileList) {
   const groups = new Map(), errors = [];
   for (const file of fileList) {
     try {
       const buf = await file.arrayBuffer();
       let fk = window.fontkit.create(new Uint8Array(buf));
-      if (fk.fonts) fk = fk.fonts[0];
-      if (!fk.directory || !fk.directory.tables || !fk.directory.tables.glyf) { errors.push({ name: file.name, reason: 'outlines' }); continue; }
+      const tables = fk.directory?.tables;
+      if (!tables?.cmap || !(tables.glyf || tables['CFF ']) || !editable(fk)) { errors.push({ name: file.name, reason: 'outlines' }); continue; }
       const name = fk.familyName || file.name.replace(/\.[^.]+$/, '');
       const tag = `${fk.subfamilyName || ''} ${file.name}`.toLowerCase();
       const bold = /bold|black|heavy/.test(tag) && !/semi|demi/.test(tag);
@@ -202,8 +245,7 @@ export async function addFontFiles(fileList) {
   const ids = [];
   for (const g of groups.values()) {
     if (!g.files.r) g.files.r = g.files.b || g.files.i || g.files.bi;
-    const old = customFamilies().find(f => f.name === g.name);
-    if (old) unregisterCustomFont(old.id);
+    // Older cuts may still be referenced by another tab or an undo snapshot.
     ids.push(registerCustomFont({ name: g.name, files: g.files, script: g.arabic && !g.latin ? 'arabic' : 'latin' }));
   }
   return { ids, errors };
@@ -231,7 +273,7 @@ export function matchPdfFont(rawName, info = {}, text = '') {
   let reason = '';
   const pick = (id, why) => { family = id; reason = why; };
 
-  const mine = customFamilies().find(f => f.names.some(nm => n.includes(nm)));
+  const mine = customFamilies().reverse().find(f => f.names.some(nm => normName(n).includes(nm)));
   if (mine) pick(mine.id, 'custom');
   else if (has(n, /cairo/)) pick('cairo', 'name');
   else if (has(n, /almarai/)) pick('almarai', 'name');
@@ -256,7 +298,7 @@ export function matchPdfFont(rawName, info = {}, text = '') {
   const fam = FAMILIES[family];
   // Latin family chosen but the text is Arabic: switch to the Arabic family
   // with the same character (serif -> Naskh, otherwise sans).
-  if (arabicText && fam.script === 'latin') {
+  if (arabicText && fam.script === 'latin' && !fam.custom) {
     family = fam.kind === 'serif' ? 'naskh' : 'plexar';
     reason = 'arabic';
   }
@@ -276,7 +318,7 @@ const STRONG_LTR_RE = /[A-Za-zÀ-ɏͰ-ϿЀ-ӿ]/;
 // First strong character decides the paragraph direction (UAX #9 rule P2).
 export function detectDir(text, fallback = 'ltr') {
   for (const ch of text) {
-    if (STRONG_RTL_RE.test(ch)) return 'rtl';
+    if (STRONG_RTL_RE.test(ch) && /\p{L}/u.test(ch)) return 'rtl';
     if (STRONG_LTR_RE.test(ch)) return 'ltr';
   }
   return fallback;
@@ -287,5 +329,19 @@ export function detectDir(text, fallback = 'ltr') {
 // value. Turn that back into plain letters so it can be edited and re-shaped.
 const PRESENTATION_RE = /[\uFB00-\uFB06\uFB50-\uFDFF\uFE70-\uFEFF]/g;
 export function normalizeExtracted(str) {
-  return str.replace(/\u0000/g, '').replace(PRESENTATION_RE, ch => ch.normalize('NFKC'));
+  return str.replace(/[\u0000\uFEFF]/g, '').replace(PRESENTATION_RE, ch => ch.normalize('NFKC').replace(/^ (?=\p{M})/u, ''));
+}
+
+// Device fonts are only enumerated after the user chooses this command.
+// Return the single matching face, never a list of installed fonts.
+export async function matchDeviceFont(original) {
+  const name = normName(original?.replace(/-\d+$/, ''));
+  if (!name) return null;
+  const fonts = await window.queryLocalFonts();
+  const match = fonts.find(f => normName(f.postscriptName) === name) ||
+    fonts.find(f => normName(f.fullName) === name) ||
+    fonts.find(f => normName(f.family) === name && /regular|normal|book/i.test(f.style));
+  if (!match) return null;
+  const file = new File([await match.blob()], match.postscriptName + '.ttf');
+  return (await addFontFiles([file])).ids[0];
 }

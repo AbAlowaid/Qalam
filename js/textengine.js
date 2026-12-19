@@ -1,7 +1,7 @@
 // Text engine for the PDF export.
 //   - splits a line by direction (UAX #9, via bidi-js) and by the font that has each glyph
 //   - shapes every run with fontkit (Arabic joining, ligatures, mark placement)
-//   - embeds subsetted TrueType fonts as Type0/Identity-H with a ToUnicode map
+//   - embeds subsetted TrueType and CFF fonts as Type0/Identity-H with a ToUnicode map
 //   - writes the text operators for one line
 // Layout (where lines break, where each line starts) comes from the browser
 // at commit time, so the PDF matches what the user saw on screen.
@@ -163,6 +163,7 @@ function collect(stream) {
 // to a 4 byte boundary, which keeps both loca formats valid.
 function createSafeSubset(fk) {
   const sub = fk.createSubset();
+  if (fk.directory.tables['CFF ']) return sub;
   sub._addGlyph = function (gid) {
     const glyph = this.font.getGlyph(gid);
     const glyf = glyph._decode();
@@ -238,8 +239,12 @@ export class FontEmbedder {
       const fk = e.fk;
       const k = 1000 / fk.unitsPerEm;
       const subsetBytes = await collect(e.subset.encodeStream());
-      const fileRef = ctx.register(ctx.flateStream(subsetBytes));
-      const baseName = (fk.postscriptName || 'Font').replace(/[^A-Za-z0-9-]/g, '');
+      const cff = !!fk.directory.tables['CFF '];
+      // fontkit writes the source table length into the CFF1 header's
+      // offSize byte. CFF readers only accept offset sizes from 1 to 4.
+      if (cff && subsetBytes[0] === 1) subsetBytes[3] = 4;
+      const fileRef = ctx.register(ctx.flateStream(subsetBytes, cff ? { Subtype: 'CIDFontType0C' } : { Length1: subsetBytes.length }));
+      const baseName = (fk.postscriptName || fk.familyName || 'Font').replace(/[^A-Za-z0-9-]/g, '');
       const tagPrefix = 'AAAAAA'.split('').map((_, i) => String.fromCharCode(65 + ((e.ref.objectNumber * 7 + i * 3) % 26))).join('');
       const baseFont = `${tagPrefix}+${baseName}`;
       const descriptor = ctx.register(ctx.obj({
@@ -253,14 +258,14 @@ export class FontEmbedder {
         CapHeight: (fk.capHeight || fk.ascent) * k,
         XHeight: (fk.xHeight || 0) * k,
         StemV: 80,
-        FontFile2: fileRef,
+        [cff ? 'FontFile3' : 'FontFile2']: fileRef,
       }));
       const widths = e.glyphs.map(g => Math.round(g.advanceWidth * k));
       const cid = ctx.register(ctx.obj({
         Type: 'Font',
-        Subtype: 'CIDFontType2',
+        Subtype: cff ? 'CIDFontType0' : 'CIDFontType2',
         BaseFont: baseFont,
-        CIDToGIDMap: 'Identity',
+        ...(!cff && { CIDToGIDMap: 'Identity' }),
         CIDSystemInfo: { Registry: PDFLib.PDFString.of('Adobe'), Ordering: PDFLib.PDFString.of('Identity'), Supplement: 0 },
         FontDescriptor: descriptor,
         DW: 1000,
@@ -332,7 +337,6 @@ export function lineOps(shaped, embedder, page, x, y, size) {
     ops.push(`BT`, `${fname.toString()} ${num(size)} Tf`);
     // A bold cut that the font family lacks is drawn as fill plus a thin stroke, as the browser shows it.
     if (run.font.synthBold) ops.push('2 Tr', `${num(size / 28)} w`, '1 j');
-    if (run.rtl) ops.push(`/Span << /ActualText <FEFF${utf16hex(run.text)}> >> BDC`);
     let group = null; // { x, items: [] }
     const flush = () => {
       if (!group) return;
@@ -356,7 +360,6 @@ export function lineOps(shaped, embedder, page, x, y, size) {
       pen += g.adv;
     }
     flush();
-    if (run.rtl) ops.push('EMC');
     ops.push('ET');
     if (run.font.synthBold) ops.push('0 Tr');
   }
