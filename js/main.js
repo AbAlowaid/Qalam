@@ -4,7 +4,7 @@ import * as pdfjs from '../vendor/pdf.min.mjs';
 import { state, resetDocument, initHistory, commit, uid, isDirty, markSaved, addAsset } from './store.js';
 import { t, initLang, applyI18n } from './i18n.js';
 import { hydrateIcons } from './icons.js';
-import { initViewer, syncPages, viewer, select, setTool, setZoom, fitWidth, fitPage, scrollToPage, placeImageObject, placeObjectCentered, endEdit, flushNudge } from './viewer.js';
+import { initViewer, syncPages, viewer, select, setTool, setZoom, fitWidth, fitPage, scrollToPage, placeImageObject, placeObjectCentered, endEdit, flushNudge, hasPendingEdit } from './viewer.js';
 import { initThumbs, renderThumbs, addBlankAfter } from './thumbs.js';
 import { initContextMenu } from './ctxmenu.js';
 import { cropDisplay, toBase } from './crop.js';
@@ -577,7 +577,7 @@ window.addEventListener('drop', e => {
 window.addEventListener('dragend', () => { dragDepth = 0; showVeil(false); });
 
 window.addEventListener('beforeunload', e => {
-  if (viewer.editing && viewer.editing.before !== viewer.editing.obj.text || (state.pages.length && isDirty()) || anyDirty()) { e.preventDefault(); e.returnValue = t('leaveWarn'); }
+  if (hasPendingEdit() || (state.pages.length && isDirty()) || anyDirty()) { e.preventDefault(); e.returnValue = t('leaveWarn'); }
 });
 
 // Re-render page content when the language changes (placeholder text, labels)

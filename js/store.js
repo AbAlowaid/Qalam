@@ -33,6 +33,8 @@ export const state = {
   savedCursor: -1,
 };
 
+let lastGroup = null;
+
 const clone = v => (typeof structuredClone === 'function' ? structuredClone(v) : JSON.parse(JSON.stringify(v)));
 
 function snapshot() {
@@ -40,6 +42,7 @@ function snapshot() {
 }
 
 export function resetDocument(name) {
+  lastGroup = null;
   state.name = name || '';
   state.nameCustom = false; // true once the user renames the file
   state.docs = new Map();      // new containers, never cleared: a document set aside in a tab keeps its own
@@ -56,12 +59,14 @@ export function captureDoc() {
   return { name: state.name, nameCustom: state.nameCustom, docs: state.docs, assets: state.assets, pages: state.pages, objects: state.objects, history: state.history, cursor: state.cursor, savedCursor: state.savedCursor };
 }
 export function loadDoc(d) {
+  lastGroup = null;
   Object.assign(state, d);
   emit('history');
 }
 
 // Call after the initial document has been set up.
 export function initHistory() {
+  lastGroup = null;
   state.history = [snapshot()];
   state.cursor = 0;
   state.savedCursor = 0;
@@ -70,17 +75,30 @@ export function initHistory() {
 
 // Record the current pages/objects as one undo step.
 //   scope: { structure: bool, pageIds: [...] } tells the viewer what to redraw.
-export function commit(scope = {}) {
-  if (state.savedCursor > state.cursor) state.savedCursor = -1; // a new edit discards the saved redo branch
-  state.history = state.history.slice(0, state.cursor + 1);
-  state.history.push(snapshot());
-  if (state.history.length > 120) { state.history.shift(); state.savedCursor = Math.max(-1, state.savedCursor - 1); }
-  state.cursor = state.history.length - 1;
+export function commit(scope = {}, { group = null } = {}) {
+  const next = snapshot();
+  const previous = state.history[state.cursor];
+  // Slider change events and no-op edits must not use up an undo step.
+  if (!previous || JSON.stringify(previous) !== JSON.stringify(next)) {
+    const merge = group && group === lastGroup && state.cursor > 0
+      && state.cursor !== state.savedCursor && state.cursor === state.history.length - 1;
+    if (state.savedCursor > state.cursor) state.savedCursor = -1;
+    state.history = state.history.slice(0, state.cursor + 1);
+    if (merge) state.history[state.cursor] = next;
+    else state.history.push(next);
+    if (state.history.length > 120) {
+      state.history.shift();
+      state.savedCursor = Math.max(-1, state.savedCursor - 1);
+    }
+    state.cursor = state.history.length - 1;
+    lastGroup = group;
+  } else if (lastGroup !== group) lastGroup = null;
   emit('change', scope);
   emit('history');
 }
 
 function restore(i) {
+  lastGroup = null;
   const s = state.history[i];
   state.pages = clone(s.pages);
   state.objects = clone(s.objects);
@@ -94,7 +112,7 @@ export const canRedo = () => state.cursor < state.history.length - 1;
 export function undo() { if (canUndo()) restore(state.cursor - 1); }
 export function redo() { if (canRedo()) restore(state.cursor + 1); }
 export const isDirty = () => state.cursor !== state.savedCursor;
-export function markSaved() { state.savedCursor = state.cursor; emit('history'); }
+export function markSaved() { lastGroup = null; state.savedCursor = state.cursor; emit('history'); }
 
 export const pageById = id => state.pages.find(p => p.id === id);
 export const objectsOf = pid => (state.objects[pid] || (state.objects[pid] = []));

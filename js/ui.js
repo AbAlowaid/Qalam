@@ -1,13 +1,13 @@
 // Interface chrome: tool rail, context bar, zoom, theme, language, toasts, dialogs.
 // Everything here talks to the viewer through its exported functions and hooks.
 
-import { state, on, canUndo, canRedo, undo, redo, isDirty } from './store.js';
+import { state, on, isDirty } from './store.js';
 import { t, getLang, setLang, onLang } from './i18n.js';
 import { icon } from './icons.js';
 import { PICKER_ORDER, FAMILIES, describeFamily, customFamilies, addFontFiles, matchDeviceFont } from './fonts.js';
 import {
-  viewer, setTool, setToolOpts, select, getSelection, patchSelection, commitNow, deleteSelection,
-  duplicateSelection, reorderSelection, rotateSelection, setZoom, fitWidth, fitPage, endEdit, flushNudge,
+  viewer, setTool, setToolOpts, select, getSelection, patchSelection, deleteSelection,
+  duplicateSelection, reorderSelection, rotateSelection, setZoom, fitWidth, fitPage, endEdit, hasPendingEdit, canUndoEdit, canRedoEdit, changeHistory,
   selectionItems, reviewSelected, restoreOriginal, blockStyle, setMultiMode, selectAll, removeImageBackground, restoreImageBackground, normalizeUrl, editShapeText,
   zoomBy, documentColors,
 } from './viewer.js';
@@ -229,8 +229,8 @@ function swatches(colors, get, set, label, { allowNone = false, docs = true } = 
   const custom = el('label', 'swatch custom', { title: t('colorPicker') });
   const input = el('input', 'color-input', { type: 'color', 'aria-label': t('colorPicker') });
   custom.appendChild(input);
-  input.addEventListener('input', () => { set(input.value.toUpperCase()); sync(); });
-  input.addEventListener('change', () => { sync(); refocus(); });
+  input.addEventListener('input', () => { set(input.value.toUpperCase(), false); sync(); });
+  input.addEventListener('change', () => { set(input.value.toUpperCase(), true); sync(); refocus(); });
   wrap.appendChild(custom);
   const sync = () => {
     const cur = get();
@@ -309,7 +309,6 @@ function applyPatch(patch, commit = true) {
   if (tool === 'text') Object.assign(viewer.textStyle, patch);
   else if (viewer.opts[tool]) { setToolOpts(tool, patch); if ('kind' in patch) renderContext(); } // another shape or symbol brings its own options
 }
-function finishPatch() { commitNow(); }
 
 function objectActions() {
   if (!selectionItems().length) return null;
@@ -430,7 +429,7 @@ function textControls({ flat = false } = {}) {
   const u = toggleBtn('<span class="letter-u" aria-hidden="true">U</span>', t('underline'), () => src().underline, v => applyPatch({ underline: v }));
   [b, i, u].forEach(x => { x.classList.remove('icon-btn'); x.classList.add('fmt-btn'); });
   styles.append(b, i, u);
-  const colors = swatches(PALETTE, () => src().color, c => applyPatch({ color: c }), t('color'));
+  const colors = swatches(PALETTE, () => src().color, (c, commit) => applyPatch({ color: c }, commit), t('color'));
   // In an Arabic interface the row starts at the right, so the buttons are listed right-first:
   // right, center, left, and right-to-left before left-to-right.
   const ar = getLang() === 'ar';
@@ -523,7 +522,8 @@ function imageControls(o) {
     btn.textContent = t('bgWorking');
     try {
       const frac = await removeImageBackground(o, bgOpts);
-      if (frac === null) toast(t('bgFail'), { error: true });
+      if (frac === undefined) { /* Operation was superseded by undo or another edit. */ }
+      else if (frac === null) toast(t('bgFail'), { error: true });
       else if (frac < 0.003) toast(t('bgNone'));
       else toast(t('bgDone', { pct: Math.round(frac * 100) }), { ms: 2500 });
     } catch (e) { console.error(e); toast(t('bgFail'), { error: true }); }
@@ -664,12 +664,12 @@ function build() {
       if (o && o.type === 'text' && o.stamp) parts.push(...dateControls(() => o.stamp, p => { const st = { ...o.stamp, ...p }; st.iso = st.iso || todayISO(); st.lang = st.lang || getLang(); patchSelection({ stamp: st, text: formatStamp(st, getLang()), dir: stampDir(st, getLang()) }); }));
       parts.push(...textControls());
     } else if (o && o.type === 'path') {
-      parts.push(group(swatches(PALETTE, () => o.stroke, c => applyPatch({ stroke: c }), t('color'))));
+      parts.push(group(swatches(PALETTE, () => o.stroke, (c, commit) => applyPatch({ stroke: c }, commit), t('color'))));
       parts.push(group(rangeCtl(t('width'), 1, 24, 0.5, () => o.width, (v, c) => applyPatch({ width: v }, c), v => v + 'pt')));
       parts.push(opacityCtl(() => o.opacity ?? 1, (v, c) => applyPatch({ opacity: v }, c)));
     } else if (o && o.type === 'shape') {
-      parts.push(group(labelOf(t('stroke')), swatches(PALETTE, () => o.stroke, c => applyPatch({ stroke: c }), t('stroke'))));
-      parts.push(group(labelOf(t('fill')), swatches(PALETTE, () => o.fill, c => applyPatch({ fill: c }), t('fill'), { allowNone: true })));
+      parts.push(group(labelOf(t('stroke')), swatches(PALETTE, () => o.stroke, (c, commit) => applyPatch({ stroke: c }, commit), t('stroke'))));
+      parts.push(group(labelOf(t('fill')), swatches(PALETTE, () => o.fill, (c, commit) => applyPatch({ fill: c }, commit), t('fill'), { allowNone: true })));
       parts.push(group(rangeCtl(t('width'), 0, 24, 0.5, () => o.width, (v, c) => applyPatch({ width: v }, c), v => v + 'pt')));
       parts.push(opacityCtl(() => o.opacity ?? 1, (v, c) => applyPatch({ opacity: v }, c)));
       if (o.kind !== 'line') {
@@ -683,14 +683,14 @@ function build() {
       parts.push(...linkControls(o));
     } else if (o && o.type === 'markup') {
       parts.push(group(segment(markupModes(), () => o.mode, v => applyPatch({ mode: v }), t('mode'))));
-      parts.push(group(swatches(MARK_COLORS.concat(['#BF3B24', '#17262E']), () => o.color, c => applyPatch({ color: c }), t('color'), { docs: false })));
+      parts.push(group(swatches(MARK_COLORS.concat(['#BF3B24', '#17262E']), () => o.color, (c, commit) => applyPatch({ color: c }, commit), t('color'), { docs: false })));
     } else if (o && o.type === 'qr') {
-      parts.push(group(swatches(['#000000', '#17262E', '#1F4E9C', '#1E7B4F', '#BF3B24'], () => o.color, c => applyPatch({ color: c }), t('color'), { docs: false })));
+      parts.push(group(swatches(['#000000', '#17262E', '#1F4E9C', '#1E7B4F', '#BF3B24'], () => o.color, (c, commit) => applyPatch({ color: c }, commit), t('color'), { docs: false })));
       const u = el('span', 'ctx-hint qr-url'); u.textContent = o.url; u.dir = 'ltr';
       parts.push(group(u));
     } else if (o && o.type === 'mark') {
       parts.push(group(segment(markKinds(), () => o.kind, v => applyPatch({ kind: v }), t('shape.symbols'))));
-      parts.push(group(swatches(PALETTE, () => o.color, c => applyPatch({ color: c }), t('color'))));
+      parts.push(group(swatches(PALETTE, () => o.color, (c, commit) => applyPatch({ color: c }, commit), t('color'))));
     } else if (o && o.type === 'image') {
       parts.push(...imageControls(o));
       parts.push(opacityCtl(() => o.opacity ?? 1, (v, c) => applyPatch({ opacity: v }, c)));
@@ -710,20 +710,20 @@ function build() {
   } else if (tool === 'text') {
     parts.push(...textControls());
   } else if (tool === 'draw') {
-    parts.push(group(swatches(PALETTE, () => viewer.opts.draw.stroke, c => applyPatch({ stroke: c }), t('color'))));
+    parts.push(group(swatches(PALETTE, () => viewer.opts.draw.stroke, (c, commit) => applyPatch({ stroke: c }, commit), t('color'))));
     parts.push(group(rangeCtl(t('width'), 1, 24, 0.5, () => viewer.opts.draw.width, (v) => applyPatch({ width: v }), v => v + 'pt')));
     parts.push(opacityCtl(() => viewer.opts.draw.opacity ?? 1, v => applyPatch({ opacity: v })));
   } else if (tool === 'markup') {
     parts.push(group(segment(markupModes(), () => viewer.opts.markup.mode, v => applyPatch({ mode: v }), t('mode'))));
-    parts.push(group(swatches(MARK_COLORS.concat(['#BF3B24', '#17262E']), () => viewer.opts.markup.color, c => applyPatch({ color: c }), t('color'), { docs: false })));
+    parts.push(group(swatches(MARK_COLORS.concat(['#BF3B24', '#17262E']), () => viewer.opts.markup.color, (c, commit) => applyPatch({ color: c }, commit), t('color'), { docs: false })));
   } else if (tool === 'shape') {
     parts.push(group(segment(shapeKinds(), () => viewer.opts.shape.kind, v => applyPatch({ kind: v }), t('shape.shapes')), segment(symbolKinds(), () => viewer.opts.shape.kind, v => applyPatch({ kind: v }), t('shape.symbols'))));
     if (isSymbolKind(viewer.opts.shape.kind)) {
       if (viewer.opts.shape.kind !== 'date') parts.push(group(swatches(PALETTE, () => viewer.opts.mark.color, c => setToolOpts('mark', { color: c }), t('color'))));
       else parts.push(...dateControls(() => viewer.opts.date, p => setToolOpts('date', p), { showHint: true }));
     } else {
-      parts.push(group(labelOf(t('stroke')), swatches(PALETTE, () => viewer.opts.shape.stroke, c => applyPatch({ stroke: c }), t('stroke'))));
-      parts.push(group(labelOf(t('fill')), swatches(PALETTE, () => viewer.opts.shape.fill, c => applyPatch({ fill: c }), t('fill'), { allowNone: true })));
+      parts.push(group(labelOf(t('stroke')), swatches(PALETTE, () => viewer.opts.shape.stroke, (c, commit) => applyPatch({ stroke: c }, commit), t('stroke'))));
+      parts.push(group(labelOf(t('fill')), swatches(PALETTE, () => viewer.opts.shape.fill, (c, commit) => applyPatch({ fill: c }, commit), t('fill'), { allowNone: true })));
       parts.push(group(rangeCtl(t('width'), 1, 24, 0.5, () => viewer.opts.shape.width, v => applyPatch({ width: v }), v => v + 'pt')));
     }
   } else if (tool === 'link') {
@@ -900,8 +900,8 @@ function initStatus() {
 }
 
 function updateHistoryButtons() {
-  $('undoBtn').disabled = !canUndo();
-  $('redoBtn').disabled = !canRedo();
+  $('undoBtn').disabled = !canUndoEdit();
+  $('redoBtn').disabled = !canRedoEdit();
   renderFileName();
 }
 
@@ -914,7 +914,7 @@ function renderFileName() {
   const has = !!state.name;
   const base = (state.name || '').replace(/\.pdf$/i, '');
   fn.disabled = !has;
-  fn.dataset.dirty = String(isDirty());
+  fn.dataset.dirty = String(isDirty() || hasPendingEdit());
   fn.dataset.renamed = String(!!state.nameCustom);
   fn.replaceChildren();
   if (!has) return;
@@ -1167,8 +1167,10 @@ export function initUI(actions) {
   initStatus();
   const rail = initRail(actions);
 
-  $('undoBtn').addEventListener('click', () => { endEdit(); flushNudge(); undo(); });
-  $('redoBtn').addEventListener('click', () => { endEdit(); flushNudge(); redo(); });
+  for (const [id, direction] of [['undoBtn', -1], ['redoBtn', 1]]) {
+    $(id).addEventListener('pointerdown', e => { if (viewer.editing) e.preventDefault(); });
+    $(id).addEventListener('click', () => changeHistory(direction));
+  }
   $('openBtn').addEventListener('click', actions.pickFile);
   $('emptyOpen').addEventListener('click', actions.pickFile);
   $('emptyBlank').addEventListener('click', actions.newBlank);
@@ -1197,8 +1199,15 @@ export function initUI(actions) {
   viewer.hooks.onEditing = editing => {
     $('app').classList.toggle('typing', editing);
     renderContext();
+    updateHistoryButtons();
   };
-  viewer.hooks.onEditText = updateStatus;
+  viewer.hooks.onEditText = () => {
+    updateStatus();
+    $('undoBtn').disabled = !canUndoEdit();
+    $('redoBtn').disabled = !canRedoEdit();
+    $('fileName').dataset.dirty = String(isDirty() || hasPendingEdit());
+  };
+  viewer.hooks.onHistoryRestored = () => { renderContext(); updateHistoryButtons(); };
   viewer.hooks.onPageRendered = pv => { if (pv.index === viewer.currentPage) renderContext(); }; // the document's colors are known once a page is drawn
   onLang(() => {
     updateLangBtn(); buildZoomSelect();

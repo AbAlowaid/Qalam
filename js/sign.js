@@ -2,6 +2,7 @@
 // Produces a transparent PNG trimmed to its ink.
 
 import { t, getLang } from './i18n.js';
+import { historyDirection } from './edit-history.js';
 import { icon } from './icons.js';
 import { SIGNATURE_FONTS, ensureSignatureFont, ARABIC_RE } from './fonts.js';
 
@@ -139,11 +140,11 @@ export function initSignDialog(onPlace, toast) {
   redoBtn.addEventListener('click', redo);
   // Ctrl+Z and Ctrl+Y work on the drawing; in the name field the field's own history is used.
   dlg.addEventListener('keydown', e => {
-    const mod = e.ctrlKey || e.metaKey;
-    if (!mod || active !== 'draw') return;
-    const k = e.key.toLowerCase();
-    if (k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
-    else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); redo(); }
+    if (active !== 'draw') return;
+    const direction = historyDirection(e);
+    if (!direction) return;
+    e.preventDefault();
+    if (direction < 0) undo(); else redo();
   });
 
   // ---- type ----

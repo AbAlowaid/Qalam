@@ -4,7 +4,7 @@
 
 import { formatStamp, stampDir, todayISO } from './datefmt.js';
 import * as pdfjs from '../vendor/pdf.min.mjs';
-import { state, on, commit, uid, objectsOf, findObject, undo, redo, addAsset } from './store.js';
+import { state, on, commit, uid, objectsOf, findObject, undo, redo, canUndo, canRedo, addAsset } from './store.js';
 import { removeBackground } from './bgremove.js';
 import { t } from './i18n.js';
 import {
@@ -17,6 +17,7 @@ import { detectDir, ensureStyleReady, normalizeExtracted } from './fonts.js';
 import { fontResources, matchSourceFont, recoverGlyphs, restoreMarkedText } from './sourcefonts.js';
 import { buildBlocks } from './textblocks.js';
 import { cropRect, cropDisplay, toBase } from './crop.js';
+import { EditHistory, historyDirection, sameContent } from './edit-history.js';
 import { analyzePage } from './pdfops.js';
 
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -106,8 +107,10 @@ export function initViewer(ws, pagesContainer) {
   initPan(ws);
   window.addEventListener('keydown', onKeyDown);
   document.addEventListener('pointerdown', e => {
+    flushNudge();
+    formatGesture = null;
     // Clicking outside the page (toolbars aside) finishes text editing.
-    if (viewer.editing && !viewer.editing.el.contains(e.target) && !e.target.closest('.contextbar, .menu.pop')) endEdit();
+    if (viewer.editing && !viewer.editing.el.contains(e.target) && !e.target.closest('.contextbar, .menu.pop, #undoBtn, #redoBtn')) endEdit();
   }, true);
 
   on('change', scope => {
@@ -761,7 +764,7 @@ async function startGroupScale(e, pv, handle) {
   let released = false;
   const mark = () => { released = true; };
   window.addEventListener('pointerup', mark, { once: true });
-  if (selectionItems().some(i => i.block)) await materializeSelection();
+  if (selectionItems().some(i => i.block) && !(await materializeSelection()).length) { window.removeEventListener('pointerup', mark); return; }
   window.removeEventListener('pointerup', mark);
   if (released) return;
   const items = selectionItems().filter(i => i.obj && i.pageId === pv.id);
@@ -1201,7 +1204,7 @@ function startGroupDrag(e, pv) {
   const onMove = async ev => {
     if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 4) return;
     cleanup();
-    await materializeSelection();
+    if (!(await materializeSelection()).length) return;
     const objs = selectionItems().filter(i => i.obj && i.pageId === pv.id).map(i => i.obj);
     if (!objs.length) return;
     startMove({ clientX: startX, clientY: startY }, pv, objs[0], objs);
@@ -1727,14 +1730,26 @@ async function materializeSelection({ includeUnreadable = false } = {}) {
   const usable = i => i.block && (includeUnreadable || !i.block.corrupt);
   const blocks = items.filter(usable);
   if (!blocks.length) return items;
+  const { cursor, pages, history } = state;
+  const selected = items.map(rawOf);
+  const current = () => {
+    const now = selectionItems().map(rawOf);
+    return state.pages === pages && state.history === history && state.cursor === cursor
+      && now.length === selected.length && now.every((it, i) => sameRaw(it, selected[i]));
+  };
   const rendered = [];
   for (const i of blocks) {
     const pv = viewer.pageViews.get(i.pageId);
     await prepareBlock(i.block);
+    if (!current()) break;
     if (await ensureRendered(pv)) rendered.push(pv);
   }
+  if (!current()) {
+    for (const pv of rendered) if (!pv.visible) releasePage(pv);
+    return [];
+  }
   const raw = [], touched = new Set();
-  for (const it of selectionItems()) {
+  for (const it of items) {
     if (it.obj || !usable(it)) { raw.push(rawOf(it)); continue; }
     const pv = viewer.pageViews.get(it.pageId);
     raw.push({ pageId: it.pageId, id: materializeOnce(pv, it.block).id });
@@ -1971,6 +1986,7 @@ export async function startEdit(pv, obj, { created = false, fromNative = false, 
   primeKeyboard();
   if (viewer.editing) { if (viewer.editing.obj === obj) return; endEdit(); }
   await ensureStyleReady(obj.family, obj.bold, obj.italic);
+  if (findObject(obj.id)?.obj !== obj || viewer.sel?.id !== obj.id) return;
   const el = pv.objEls.get(obj.id) || (renderObjects(pv), pv.objEls.get(obj.id));
   if (!el) return;
   const txt = el.firstChild;
@@ -2003,11 +2019,9 @@ export async function startEdit(pv, obj, { created = false, fromNative = false, 
   const domSel = window.getSelection();
   domSel.removeAllRanges(); domSel.addRange(range);
 
-  sess.onInput = () => {
-    obj.text = readText(txt);
-    syncAfterTyping(sess);
-  };
+  initEditHistory(sess);
   sess.onKey = ev => {
+    if (ev.isComposing) return;
     if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); endEdit(); }
     else if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && 'biu'.includes(ev.key.toLowerCase()) && ev.key.length === 1) {
       ev.preventDefault();
@@ -2021,6 +2035,7 @@ export async function startEdit(pv, obj, { created = false, fromNative = false, 
   };
   sess.onPaste = ev => {
     ev.preventDefault();
+    sess.history.group = null;
     const text = (ev.clipboardData || window.clipboardData).getData('text/plain').replace(/\r\n?/g, '\n');
     document.execCommand('insertText', false, text);
   };
@@ -2049,6 +2064,7 @@ export function editShapeText() {
 export async function startShapeEdit(pv, obj) {
   if (viewer.editing) { if (viewer.editing.obj === obj) return; endEdit(); }
   await ensureStyleReady(obj.family, obj.bold, obj.italic);
+  if (findObject(obj.id)?.obj !== obj || viewer.sel?.id !== obj.id) return;
   const el = pv.objEls.get(obj.id) || (renderObjects(pv), pv.objEls.get(obj.id));
   if (!el) return;
   const sess = { pv, obj, el, shape: true, before: obj.text, created: false, fromNative: false };
@@ -2065,18 +2081,15 @@ export async function startShapeEdit(pv, obj) {
   range.selectNodeContents(txt); range.collapse(false);
   const domSel = window.getSelection();
   domSel.removeAllRanges(); domSel.addRange(range);
-  sess.onInput = () => {
-    obj.text = readText(txt);
-    growShapeToText(obj);
-    updateObjectEl(el, obj, { editing: true });
-    updateSelBox();
-  };
+  initEditHistory(sess);
   sess.onKey = ev => {
+    if (ev.isComposing) return;
     if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); endEdit(); }
     else if (ev.key === 'Enter' && !(txt.contentEditable === 'plaintext-only')) { ev.preventDefault(); document.execCommand('insertText', false, '\n'); }
   };
   sess.onPaste = ev => {
     ev.preventDefault();
+    sess.history.group = null;
     document.execCommand('insertText', false, (ev.clipboardData || window.clipboardData).getData('text/plain').replace(/\r\n?/g, '\n'));
   };
   txt.addEventListener('input', sess.onInput);
@@ -2085,6 +2098,90 @@ export async function startShapeEdit(pv, obj) {
   updateSelBox();
   hook('onEditing', true);
   hook('onStatus', t('hint.editing'));
+}
+
+// Store caret offsets in logical text order, which works for RTL and mixed
+// text as well as the browser's multiline contenteditable DOM.
+function editSelection(txt) {
+  const sel = window.getSelection();
+  if (!sel?.rangeCount || !txt.contains(sel.anchorNode) || !txt.contains(sel.focusNode)) return null;
+  const offset = (node, at) => {
+    const range = document.createRange();
+    range.selectNodeContents(txt);
+    range.setEnd(node, at);
+    return readText(range.cloneContents()).length;
+  };
+  return [offset(sel.anchorNode, sel.anchorOffset), offset(sel.focusNode, sel.focusOffset)];
+}
+
+function initEditHistory(sess) {
+  const { obj, txt } = sess;
+  sess.initial = structuredClone(obj);
+  sess.history = new EditHistory(obj, editSelection(txt) || [obj.text.length, obj.text.length]);
+  sess.onBeforeInput = event => {
+    if (event.inputType === 'historyUndo' || event.inputType === 'historyRedo') {
+      if (!event.cancelable) return;
+      event.preventDefault();
+      changeHistory(event.inputType === 'historyUndo' ? -1 : 1);
+      return;
+    }
+    const selection = editSelection(txt);
+    const entry = sess.history.entries[sess.history.index];
+    // A click or cursor movement starts a new typing group.
+    if (event.inputType !== 'insertCompositionText' && selection && selection.some((n, i) => n !== entry.selection[i])) sess.history.group = null;
+    if (selection) entry.selection = selection;
+    sess.inputSelection = selection;
+  };
+  sess.onInput = event => {
+    if (event.inputType === 'historyUndo' || event.inputType === 'historyRedo') {
+      // Some mobile browsers deliver a non-cancelable native history event.
+      txt.textContent = obj.text;
+      changeHistory(event.inputType === 'historyUndo' ? -1 : 1);
+      return;
+    }
+    obj.text = readText(txt);
+    if (sess.shape) {
+      growShapeToText(obj);
+      updateObjectEl(sess.el, obj, { editing: true });
+      updateSelBox();
+    } else syncAfterTyping(sess);
+    const [start, end] = sess.inputSelection || [-1, -2];
+    const typing = ['insertText', 'deleteContentBackward', 'deleteContentForward'].includes(event.inputType);
+    const type = event.isComposing || event.inputType === 'insertCompositionText' ? 'composition' : event.inputType;
+    const group = typing || type === 'composition' ? { type, start, end, time: performance.now() } : null;
+    recordEdit(sess, group);
+  };
+  sess.onCompositionEnd = () => { sess.history.group = null; };
+  txt.addEventListener('compositionend', sess.onCompositionEnd);
+  txt.addEventListener('beforeinput', sess.onBeforeInput);
+}
+
+function recordEdit(sess, group = null) {
+  const selection = editSelection(sess.txt) || sess.history.entries[sess.history.index].selection;
+  sess.history.record(sess.obj, selection, group);
+  hook('onEditText', sess.obj);
+}
+
+function restoreEdit(sess, entry) {
+  const { obj, txt, el } = sess;
+  for (const key of Object.keys(obj)) if (!(key in entry.obj)) delete obj[key];
+  Object.assign(obj, structuredClone(entry.obj));
+  txt.textContent = obj.text;
+  updateObjectEl(el, obj, { editing: true });
+  txt.focus({ preventScroll: true });
+  const node = txt.firstChild || txt;
+  const length = obj.text.length;
+  const [anchor, focus] = entry.selection.map(n => Math.min(n, length));
+  window.getSelection().setBaseAndExtent(node, anchor, node, focus);
+  renderObjects(sess.pv);
+  announce();
+  hook('onEditText', obj);
+}
+
+function editedContentChanged(sess) {
+  // Text layout is recalculated while typing. A round trip back to the
+  // original text and formatting must not replace the native PDF text.
+  return !sameContent(sess.obj, sess.initial);
 }
 
 function syncAfterTyping(sess) {
@@ -2104,57 +2201,41 @@ function syncAfterTyping(sess) {
     el.style.left = obj.x + 'px';
   }
   updateSelBox();
-  hook('onEditText', obj);
 }
 
 export function endEdit() {
+  formatGesture = null;
   const s = viewer.editing;
   if (!s) return;
   viewer.editing = null;
   const { obj, pv, el, txt } = s;
+  txt.removeEventListener('compositionend', s.onCompositionEnd);
+  txt.removeEventListener('beforeinput', s.onBeforeInput);
   txt.removeEventListener('input', s.onInput);
   txt.removeEventListener('keydown', s.onKey);
   txt.removeEventListener('paste', s.onPaste);
   txt.removeAttribute('contenteditable');
   window.getSelection().removeAllRanges();
   obj.text = readText(txt).replace(/\n+$/, '');
-  if (s.shape) {
-    if (!obj.text.trim()) obj.text = '';
-    if (obj.text !== s.before) commit({ pageIds: [pv.id] });
-    updateObjectEl(el, obj);
-    updateSelBox();
-    if (el.isConnected && (!document.activeElement || document.activeElement === document.body || el.contains(document.activeElement))) el.focus({ preventScroll: true });
-    hook('onEditing', false);
-    hook('onSelect', getSelection(), null);
-    hook('onStatus', t('hint.' + viewer.tool) || '');
-    return;
-  }
   const empty = !obj.text.trim();
+  if (empty) obj.text = '';
+  const changed = editedContentChanged(s);
   const list = objectsOf(pv.id);
-  if (s.fromNative && obj.text === s.before && !s.restyled) {
-    // Looking at a block must never turn it into a saved replacement.
-    const index = list.indexOf(obj);
-    if (index >= 0) list.splice(index, 1);
+  if (s.fromNative && !changed) {
+    // Opening a block or undoing all changes keeps its original PDF text.
+    list.splice(list.indexOf(obj), 1);
     if (viewer.sel?.id === obj.id) viewer.sel = { pageId: pv.id, block: s.fromNative };
-    renderObjects(pv);
-    hook('onEditing', false);
-    announce();
-    return;
-  }
-  if (empty && !obj.replaces) {
-    const i = list.indexOf(obj);
-    if (i >= 0) list.splice(i, 1);
-    pv.objEls.get(obj.id)?.remove(); pv.objEls.delete(obj.id);
+  } else if (empty && !obj.replaces && !s.shape) {
+    list.splice(list.indexOf(obj), 1);
+    if (viewer.sel?.id === obj.id) viewer.sel = null;
     if (!s.created) commit({ pageIds: [pv.id] });
-    if (viewer.sel && viewer.sel.id === obj.id) viewer.sel = null;
+  } else if (changed || s.created) {
+    if (obj.stamp && obj.text !== s.before) delete obj.stamp;
+    if (!s.shape) reflowText(pv, obj, s);
+    commit({ pageIds: [pv.id] });
   } else {
-    if (empty) obj.text = '';
-    const changed = obj.text !== s.before || (s.created && !s.restyled);
-    if (obj.stamp && obj.text !== s.before) delete obj.stamp; // typed over: no longer a date stamp
-    syncTextSize(obj);
-    if (changed) commit({ pageIds: [pv.id] });
-    // keep the box tidy for next time
-    if (obj.autoWidth) { s.left = obj.x; }
+    // Restore exact geometry, e.g. after temporarily growing a shape.
+    Object.assign(obj, s.initial);
   }
   updateObjectEl(el, obj);
   renderObjects(pv);
@@ -2163,10 +2244,10 @@ export function endEdit() {
   const keep = pv.objEls.get(obj.id);
   if (keep && keep.isConnected && (!document.activeElement || document.activeElement === document.body || el.contains(document.activeElement))) keep.focus({ preventScroll: true });
   hook('onEditing', false);
-  hook('onSelect', getSelection(), null);
+  announce();
   hook('onStatus', t('hint.' + viewer.tool) || '');
   // remember the style the user chose for the next new text box (not styles inherited from the document)
-  if (!empty && !obj.replaces) {
+  if (!empty && !obj.replaces && !s.shape) {
     const { family, size, bold, italic, underline, color, lineHeight } = obj;
     viewer.textStyle = { ...viewer.textStyle, family, size, bold, italic, underline, color, lineHeight };
   }
@@ -2179,34 +2260,42 @@ export function endEdit() {
 export function patchSelection(patch, { commitNow = true } = {}) {
   const items = selectionItems();
   if (!items.length) return Promise.resolve();
-  if (items.some(i => i.block && !i.block.corrupt)) return materializeSelection().then(() => applyPatch(patch, commitNow));
+  if (items.some(i => i.block && !i.block.corrupt)) return materializeSelection().then(items => { if (items.length) applyPatch(patch, commitNow); });
   applyPatch(patch, commitNow);
   return Promise.resolve();
 }
 
+let formatGesture = null;
+let restoringHistory = false;
+
 const TEXT_KEYS = new Set(['family', 'size', 'bold', 'italic', 'underline', 'color', 'align', 'dir', 'lineHeight', 'opacity']);
 
 function applyPatch(patch, commitIt) {
+  if (restoringHistory) return;
   const items = selectionItems().filter(i => i.obj);
   const several = items.length > 1;
   const pages = new Set();
+  const gestureKey = items.map(it => it.obj.id).join(',') + ':' + Object.keys(patch).join(',');
+  if (!commitIt && formatGesture?.key !== gestureKey) formatGesture = { key: gestureKey };
+  const group = formatGesture?.key === gestureKey ? formatGesture : null;
+  if (commitIt) formatGesture = null;
   for (const { obj: o, pageId } of items) {
     const pv = viewer.pageViews.get(pageId);
-    if (viewer.editing?.obj === o) viewer.editing.restyled = true;
     for (const [k, v] of Object.entries(patch)) {
       if (!several || k in o || (o.type === 'text' && TEXT_KEYS.has(k)) || k === 'opacity') o[k] = v;
     }
-    if (o.type === 'text') ensureStyleReady(o.family, o.bold, o.italic).then(() => reflowText(pv, o));
-    else if (o.type === 'shape' && o.text) ensureStyleReady(o.family, o.bold, o.italic).then(() => { growShapeToText(o); refreshObject(pv, o); });
+    if (o.type === 'text') ensureStyleReady(o.family, o.bold, o.italic).then(() => { if (findObject(o.id)?.obj === o) reflowText(pv, o); });
+    else if (o.type === 'shape' && o.text) ensureStyleReady(o.family, o.bold, o.italic).then(() => { if (findObject(o.id)?.obj === o) { growShapeToText(o); refreshObject(pv, o); } });
     refreshObject(pv, o);
     if (o.type === 'text') reflowText(pv, o);
     pages.add(pageId);
   }
-  if (commitIt && pages.size) commit({ pageIds: [...pages] });
+  if (viewer.editing) {
+    recordEdit(viewer.editing, group ? { type: 'format', gesture: group } : null);
+  } else if (pages.size) commit({ pageIds: [...pages] }, { group });
 }
 
-function reflowText(pv, o) {
-  const ed = viewer.editing && viewer.editing.obj === o ? viewer.editing : null;
+function reflowText(pv, o, ed = viewer.editing?.obj === o ? viewer.editing : null) {
   const oldW = o.w;
   syncTextSize(o);
   if (o.autoWidth) {
@@ -2221,16 +2310,11 @@ function reflowText(pv, o) {
   updateSelBox();
 }
 
-export function commitNow(pageId) {
-  const pages = new Set(selectionItems().map(i => i.pageId));
-  if (pageId) pages.add(pageId);
-  commit({ pageIds: [...pages] });
-}
-
 export async function deleteSelection() {
   if (viewer.editing) return;
   if (!selectionItems().length) return;
   const items = await materializeSelection({ includeUnreadable: true });
+  if (!items.length) return;
   const pages = new Set();
   for (const { obj, pageId } of items) {
     if (!obj) continue;
@@ -2465,8 +2549,11 @@ export async function removeImageBackground(obj, { strength = 40, enclosed = fal
   const baseId = obj.origAsset || obj.asset;
   const a = state.assets.get(baseId);
   if (!a) return null;
+  const originalAsset = obj.asset;
   const r = await removeBackground(a.bytes, a.mime, { strength, enclosed });
+  if (findObject(obj.id)?.obj !== obj || obj.asset !== originalAsset) return undefined;
   if (!r.bytes) return null;
+  endEdit();
   const id = addAsset(r.bytes, 'image/png', r.w, r.h);
   if (!obj.origAsset) obj.origAsset = obj.asset;
   obj.asset = id;
@@ -2531,19 +2618,55 @@ export async function selectAll() {
 // Keyboard
 // ---------------------------------------------------------------------------
 
-// Arrow-key nudges are committed as one undo step after a short pause.
-const nudge = { timer: 0, pages: new Set() };
+// Consecutive arrow-key nudges form one history step. Record the first
+// nudge immediately so undo, saving and tab switching see the current state.
+let nudgeTimer = 0;
+let nudgeGroup = null;
 export function flushNudge() {
-  if (!nudge.timer) return;
-  clearTimeout(nudge.timer);
-  nudge.timer = 0;
-  const pages = [...nudge.pages];
-  nudge.pages = new Set();
-  commit({ pageIds: pages });
+  clearTimeout(nudgeTimer);
+  nudgeTimer = 0;
+  nudgeGroup = null;
 }
 
-function undoNow() { if (viewer.editing) endEdit(); flushNudge(); undo(); }
-function redoNow() { if (viewer.editing) endEdit(); flushNudge(); redo(); }
+export function hasPendingEdit() {
+  const sess = viewer.editing;
+  return !!sess && editedContentChanged(sess) && (!sess.created || !!sess.fromNative || !!sess.obj.text.trim());
+}
+
+export function canUndoEdit() {
+  return !!viewer.editing?.history.canUndo || canUndo();
+}
+
+export function canRedoEdit() {
+  const sess = viewer.editing;
+  return sess ? sess.history.canRedo || (!editedContentChanged(sess) && canRedo()) : canRedo();
+}
+
+export function changeHistory(direction) {
+  flushNudge();
+  formatGesture = null;
+  restoringHistory = true;
+  try {
+    const sess = viewer.editing;
+    if (sess) {
+      recordEdit(sess);
+      const entry = sess.history.move(direction);
+      if (entry) {
+        restoreEdit(sess, entry);
+        return;
+      }
+      if (direction < 0 ? !canUndo() : !canRedoEdit()) return;
+      endEdit();
+    }
+    if (direction < 0 ? !canUndo() : !canRedo()) return;
+    // A focused number field can otherwise reapply its old value on blur.
+    if (document.activeElement?.closest('.contextbar, .menu.pop')) document.activeElement.blur();
+    if (direction < 0) undo(); else redo();
+  } finally {
+    restoringHistory = false;
+    hook('onHistoryRestored');
+  }
+}
 
 let pastePending = 0;
 
@@ -2551,15 +2674,21 @@ function onKeyDown(e) {
   const mod = e.ctrlKey || e.metaKey;
   const key = e.key && e.key.length === 1 ? e.key.toLowerCase() : e.key;
   const target = e.target;
-  if (target.closest && target.closest('dialog')) return;               // dialogs keep their own keys
-  if (viewer.editing && viewer.editing.el.contains(target)) return;     // the text being typed keeps its own undo and selection
+  if (e.defaultPrevented || e.isComposing || target.closest?.('dialog') || document.querySelector('dialog[open]')) return;
+  const direction = historyDirection(e);
+  // Number/slider controls mutate the document. Search and rename fields
+  // keep their own text undo, as do the fields in modal dialogs.
+  if (direction && state.pages.length && (!isEditable(target)
+      || viewer.editing?.el.contains(target) || target.matches?.('.contextbar input[type=number], .menu.pop input[type=number]'))) {
+    e.preventDefault();
+    changeHistory(direction);
+    return;
+  }
+  if (!key?.startsWith('Arrow')) flushNudge();
+  if (viewer.editing && viewer.editing.el.contains(target)) return;     // the active text field handles its remaining keys
   if (isEditable(target)) return;                                        // fields keep theirs
   if ((key === '?' || key === '\u061F') && !mod) { e.preventDefault(); hook('onShortcuts'); return; }
   if (!state.pages.length) return;
-
-  // Undo and redo work wherever the keyboard happens to be (toolbar buttons, sliders, the page).
-  if (mod && !e.shiftKey && key === 'z') { e.preventDefault(); undoNow(); return; }
-  if (mod && (key === 'y' || (e.shiftKey && key === 'z'))) { e.preventDefault(); redoNow(); return; }
 
   if (mod) {
     if (key === 'a') { e.preventDefault(); selectAll(); return; }
@@ -2626,10 +2755,11 @@ function onKeyDown(e) {
       if (key === 'ArrowLeft') o.x -= step; else if (key === 'ArrowRight') o.x += step;
       else if (key === 'ArrowUp') o.y -= step; else o.y += step;
       refreshObject(viewer.pageViews.get(it.pageId), o);
-      nudge.pages.add(it.pageId);
     }
-    clearTimeout(nudge.timer);
-    nudge.timer = setTimeout(flushNudge, 350);
+    nudgeGroup ||= {};
+    commit({ pageIds: [...new Set(items.map(it => it.pageId))] }, { group: nudgeGroup });
+    clearTimeout(nudgeTimer);
+    nudgeTimer = setTimeout(flushNudge, 350);
     return;
   }
   if (key === '+' || key === '=') { zoomBy(1.2); return; }
