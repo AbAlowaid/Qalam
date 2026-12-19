@@ -27,6 +27,44 @@ export const ONLINE_FEATURES = {
     ],
     library: () => t('The map library, Leaflet, is open source and bundled with Warraq, so it runs on your device.', 'مكتبة الخرائط Leaflet مفتوحة المصدر ومضمّنة مع وَرَّاق، فتعمل على جهازك.'),
   },
+  // Turns place names into coordinates. Each place you select is sent to the service as text, one at a time.
+  geocode: {
+    icon: 'pin',
+    name: () => t('Look up coordinates', 'البحث عن الإحداثيات'),
+    provider: 'OpenStreetMap Nominatim',
+    policy: 'https://osmfoundation.org/wiki/Privacy_Policy',
+    action: () => t('Allow and look up', 'السماح والبحث'),
+    intro: () => t('To find a latitude and longitude, Daftar asks OpenStreetMap’s search service (Nominatim) about each place name you select, one at a time and at a polite pace. Results are written into your sheet.', 'للعثور على خط العرض وخط الطول، يسأل دفتر خدمة البحث في OpenStreetMap (Nominatim) عن كل اسم مكان تحدده، واحداً تلو الآخر وبوتيرة هادئة. تُكتب النتائج في جدولك.'),
+    sends: () => [
+      t('The text of each place name you select, and nothing else from your sheet', 'نص كل اسم مكان تحدده، ولا شيء آخر من جدولك'),
+      t('Your IP address, as with any website you visit', 'عنوان IP الخاص بك، كأي موقع تزوره'),
+      t('This site’s address, without the page or file', 'عنوان هذا الموقع، دون الصفحة أو الملف'),
+    ],
+    stays: () => [
+      t('The rest of your spreadsheet, its values and its file name', 'بقية جدولك وقيمه واسم ملفه'),
+      t('Places you did not select', 'الأماكن التي لم تحددها'),
+    ],
+    library: () => t('Nothing is loaded from the network: the request is made by Daftar itself. At most 50 places are looked up at a time.', 'لا يُحمَّل شيء من الشبكة: يرسل دفتر الطلب بنفسه. يُبحث عن 50 مكاناً كحد أقصى في كل مرة.'),
+  },
+  // Currency conversion rates, saved on the device so they can be used offline afterwards.
+  rates: {
+    icon: 'currency',
+    name: () => t('Exchange rates', 'أسعار الصرف'),
+    provider: 'ExchangeRate-API',
+    policy: 'https://www.exchangerate-api.com/terms',
+    action: () => t('Allow and get rates', 'السماح وجلب الأسعار'),
+    intro: () => t('To fill a table of exchange rates, Daftar asks ExchangeRate-API’s free open service for the latest daily rates of one currency. The rates are then saved on your device, so you can insert them again offline.', 'لملء جدول أسعار الصرف، يطلب دفتر من خدمة ExchangeRate-API المفتوحة المجانية أحدث الأسعار اليومية لعملة واحدة. تُحفظ الأسعار بعد ذلك على جهازك، فيمكنك إدراجها مجدداً دون اتصال.'),
+    sends: () => [
+      t('The three-letter code of the currency you chose, such as SAR', 'رمز العملة المكوّن من ثلاثة أحرف الذي اخترته، مثل SAR'),
+      t('Your IP address, as with any website you visit', 'عنوان IP الخاص بك، كأي موقع تزوره'),
+      t('This site’s address, without the page or file', 'عنوان هذا الموقع، دون الصفحة أو الملف'),
+    ],
+    stays: () => [
+      t('Your spreadsheet, its values and its file name', 'جدولك وقيمه واسم ملفه'),
+      t('Which cells you insert the rates into', 'الخلايا التي تدرج فيها الأسعار'),
+    ],
+    library: () => t('Nothing is loaded from the network: the request is made by Daftar itself.', 'لا يُحمَّل شيء من الشبكة: يرسل دفتر الطلب بنفسه.'),
+  },
 };
 
 const read = id => { try { return localStorage.getItem(KEY(id)); } catch { return null; } };
@@ -52,7 +90,7 @@ export function requestConsent(id) {
       el('label', { class: 'consent-remember', for: 'consentRemember' }, remember, el('span', { text: t('Remember my choice on this device. You can withdraw it in Settings.', 'تذكّر اختياري على هذا الجهاز. يمكنك سحبه من الإعدادات.') })));
     dialog({
       icon: 'shield', title: t('Online feature: ', 'ميزة تحتاج الإنترنت: ') + f.name(), body,
-      buttons: [{ label: t('Cancel', 'إلغاء') }, { label: t('Allow and open', 'السماح والفتح'), primary: true, value: true, run: () => { if (remember.checked) grantConsent(id); } }],
+      buttons: [{ label: t('Cancel', 'إلغاء') }, { label: f.action ? f.action() : t('Allow and open', 'السماح والفتح'), primary: true, value: true, run: () => { if (remember.checked) grantConsent(id); } }],
       onClose: v => resolve(v === true),
     });
   });

@@ -39,7 +39,7 @@ html.boot body { visibility: hidden; }
 body { overscroll-behavior: none; }
 
 /* ---- shell ---- */
-.app { padding-inline: var(--sal) var(--sar); display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto auto minmax(0, 1fr) auto; height: 100dvh; background: var(--paper); position: relative; padding-inline: var(--sal) var(--sar); }
+.app { padding-inline: var(--sal) var(--sar); display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto auto minmax(0, 1fr) auto; height: var(--vvh, 100dvh); background: var(--paper); position: relative; padding-inline: var(--sal) var(--sar); }
 .app[data-view="home"] { grid-template-rows: auto minmax(0, 1fr); }
 .app[data-view="home"] > .menubar, .app[data-view="home"] > .tool-strip, .app[data-view="home"] > .fbar, .app[data-view="home"] > .work, .app[data-view="home"] > .sheetbar { display: none; }
 .app[data-view="editor"] > .home { display: none; }
@@ -381,6 +381,13 @@ html { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; }
 .map-sample { border-collapse: collapse; margin-top: 4px; font-size: 13px; } .map-sample th, .map-sample td { border: 1px solid var(--line); padding: 5px 12px; text-align: start; } .map-sample th { background: var(--paper-2); }
 .leaflet-container { font-family: var(--font); }
 @media (max-width: 600px) { .map-host { height: 55vh; } }
+
+/* Touch selection handles */
+.selhandle { position: absolute; width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 2px solid var(--accent); background: var(--paper); pointer-events: auto; touch-action: none; z-index: 5; box-shadow: var(--shadow-1, 0 1px 3px rgb(0 0 0 / .25)); }
+.selhandle::before { content: ""; position: absolute; inset: -9px; }
+.selhandle.fill { border-radius: 4px; background: var(--accent); border-color: var(--paper); }
+.selhandle[hidden] { display: none; }
+@media (pointer: fine) { .selhandle { display: none; } }
 
 /* Pivot table dialog */
 .pivot-form { display: grid; gap: 14px; }

@@ -46,6 +46,31 @@ export class Marks {
     }
     for (const b of have.values()) b.node.remove();
     this.btns = next;
+    this.layoutHandles();
+  }
+  // Touch screens have no Shift key and no fine pointer, so a selection carries two round handles to stretch it
+  // and a square one to fill. They only appear when the primary pointer is coarse and nothing is being typed.
+  layoutHandles() {
+    const app = this.app, g = app.grid; const rg = app.sel.last;
+    const want = !!rg && !app.editor.active && matchMedia('(pointer: coarse)').matches && !(rg.r1 === 0 && rg.r2 === MAXR - 1) && !(rg.c1 === 0 && rg.c2 === MAXC - 1);
+    if (!want) { if (this.handles) for (const h of Object.values(this.handles)) h.hidden = true; return; }
+    if (!this.handles) {
+      this.handles = {};
+      const mk = (kind, label) => { const b = el('button', { class: 'selhandle ' + kind, type: 'button', tabindex: -1, 'aria-label': label }); b.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse') return; app.beginHandleDrag(e, kind); }); this.root.append(b); return b; };
+      this.handles = { start: mk('start', t('Extend selection from the start', 'تمديد التحديد من البداية')), end: mk('end', t('Extend selection', 'تمديد التحديد')), fill: mk('fill', t('Fill', 'تعبئة')) };
+    }
+    this.handles.start.setAttribute('aria-label', t('Extend selection from the start', 'تمديد التحديد من البداية')); this.handles.end.setAttribute('aria-label', t('Extend selection', 'تمديد التحديد')); this.handles.fill.setAttribute('aria-label', t('Fill', 'تعبئة'));
+    const n = { r1: Math.min(rg.r1, rg.r2), c1: Math.min(rg.c1, rg.c2), r2: Math.max(rg.r1, rg.r2), c2: Math.max(rg.c1, rg.c2) };
+    const rr = g.rangeRect(n), b = g.contentBox(); const s = 18, half = s / 2;
+    const corner = { start: [g.rtl ? rr.x + rr.w : rr.x, rr.y], end: [g.rtl ? rr.x : rr.x + rr.w, rr.y + rr.h] };
+    // Just outside the corners, so they never sit on a filter button or a list arrow at the cell's edge.
+    const side = g.rtl ? -1 : 1;
+    const spots = { start: [corner.start[0] - side * 10, corner.start[1] - 10], end: [corner.end[0] + side * 10, corner.end[1] + 10], fill: [corner.end[0] + side * 34, corner.end[1] + 34] };
+    for (const [k, node] of Object.entries(this.handles)) {
+      const [x, y] = spots[k]; const left = x - half, top = y - half; const [cx, cy] = k === 'start' ? corner.start : corner.end; // visible while its corner is
+      node.hidden = cx < b.x - 2 || cx > b.x + b.w + 2 || cy < b.y - 2 || cy > b.y + b.h + 2;
+      node.style.left = left + 'px'; node.style.top = top + 'px';
+    }
   }
   openList(r, c, anchor, rule) {
     const app = this.app; const items = listItems(app, rule, app.sheet, r, c); if (!items.length) { app.toast(t('This list is empty.', 'القائمة فارغة.')); return; }

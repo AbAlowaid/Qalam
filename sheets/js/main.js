@@ -43,6 +43,7 @@ document.addEventListener('keydown', e => {
 }, true); window.daftar = app;
 registerCommands(app);
 app.objects = new ObjectsLayer(app); app.marks = new Marks(app);
+import('./viewport.js').then(m => m.bindKeyboard(app));
 document.addEventListener('daftar:geo', () => app.objects.refreshData());
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------
@@ -194,7 +195,7 @@ function menuDefs() {
     [t('Insert', 'إدراج'), () => [c('insertRowAbove'), c('insertRowBelow'), c('insertColLeft'), c('insertColRight'), { sep: true }, subI('chart', t('Chart', 'رسم بياني'), chartMenu()), c('sparkline'), c('sparklineClear'), c('picture'), c('streetMap'), c('link'), c('note'), { sep: true }, c('dropdown'), c('checkbox'), { sep: true }, c('insertFunction'), subI('sigma', t('Quick function', 'دالة سريعة'), ['sum', 'average', 'count', 'max', 'min'].map(c)), { sep: true }, c('today'), c('now'), c('addSheet')]],
     [t('Format', 'تنسيق'), () => [subI('hash', t('Number', 'الأرقام'), numberMenu()), subI('textColor', t('Text', 'النص'), [c('bold'), c('italic'), c('underline'), c('strike'), { sep: true }, c('fontSizeUp'), c('fontSizeDown')]), subI('alignLeft', t('Align', 'محاذاة'), [c('alignLeft'), c('alignCenter'), c('alignRight'), c('alignJustify'), c('alignAuto'), { sep: true }, c('vTop'), c('vMid'), c('vBottom'), { sep: true }, c('indentMore'), c('indentLess')]), c('wrap'), subI('merge', t('Merge cells', 'دمج الخلايا'), [c('mergeAll'), c('mergeRows'), c('mergeCols'), c('unmerge')]), c('rotate'), { sep: true }, c('conditional'), c('altColors'), { sep: true }, c('formatCells'), c('clearFormats')]],
     [t('Data', 'بيانات'), () => [c('sortAsc'), c('sortDesc'), c('sortRange'), { ...c('filter'), checked: !!app.sheet.filter }, c('clearFilters'), { sep: true }, c('pivot'), c('pivotRefresh'), { sep: true }, c('validation'), c('dedupe'), c('split'), c('trim'), { sep: true }, c('names'), { sep: true }, subI('insertRow', t('Rows and columns', 'الصفوف والأعمدة'), [c('hideRows'), c('showRows'), c('hideCols'), c('showCols'), { sep: true }, c('resizeCols'), c('resizeRows'), c('fitCols'), c('fitRows')])]],
-    [t('Tools', 'أدوات'), () => [c('spellNumbers'), c('hijriTool'), { sep: true }, c('recalc'), c('settings'), c('palette')]],
+    [t('Tools', 'أدوات'), () => [c('spellNumbers'), c('hijriTool'), c('rates'), c('geocode'), { sep: true }, c('recalc'), c('settings'), c('palette')]],
     [t('Help', 'مساعدة'), () => [c('shortcuts'), c('functions'), c('about')]],
   ];
 }

@@ -54,6 +54,9 @@ node tests/daftar-save.mjs
 node tests/daftar-pivot.mjs
 node tests/daftar-sparkline.mjs
 node tests/daftar-paste.mjs
+node tests/daftar-touch.mjs
+node tests/daftar-online.mjs
+node tests/viewport.mjs
 git diff --check
 ```
 

@@ -171,6 +171,8 @@ export function registerCommands(app) {
   C('sortRange', 'Sort range…', 'ترتيب النطاق…', () => D.sortDialog(app), { icon: 'sort' });
   C('sparkline', 'Sparkline…', 'مخطط مصغّر…', () => import('./sparkline.js').then(m => m.sparklineDialog(app)), { icon: 'sparkline' });
   C('sparklineClear', 'Remove sparklines', 'إزالة المخططات المصغّرة', () => import('./sparkline.js').then(m => m.removeSparklines(app.doc, app.sheet, app.ranges.map(normRange)) && app.grid.invalidate()), { icon: 'trash', enabled: () => app.sheet.sparks.length > 0 });
+  C('geocode', 'Look up coordinates…', 'البحث عن الإحداثيات…', () => import('./geo/geocode.js').then(m => m.geocodeSelection(app)), { icon: 'pin' });
+  C('rates', 'Exchange rates…', 'أسعار الصرف…', () => import('./rates.js').then(m => m.ratesDialog(app)), { icon: 'currency' });
   C('pivot', 'Pivot table…', 'جدول محوري…', () => import('./pivot.js').then(m => m.pivotDialog(app)), { icon: 'pivot' });
   C('pivotRefresh', 'Refresh pivot table', 'تحديث الجدول المحوري', () => import('./pivot.js').then(m => m.refreshPivot(app)), { icon: 'refresh', enabled: () => !!app.sheet.pivot });
   C('filter', 'Create a filter', 'إنشاء تصفية', () => {

@@ -2,7 +2,7 @@
 // Code, styles and pages: network first (so a new deploy shows up on the next open), cache when offline.
 // Fonts, libraries and icons rarely change: cache first.
 // PRECACHE lists the app shell; tests/pwa.mjs checks that it matches the files on disk.
-const VERSION = 'warraq-v17';
+const VERSION = 'warraq-v18';
 const PRECACHE = [
   "./",
   "index.html",
@@ -85,6 +85,7 @@ const PRECACHE = [
   "sheets/js/engine/xml.js",
   "sheets/js/files.js",
   "sheets/js/funcdocs.js",
+  "sheets/js/geo/geocode.js",
   "sheets/js/geo/match.js",
   "sheets/js/geo/streetmap.js",
   "sheets/js/geo/world.js",
@@ -98,6 +99,7 @@ const PRECACHE = [
   "sheets/js/objects.js",
   "sheets/js/pivot.js",
   "sheets/js/print.js",
+  "sheets/js/rates.js",
   "sheets/js/selection.js",
   "sheets/js/sparkline.js",
   "sheets/js/store.js",
@@ -106,6 +108,7 @@ const PRECACHE = [
   "sheets/js/ui-kit.js",
   "sheets/js/util.js",
   "sheets/js/validation.js",
+  "sheets/js/viewport.js",
   "vendor/bidi.min.mjs",
   "vendor/fontkit.umd.min.js",
   "vendor/jszip.min.js",

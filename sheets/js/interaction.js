@@ -82,7 +82,11 @@ export function bindInteraction(app) {
   });
 
   cv.addEventListener('pointermove', e => {
-    if (!drag || e.pointerType === 'touch') return; const p = pos(e);
+    if (!drag || (e.pointerType === 'touch' && !drag.handle)) return; const p = pos(e);
+    if (drag.handle) { // aim from the handle's own corner (the handle sits just outside it); a press that barely moves is a tap
+      if (!drag.moved && Math.hypot(p.x - drag.px, p.y - drag.py) < 6) return; drag.moved = true;
+      p.x = drag.ox + (p.x - drag.px); p.y = drag.oy + (p.y - drag.py);
+    }
     switch (drag.kind) {
       case 'select': { const c = autoScroll(p); sel.extendTo(c.r, c.c); break; }
       case 'point': { const c = autoScroll(p); const a = drag.anchor; app.editor.point({ r1: Math.min(a.r, c.r), c1: Math.min(a.c, c.c), r2: Math.max(a.r, c.r), c2: Math.max(a.c, c.c) }, app.sheet, false); break; }
@@ -107,6 +111,9 @@ export function bindInteraction(app) {
   });
   const endDrag = e => {
     if (!drag || drag.kind === 'touch') return; const d = drag; drag = null; g.dragPreview = null;
+    if (d.handle && !d.moved) { // a handle that was only tapped passes the tap to the cell beneath it
+      const q = pos(e), h = g.hit(q.x, q.y); if (h && app.commitActive()) applyTap(h, performance.now()); g.invalidate(); app.emit('selection'); return;
+    }
     if (d.kind === 'colResize') { const sizes = d.cols.map(c => g.sheet.colSize.get(c)); d.cols.forEach((c, i) => g.sheet.colSize.set(c, d.sizes[i])); for (let i = 0; i < d.cols.length; i++) app.doc.setSizes(g.sheet, 'col', [d.cols[i]], sizes[i]); app.hideSizeTip(); }
     else if (d.kind === 'rowResize') { const sizes = d.rows.map(r => g.sheet.rowSize.get(r)); d.rows.forEach((r, i) => g.sheet.rowSize.set(r, d.sizes[i])); for (let i = 0; i < d.rows.length; i++) { app.doc.setSizes(g.sheet, 'row', [d.rows[i]], sizes[i]); g.sheet.rowManual = g.sheet.rowManual || new Set(); g.sheet.rowManual.add(d.rows[i]); } app.hideSizeTip(); }
     else if (d.kind === 'fill' && d.dir && d.dst) { app.doc.fillRange(g.sheet, d.src, d.dst, d.dir, { copyOnly: e && e.altKey }); sel.set([d.dst], { r: d.src.r1, c: d.src.c1 }); }
@@ -143,6 +150,20 @@ export function bindInteraction(app) {
     if (g.rtl) dx = -dx; g.scrollBy(dx, dy);
   }, { passive: false });
 
+  // Selection handles (touch): stretch the selection from either corner, or drag the fill handle.
+  app.beginHandleDrag = (e, kind) => {
+    const rg = sel.last; if (!rg) return; e.preventDefault(); e.stopPropagation();
+    if (!app.commitActive()) return;
+    const n = { r1: Math.min(rg.r1, rg.r2), c1: Math.min(rg.c1, rg.c2), r2: Math.max(rg.r1, rg.r2), c2: Math.max(rg.c1, rg.c2) };
+    const rr = g.rangeRect(n), p0 = pos(e), inset = 5, side = g.rtl ? -1 : 1;
+    const end = [g.rtl ? rr.x + inset : rr.x + rr.w - inset, rr.y + rr.h - inset], start = [g.rtl ? rr.x + rr.w - inset : rr.x + inset, rr.y + inset];
+    cv.setPointerCapture(e.pointerId);
+    const base = { handle: true, px: p0.x, py: p0.y };
+    if (kind === 'fill') drag = { ...base, kind: 'fill', src: n, dir: null, ox: end[0], oy: end[1] };
+    else if (kind === 'start') { sel.set([n], g.sel.active, { r: n.r2, c: n.c2 }, { r: n.r1, c: n.c1 }); drag = { ...base, kind: 'select', ox: start[0], oy: start[1] }; }
+    else { sel.set([n], g.sel.active, { r: n.r1, c: n.c1 }, { r: n.r2, c: n.c2 }); drag = { ...base, kind: 'select', ox: end[0], oy: end[1] }; }
+    void side;
+  };
   // ---- touch: drag to scroll with momentum, tap to select, double tap to edit, pinch to zoom -----------------------------------------
   const touches = new Map(); let pinch = null, fling = null;
   app.panOrTap = (e, tap) => {
@@ -173,10 +194,18 @@ export function bindInteraction(app) {
     drag.v.push({ x: e.clientX, y: e.clientY, t: now });
     while (drag.v.length > 2 && now - drag.v[0].t > 100) drag.v.shift();
   }
+  // A tap on a cell selects it; a second tap on the same cell soon after edits it. Headers select their line.
+  function applyTap(h, now) {
+    if (h.type === 'cell') {
+      const same = lastTapCell && lastTapCell.r === h.r && lastTapCell.c === h.c;
+      if (same && now - lastTap < 450) { app.startEdit(h.r, h.c, { mode: 'edit' }); lastTap = 0; return; }
+      sel.click(h.r, h.c); lastTap = now; lastTapCell = { r: h.r, c: h.c };
+    } else if (h.type === 'colHeader') sel.cols(h.c, h.c); else if (h.type === 'rowHeader') sel.rows(h.r, h.r); else if (h.type === 'corner') sel.all();
+  }
   function touchEnd(e) {
     if (e.pointerType !== 'touch') return; touches.delete(e.pointerId); if (touches.size < 2) pinch = null;
     if (touches.size) return;
-    const d = drag; drag = null; if (!d || d.kind !== 'touch' || d.id !== e.pointerId) return;
+    const d = drag; if (!d || d.kind !== 'touch' || d.id !== e.pointerId) return; drag = null;
     if (e.type === 'pointercancel') return;
     if (d.moved && d.base != null) {
       const col = d.h.type === 'colResize';
@@ -207,11 +236,7 @@ export function bindInteraction(app) {
         setTimeout(cleanup, 450);
         return h.tap();
       }
-      if (h.type === 'cell') {
-        const same = lastTapCell && lastTapCell.r === h.r && lastTapCell.c === h.c;
-        if (same && now - lastTap < 450) { app.startEdit(h.r, h.c, { mode: 'edit' }); lastTap = 0; return; }
-        sel.click(h.r, h.c); lastTap = now; lastTapCell = { r: h.r, c: h.c };
-      } else if (h.type === 'colHeader') sel.cols(h.c, h.c); else if (h.type === 'rowHeader') sel.rows(h.r, h.r); else if (h.type === 'corner') sel.all();
+      applyTap(h, now);
       return;
     }
     const a = d.v[0], b = d.v.at(-1), sheet = g.sheet;
