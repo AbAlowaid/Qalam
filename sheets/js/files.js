@@ -23,7 +23,7 @@ export function pickAndOpen(app) {
 export function docFromMatrix(rows, name) {
   const doc = new Doc(); const sh = doc.wb.sheets[0]; if (name) sh.name = name.slice(0, 31) || 'Sheet1';
   const h = Math.min(rows.length, MAXR);
-  for (let r = 0; r < h; r++) { const row = rows[r]; for (let c = 0; c < row.length && c < MAXC; c++) { const txt = row[c]; if (txt === '' || txt === undefined) continue; const p = doc.parseInput(txt); const cell = {}; if (p.f !== undefined && txt[0] === '=') { cell.f = p.f; cell.v = null; } else cell.v = p.v !== undefined ? p.v : txt; if (p.nf) cell.s = doc.wb.styles.patch(0, { nf: p.nf }); sh.cells.set(r * MAXC + c, cell); if (r > sh.ext.r) sh.ext.r = r; if (c > sh.ext.c) sh.ext.c = c; } }
+  for (let r = 0; r < h; r++) { const row = rows[r]; for (let c = 0; c < row.length && c < MAXC; c++) { const txt = row[c]; if (txt === '' || txt === undefined) continue; const p = /^0[0-9]+$|^[+-]?[0-9]{16,}$/.test(txt) ? { v: txt } : doc.parseInput(txt); const cell = {}; if (p.f !== undefined && txt[0] === '=') { cell.f = p.f; cell.v = null; } else cell.v = p.v !== undefined ? p.v : txt; if (p.nf) cell.s = doc.wb.styles.patch(0, { nf: p.nf }); sh.cells.set(r * MAXC + c, cell); if (r > sh.ext.r) sh.ext.r = r; if (c > sh.ext.c) sh.ext.c = c; } }
   doc.calc.rebuild(); doc.calc.recalc([], true); return doc;
 }
 
@@ -38,7 +38,8 @@ export async function importFile(app, file) {
     else if (ext === 'json') { doc = fromJSON(JSON.parse(decodeBytes(bytes)).data || JSON.parse(decodeBytes(bytes))); }
     else if (ext === 'xls' || ext === 'ods' || ext === 'numbers') { busy.remove(); toast(t('This older format can\'t be opened here. Save it as .xlsx or .csv first.', 'لا يمكن فتح هذه الصيغة القديمة هنا. احفظها بصيغة .xlsx أو .csv أولاً.'), { kind: 'bad', ms: 6000 }); return false; }
     else { busy.remove(); toast(t('Daftar opens .xlsx, .csv and .tsv files.', 'يفتح دفتر ملفات ‏.xlsx و‏.csv و‏.tsv.'), { kind: 'bad' }); return false; }
-    busy.remove(); doc.wb.props.title = name; app.loadDocument(doc, { id: newId(), name, created: Date.now() }); app.meta.saved = false; app.persist();
+    busy.remove(); if (!await app.prepareSwitch()) return false;
+    doc.wb.props.title = name; app.loadDocument(doc, { id: newId(), name, created: Date.now() }); app.meta.saved = false; app.persist();
     app.showEditor && app.showEditor(); toast(t('Opened ' + name, 'تم فتح ' + name), { ms: 1800 }); return true;
   } catch (err) {
     busy.remove(); console.error(err);
@@ -53,21 +54,25 @@ async function fitColumns(app, doc) {
 
 const fname = app => (app.meta.name || t('Untitled spreadsheet', 'جدول بلا عنوان'));
 export async function exportXlsx(app) {
-  app.commitActive();
+  if (!app.commitActive()) return;
   try { const bytes = await writeXlsx(app.doc, need()); download(fname(app) + '.xlsx', new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); toast(t('Downloaded ' + fname(app) + '.xlsx', 'تم تنزيل ' + fname(app) + '.xlsx'), { ms: 2200 }); }
   catch (e) { console.error(e); toast(t('Could not create the Excel file.', 'تعذّر إنشاء ملف Excel.'), { kind: 'bad' }); }
 }
 export function exportCsv(app, delim) {
-  app.commitActive(); const text = toCsv(app.doc, app.sheet, { delimiter: delim, formatted: true });
+  if (!app.commitActive()) return; const text = toCsv(app.doc, app.sheet, { delimiter: delim, formatted: true });
   download(fname(app) + (delim === '\t' ? '.tsv' : '.csv'), new Blob([text], { type: 'text/csv;charset=utf-8' })); toast(t('Downloaded this sheet.', 'تم تنزيل هذه الورقة.'), { ms: 2200 });
 }
-export function exportBackup(app) { app.commitActive(); app.grid.saveSel(); download(fname(app) + '.daftar.json', new Blob([JSON.stringify({ app: 'daftar', version: 1, name: fname(app), data: toJSON(app.doc) })], { type: 'application/json' })); }
+export function exportBackup(app) { if (!app.commitActive()) return; app.grid.saveSel(); download(fname(app) + '.daftar.json', new Blob([JSON.stringify({ app: 'daftar', version: 1, name: fname(app), data: toJSON(app.doc) })], { type: 'application/json' })); }
 export async function makeCopy(app) {
-  app.commitActive(); await app.persist(); const id = newId(); app.grid.saveSel();
+  if (!await app.prepareSwitch()) return; const id = newId(); app.grid.saveSel();
   const rec = { id, name: t('Copy of ', 'نسخة من ') + fname(app), created: Date.now(), updated: Date.now(), sheets: app.wb.sheets.length, cells: 0, data: toJSON(app.doc) };
-  await saveDoc(rec); await app.openStored(id); toast(t('Made a copy.', 'تم إنشاء نسخة.'), { ms: 1800 });
+  if (!await saveDoc(rec)) return toast(t('Could not save the copy.', 'تعذّر حفظ النسخة.'), { kind: 'bad' });
+  await app.openStoredAndShow(id); toast(t('Made a copy.', 'تم إنشاء نسخة.'), { ms: 1800 });
 }
-export async function deleteCurrent(app) { await deleteDoc(app.meta.id); app.meta.saved = true; app.goHome(); }
+export async function deleteCurrent(app) { if (!app.commitActive()) return;
+  if (!await deleteDoc(app.meta.id)) return toast(t('Could not delete.', 'تعذّر الحذف.'), { kind: 'bad' });
+  app.meta.saved = true;
+  app.goHome(); }
 
 export function pickPicture(app) {
   const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';

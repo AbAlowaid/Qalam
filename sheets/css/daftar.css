@@ -241,3 +241,46 @@ table.info { border-collapse: collapse; width: 100%; } table.info th { text-alig
   table.pt { border-collapse: collapse; table-layout: fixed; } table.pt td, table.pt th { padding: 0 4px; overflow: hidden; } table.pt.grid td { border: 0.5px solid #bbb; } table.pt th { background: #eee; font: 500 8pt sans-serif; border: 0.5px solid #bbb; text-align: center; }
   table.pt tr { break-inside: avoid; } thead { display: table-header-group; }
 }
+
+/* Start screen */
+.w-side .w-list { background: var(--raised); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.w-side li:last-child { border: 0; }
+.w-side .template { padding-block: 13px; padding-inline-start: 58px; }
+.template .template-icon { display: grid; place-items: center; position: absolute; inset-inline-start: 16px; inset-block: 0; color: var(--accent); }
+.w-recent { display: grid; grid-template-columns: 1fr minmax(0, 250px); gap: 12px; align-items: center; }
+.w-recent h2 { margin: 0; }
+.w-recent :is(ul,p) { grid-column: 1/-1; }
+.w-recent input { width: 100%; min-width: 0; }
+.w-row b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.w-row[hidden] { display: none; }
+@media (max-width: 600px) {
+  .w-recent { grid-template-columns: minmax(0,1fr); }
+  .w-side .template { padding-inline-start: 46px; }
+  .template .template-icon { inset-inline-start: 12px; }
+}
+/* Keep desktop shortcuts reachable on touch screens via the command search. */
+@media (max-width: 640px) {
+  .app[data-view="editor"] .top { gap: 2px; padding-inline: 6px; }
+  .app[data-view="editor"] .top :is(.theme-btn,.lang-btn,.grow) { display: none; }
+  .app[data-view="editor"] .top .doc-name { flex: 1; min-width: 0; padding-inline: 4px; }
+  .top .split > .btn:first-child { padding-inline: 10px; }
+  .top .save-state { padding-inline: 2px; }
+  .top .tool-label { padding-inline: 4px; margin-inline-end: 0; }
+  .toolbar, .menubar { scrollbar-width: thin; }
+  .toolbar::-webkit-scrollbar, .menubar::-webkit-scrollbar { display: block; height: 3px; }
+  .toolbar::-webkit-scrollbar-thumb, .menubar::-webkit-scrollbar-thumb { background: var(--line-strong); }
+  .tb-group:first-child { position: sticky; inset-inline-start: 0; z-index: 1; background: var(--paper); border-inline-end: 1px solid var(--line); }
+  .tb-group:first-child .tb:nth-child(n+3) { display: none; }
+  .sheetbar { padding-inline: 4px; }
+  .zoom-ctl .btn { width: 28px; }
+}
+.top .compact-menu, .edit-actions { display: none; }
+.fbar.editing .edit-actions { display: flex; align-items: center; }
+#applyCell { color: var(--accent); }
+#cancelCell { color: var(--bad); }
+@media (max-width: 640px) {
+  .app[data-view="editor"] .compact-menu { display: inline-flex; }
+  .app[data-view="editor"] .cmd-btn, .fbar.editing .namebox { display: none; }
+  .fbar.editing .edit-actions { min-width: 84px; }
+  .fbar .ce-input, .fbar .ce-under, .doc-name { font-size: 16px; }
+}

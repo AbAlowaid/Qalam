@@ -36,7 +36,7 @@ export function bindInteraction(app) {
       const ta = ed.edit.fromBar ? ed.bar : ed.ta;
       if (ed.isFormula && ed.expectsRef(ta)) { e.preventDefault(); const rg = { r1: h.r, c1: h.c, r2: h.r, c2: h.c }; ed.point(rg, app.sheet, true); drag = { kind: 'point', anchor: { r: h.r, c: h.c } }; return; }
       if (!ed.commit({ move: null })) { e.preventDefault(); return; }
-    } else if (ed.active) ed.commit({ move: null });
+    } else if (ed.active && !ed.commit({ move: null })) return;
     g.focus({ preventScroll: true }); e.preventDefault();
     if (h.type === 'corner') { sel.all(); return; }
     if (h.type === 'colResize') {
@@ -97,7 +97,7 @@ export function bindInteraction(app) {
     }
   });
   const endDrag = e => {
-    if (!drag) return; const d = drag; drag = null; g.dragPreview = null;
+    if (!drag || drag.kind === 'touch') return; const d = drag; drag = null; g.dragPreview = null;
     if (d.kind === 'colResize') { const sizes = d.cols.map(c => g.sheet.colSize.get(c)); d.cols.forEach((c, i) => g.sheet.colSize.set(c, d.sizes[i])); for (let i = 0; i < d.cols.length; i++) app.doc.setSizes(g.sheet, 'col', [d.cols[i]], sizes[i]); app.hideSizeTip(); }
     else if (d.kind === 'rowResize') { const sizes = d.rows.map(r => g.sheet.rowSize.get(r)); d.rows.forEach((r, i) => g.sheet.rowSize.set(r, d.sizes[i])); for (let i = 0; i < d.rows.length; i++) { app.doc.setSizes(g.sheet, 'row', [d.rows[i]], sizes[i]); g.sheet.rowManual = g.sheet.rowManual || new Set(); g.sheet.rowManual.add(d.rows[i]); } app.hideSizeTip(); }
     else if (d.kind === 'fill' && d.dir && d.dst) { app.doc.fillRange(g.sheet, d.src, d.dst, d.dir, { copyOnly: e && e.altKey }); sel.set([d.dst], { r: d.src.r1, c: d.src.c1 }); }
@@ -135,10 +135,15 @@ export function bindInteraction(app) {
   function touchStart(e, p, h) {
     cv.setPointerCapture(e.pointerId); touches.set(e.pointerId, { x: e.clientX, y: e.clientY, t: performance.now() });
     if (fling) { cancelAnimationFrame(fling); fling = null; }
-    if (touches.size === 2) { const [a, b] = [...touches.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), z: g.z }; drag = { kind: 'touch' }; return; }
+    if (touches.size > 2) return;
+    if (touches.size === 2) { const [a, b] = [...touches.values()]; pinch = { d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), z: g.z }; drag = { kind: 'touch', moved: true }; return; }
     drag = { kind: 'touch', sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, moved: false, h, v: [], id: e.pointerId, t0: performance.now() };
-    cv.addEventListener('pointermove', touchMove); cv.addEventListener('pointerup', touchEnd); cv.addEventListener('pointercancel', touchEnd);
+    if (h.type === 'colResize') drag.base = g.sheet.colSize.get(h.c);
+    if (h.type === 'rowResize') drag.base = g.sheet.rowSize.get(h.r);
   }
+  cv.addEventListener('pointermove', touchMove);
+  cv.addEventListener('pointerup', touchEnd);
+  cv.addEventListener('pointercancel', touchEnd);
   function touchMove(e) {
     if (e.pointerType !== 'touch') return; const t0 = touches.get(e.pointerId); if (!t0) return; t0.x = e.clientX; t0.y = e.clientY;
     if (pinch && touches.size === 2) { const [a, b] = [...touches.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); app.setZoom(clamp(pinch.z * d / pinch.d, 0.4, 3)); return; }
@@ -149,11 +154,23 @@ export function bindInteraction(app) {
   }
   function touchEnd(e) {
     if (e.pointerType !== 'touch') return; touches.delete(e.pointerId); if (touches.size < 2) pinch = null;
-    cv.removeEventListener('pointermove', touchMove); cv.removeEventListener('pointerup', touchEnd); cv.removeEventListener('pointercancel', touchEnd);
+    if (touches.size) return;
     const d = drag; drag = null; if (!d || d.kind !== 'touch' || d.id !== e.pointerId) return;
+    if (e.type === 'pointercancel') return;
+    if (d.moved && d.base != null) {
+      const col = d.h.type === 'colResize';
+      const delta = col ? (e.clientX - d.sx) * (g.rtl ? -1 : 1) : e.clientY - d.sy;
+      if (Math.abs(delta) >= 8) app.doc.setSizes(g.sheet, col ? 'col' : 'row', [col ? d.h.c : d.h.r], Math.max(12, Math.round(d.base + delta / g.z)));
+      return;
+    }
     if (!d.moved) { // tap
       const h = d.h; const now = performance.now();
-      if (app.editor.active) app.editor.commit({ move: null });
+      const ed = app.editor;
+      if (h.type === 'cell' && ed.active && ed.isFormula && ed.expectsRef(ed.edit.fromBar ? ed.bar : ed.ta)) {
+        ed.point({ r1: h.r, c1: h.c, r2: h.r, c2: h.c }, app.sheet, true);
+        return;
+      }
+      if (!app.commitActive()) return;
       if (h.type === 'cell') {
         const same = lastTapCell && lastTapCell.r === h.r && lastTapCell.c === h.c;
         if (same && now - lastTap < 450) { app.startEdit(h.r, h.c, { mode: 'edit' }); lastTap = 0; return; }
@@ -172,12 +189,17 @@ export function bindInteraction(app) {
   // ---- context menu -----------------------------------------------------------------------------------------------------------------
   host.addEventListener('contextmenu', e => { e.preventDefault(); app.openContextMenu(e.clientX, e.clientY, app.pendingContext); });
   let pressTimer = null;
-  cv.addEventListener('pointerdown', e => { if (e.pointerType !== 'touch') return; clearTimeout(pressTimer); pressTimer = setTimeout(() => { if (drag && drag.kind === 'touch' && !drag.moved) { navigator.vibrate && navigator.vibrate(8); app.openContextMenu(e.clientX, e.clientY, g.hit(pos(e).x, pos(e).y)); drag.moved = true; } }, 520); });
+  cv.addEventListener('pointerdown', e => { if (e.pointerType !== 'touch') return; clearTimeout(pressTimer); pressTimer = setTimeout(() => { if (drag && drag.kind === 'touch' && !drag.moved) { navigator.vibrate && navigator.vibrate(8); const hit = g.hit(pos(e).x, pos(e).y);
+      if (hit?.type === 'cell' && !inSelection(hit.r, hit.c)) sel.click(hit.r, hit.c);
+      app.openContextMenu(e.clientX, e.clientY, hit);
+      drag.moved = true; } }, 520); });
   cv.addEventListener('pointerup', () => clearTimeout(pressTimer)); cv.addEventListener('pointermove', () => { if (drag && drag.moved) clearTimeout(pressTimer); });
 
   // ---- keyboard ---------------------------------------------------------------------------------------------------------------------
   document.addEventListener('keydown', e => {
-    if (e.defaultPrevented) return;
+    if (e.defaultPrevented || e.isComposing || app.dom.app.dataset.view !== 'editor') return;
+    if (app.objects?.selected && /^(Arrow|Delete|Backspace|Escape)/.test(e.key)) return;
+    if (e.target.closest?.('button') && ['Enter', ' '].includes(e.key)) return;
     const tag = (document.activeElement && document.activeElement.tagName) || ''; const inField = /INPUT|TEXTAREA|SELECT/.test(tag) || (document.activeElement && document.activeElement.isContentEditable);
     if (document.querySelector('.veil')) return; // a dialog is open
     const mod = e.ctrlKey || e.metaKey; const k = e.key; const ed = app.editor;
@@ -212,7 +234,7 @@ export function bindInteraction(app) {
   document.addEventListener('copy', e => { if (inEditor()) return; if (!document.querySelector('.veil') && app.copySelection(false, e)) { /* handled */ } });
   document.addEventListener('cut', e => { if (inEditor()) return; if (!document.querySelector('.veil') && app.copySelection(true, e)) { /* handled */ } });
   document.addEventListener('paste', e => { if (inEditor() || document.querySelector('.veil')) return; e.preventDefault(); app.pasteEvent(e); });
-  const inEditor = () => { const a = document.activeElement; return a && (a === app.editor.ta || a === app.editor.bar || (/INPUT|TEXTAREA/.test(a.tagName) && a !== g.catcher)); };
+  const inEditor = () => { if (app.dom.app.dataset.view !== 'editor') return true; const a = document.activeElement; return a && (a === app.editor.ta || a === app.editor.bar || (/INPUT|TEXTAREA/.test(a.tagName) && a !== g.catcher)); };
 
   return { cancelDrag: () => { drag = null; } };
 }

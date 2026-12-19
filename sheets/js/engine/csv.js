@@ -35,13 +35,12 @@ export function parseCsv(text, delimiter) {
     }
     if (ch === '"' && field === '') { q = true; i++; continue; }
     if (ch === d) { row.push(field); field = ''; i++; continue; }
-    if (ch === '\r') { i++; continue; }
-    if (ch === '\n') { row.push(field); rows.push(row); row = []; field = ''; i++; continue; }
+    if (ch === '\r' && text[i + 1] === '\n') { i++; continue; }
+    if (ch === '\n' || ch === '\r') { row.push(field); rows.push(row); row = []; field = ''; i++; continue; }
     field += ch; i++;
   }
   if (field !== '' || row.length) { row.push(field); rows.push(row); }
-  const w = Math.min(MAXC, Math.max(0, ...rows.map(r => r.length)));
-  for (const r of rows) if (r.length > w) r.length = w;
+  for (const r of rows) if (r.length > MAXC) r.length = MAXC;
   return { rows, delimiter: d };
 }
 

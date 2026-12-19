@@ -15,13 +15,14 @@
     })();
   </script>
   <title>Warraq</title>
-  <meta name="description" content="Warraq (وَرَّاق) is a set of editors for PDF files, spreadsheets, documents and slides, built for Arabic and English. Files stay on your device.">
+  <meta name="description" content="Warraq (وَرَّاق) is a set of editors for PDF files, spreadsheets and office files, built for Arabic and English. Files stay on your device.">
   <meta name="color-scheme" content="light dark">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/warraq.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="css/warraq.css">
   <link rel="stylesheet" href="css/platform.css">
+  <link rel="stylesheet" href="css/landing.css">
   <script type="module" src="js/platform.js"></script>
 </head>
 <body>
@@ -37,8 +38,13 @@
 
   <main>
     <section class="intro">
-      <h1 class="hero-h"><span data-i="h1a">Office tools for</span> <em data-i="h1b">Arabic &amp; English.</em></h1>
-      <p data-i="lede">Edit PDFs, work with spreadsheets, write documents and build slides, right in your browser.</p>
+      <div><h1 class="hero-h"><span data-i="h1a">Office tools for</span> <em data-i="h1b">Arabic &amp; English.</em></h1>
+      <p data-i="lede">Edit PDFs and spreadsheets on your device.</p></div>
+      <div id="dropArea"><button class="btn primary big" id="openFile" type="button"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M10 13V2m-4 4 4-4 4 4M3 12v5h14v-5"/></svg><span data-i="open">Open a file</span></button>
+        <span data-i="drop"></span><small dir="ltr">PDF · DOCX · PPTX · XLSX · CSV · TSV</small>
+        <input hidden type="file" id="picker" accept=".pdf,.docx,.pptx,.xlsx,.xlsm,.csv,.tsv,.daftar.json,.txt,.png,.jpg,.jpeg,.webp">
+        <span id="openError" role="alert"></span>
+      </div>
     </section>
 
     <section class="tools" id="tools" aria-labelledby="toolsH">
@@ -46,11 +52,6 @@
       <ul class="cards" id="toolRow"></ul>
     </section>
 
-    <section class="facts" aria-label="About Warraq">
-      <div><h3 data-i="f1h">Arabic comes first</h3><p data-i="f1p">Right-to-left layout, correct letter shaping, mixed Arabic and English text, Arabic-Indic digits and Hijri dates work in every tool.</p></div>
-      <div><h3 data-i="f2h">One look, one set of settings</h3><p data-i="f2p">Every tool shares the same fonts, language and light or dark theme. Only its colour tells it apart.</p></div>
-      <div><h3 data-i="f3h">Your files stay with you</h3><p data-i="f3p">Files are opened, edited and saved in your browser. Nothing is uploaded and no account is needed.</p></div>
-    </section>
   </main>
 
   <footer class="foot">

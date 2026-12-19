@@ -1,3 +1,4 @@
+import { followPreferences } from "./preferences.js";
 // Warraq home: language and theme (shared with every tool) and the list of tools.
 const get = k => { try { return localStorage.getItem(k); } catch { return null; } };
 const set = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
@@ -15,15 +16,13 @@ const svg = (d, s = 20) => `<svg class="ic" viewBox="0 0 20 20" width="${s}" hei
 const STR = {
   skip: ['Skip to the tools', 'انتقل إلى الأدوات'],
   h1a: ['Office tools for', 'أدوات مكتبية'], h1b: ['Arabic & English.', 'للعربية والإنجليزية.'],
-  lede: ['Edit PDFs, work with spreadsheets, write documents and build slides, right in your browser.', 'حرّر ملفات PDF، واعمل على الجداول، واكتب المستندات، وأنشئ العروض، داخل متصفحك مباشرة.'],
+  lede: ['Edit PDFs and spreadsheets on your device. No account required.', 'حرّر ملفات PDF وجداول البيانات على جهازك دون إنشاء حساب.'],
+  open: ['Open a file', 'فتح ملف'], drop: ['or drop it here', 'أو أفلت الملف هنا'],
   toolsH: ['Tools', 'الأدوات'],
-  f1h: ['Arabic comes first', 'العربية أولاً'], f1p: ['Right-to-left layout, correct letter shaping, mixed Arabic and English text, Arabic-Indic digits and Hijri dates work in every tool.', 'التخطيط من اليمين إلى اليسار، وتشكيل الحروف الصحيح، والنص المختلط، والأرقام العربية، والتاريخ الهجري، تعمل في كل أداة.'],
-  f2h: ['One look, one set of settings', 'مظهر واحد وإعدادات واحدة'], f2p: ['Every tool shares the same fonts, language and light or dark theme. Only its colour tells it apart.', 'تشترك كل الأدوات في الخطوط واللغة والمظهر الفاتح أو الداكن، ويميّزها لونها فقط.'],
-  f3h: ['Your files stay with you', 'ملفاتك تبقى معك'], f3p: ['Files are opened, edited and saved in your browser. Nothing is uploaded and no account is needed.', 'تُفتح الملفات وتُحرَّر وتُحفظ داخل متصفحك. لا شيء يُرفع ولا حاجة إلى حساب.'],
 };
 const TOOLS = [
-  { id: 'qalam', ar: 'قلم', en: 'Qalam', role: ['PDF editor', 'محرر PDF'], color: ['#BF3B24', '#F07456'], href: 'pdf/', desc: ['Edit text in place, fill forms, sign, annotate and merge pages. Also opens Word, PowerPoint and Excel files as pages.', 'حرّر النص في مكانه، واملأ النماذج، ووقّع، وعلّق، وادمج الصفحات. ويفتح أيضاً ملفات Word وPowerPoint وExcel كصفحات.'] },
-  { id: 'daftar', ar: 'دفتر', en: 'Daftar', role: ['Spreadsheets', 'جداول البيانات'], color: ['#1B7A53', '#4CC38A'], href: 'sheets/', desc: ['Formulas, charts, filters and Excel files. Right-to-left sheets, Hijri dates and amounts written in words.', 'الصيغ والرسوم والتصفية وملفات Excel. أوراق من اليمين إلى اليسار، وتاريخ هجري، ومبالغ مكتوبة بالحروف.'] },
+  { id: 'qalam', ar: 'قلم', en: 'Qalam', role: ['PDF editor', 'محرر PDF'], color: ['#BF3B24', '#F07456'], href: 'pdf/', desc: ['Edit text, fill forms, sign and rearrange pages.', 'حرّر النصوص، واملأ النماذج، ووقّع ورتّب الصفحات.'] },
+  { id: 'daftar', ar: 'دفتر', en: 'Daftar', role: ['Spreadsheets', 'جداول البيانات'], color: ['#1B7A53', '#4CC38A'], href: 'sheets/', desc: ['Work with Excel files, formulas, filters and charts.', 'اعمل على ملفات Excel والصيغ والفلاتر والرسوم البيانية.'] },
   { id: 'midad', ar: 'مداد', en: 'Midad', role: ['Documents', 'المستندات'], color: ['#2D5FA8', '#7FAEF0'], href: null, desc: ['A word processor with proper Arabic typography.', 'معالج نصوص بطباعة عربية صحيحة.'] },
   { id: 'minbar', ar: 'منبر', en: 'Minbar', role: ['Presentations', 'العروض'], color: ['#B8620A', '#F0A24A'], href: null, desc: ['Slides that work right-to-left without extra effort.', 'شرائح تعمل من اليمين إلى اليسار بلا جهد إضافي.'] },
 ];
@@ -40,19 +39,47 @@ function render() {
   for (const t of TOOLS) {
     const li = document.createElement('li'); const card = document.createElement(t.href ? 'a' : 'div');
     card.className = 'card' + (t.href ? '' : ' soon'); card.style.setProperty('--c', t.color[dark ? 1 : 0]); if (t.href) card.href = t.href;
-    card.innerHTML = `<span class="mark">${MARK}</span><h3><b lang="ar">${t.ar}</b><span>${t.en}</span></h3><div class="role">${t.role[i]}</div><p>${t.desc[i]}</p><div class="go">${t.href ? `<span class="btn small">${i ? 'فتح' : 'Open'}</span>` : `<span>${i ? 'قريباً' : 'Coming soon'}</span>`}</div>`;
+    const title = `<h3><b>${i ? t.ar : t.en}</b><span lang="${i ? 'en' : 'ar'}">${i ? t.en : t.ar}</span></h3>`;
+    const art = t.id === 'qalam'
+      ? '<strong>AlUla</strong><img src="assets/alula.jpg" alt=""><span>بين جبال الحجر الرملي</span>'
+      : '<strong>∑</strong><div class="bars"><i></i><i></i><i></i><i></i><i></i></div><span>=SUM(B2:B6)</span>';
+    card.innerHTML = t.href
+      ? `<div class="description">${title}<div class="role">${t.role[i]}</div><p>${t.desc[i]}</p><span class="go">${i ? 'فتح' : 'Open'} ${svg('<path d="M3 10h14m-6-6 6 6-6 6"/>',17)}</span></div><div class="mini ${t.id}" dir="ltr" aria-hidden="true">${art}</div>`
+      : `${title}<span>${t.role[i]}</span><small>${i ? 'قريباً' : 'Coming soon'}</small>`;
     li.append(card); row.append(li);
   }
 }
 $('#themeBtn').addEventListener('click', () => { theme = theme === 'dark' ? 'light' : 'dark'; set('qalam.theme', theme); document.documentElement.setAttribute('data-theme', theme); document.querySelector('meta[name=theme-color]').setAttribute('content', theme === 'dark' ? '#172226' : '#FBF8F1'); render(); });
 $('#langBtn').addEventListener('click', () => { lang = lang === 'ar' ? 'en' : 'ar'; set('qalam.lang', lang); document.documentElement.lang = lang; document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr'; render(); });
 render();
+followPreferences(() => $("#langBtn").click(), () => $("#themeBtn").click());
 
-// An installed Warraq opens files handed over by the system: send each to the tool that edits it.
+// The picker, drag & drop and OS file associations use the same local handoff.
+import { handoff } from '../sheets/js/store.js';
+async function openFile(file) {
+  if (!file || $('#openFile').disabled) return;
+  const sheet = /\.(xlsx|xlsm|csv|tsv|daftar\.json)$/i.test(file.name);
+  if (!sheet && !/\.(pdf|docx|pptx|txt|png|jpe?g|webp)$/i.test(file.name)) {
+    $('#openError').textContent = lang === 'ar' ? 'صيغة الملف غير مدعومة.' : 'Unsupported file type.';
+    return;
+  }
+  $('#openFile').disabled = true;
+  $('#openError').textContent = '';
+  try {
+    const key = await handoff(file);
+    location.href = (sheet ? 'sheets/' : 'pdf/') + '?handoff=' + key;
+  } catch {
+    $('#openFile').disabled = false;
+    $('#openError').textContent = lang === 'ar' ? 'افتح الملف من داخل الأداة مباشرة.' : 'Open the file directly from the editor.';
+  }
+}
+$('#openFile').onclick = () => $('#picker').click();
+$('#picker').onchange = e => { openFile(e.target.files[0]); e.target.value = ''; };
+addEventListener('pageshow', () => { $('#openFile').disabled = false; });
+addEventListener('dragover', e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); $('#dropArea').classList.add('over'); } });
+addEventListener('dragleave', e => { if (!e.relatedTarget) $('#dropArea').classList.remove('over'); });
+addEventListener('drop', e => { e.preventDefault(); $('#dropArea').classList.remove('over'); openFile(e.dataTransfer.files[0]); });
 if ('launchQueue' in window) window.launchQueue.setConsumer(async p => {
-  if (!p.files || !p.files.length) return; const f = await p.files[0].getFile(); const ext = (f.name.split('.').pop() || '').toLowerCase();
-  const db = await new Promise((res, rej) => { const r = indexedDB.open('warraq-daftar', 2); r.onupgradeneeded = () => { const d = r.result; if (!d.objectStoreNames.contains('docs')) d.createObjectStore('docs', { keyPath: 'id' }); if (!d.objectStoreNames.contains('handoff')) d.createObjectStore('handoff'); }; r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
-  await new Promise(res => { const tx = db.transaction('handoff', 'readwrite'); tx.objectStore('handoff').put({ name: f.name, blob: f }, 'file'); tx.oncomplete = res; });
-  location.href = ['xlsx', 'xlsm', 'csv', 'tsv'].includes(ext) ? 'sheets/?handoff=1' : 'pdf/?handoff=1';
+  if (p.files?.length) openFile(await p.files[0].getFile());
 });
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) { const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname); if (!local || /[?&]sw\b/.test(location.search)) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {})); }

@@ -23,10 +23,24 @@ export class App {
     this.grid = new Grid(dom.stage, this); this.sel = new Selection(this); this.editor = new Editor(this);
     this.interaction = bindInteraction(this); this.status = { stats: 'auto' };
     this.bindDoc(); this.grid.setSheet(this.sheet);
-    this.autosave = debounce(() => this.persist(), 700);
+    this.revision = 0;
+    const schedule = debounce(() => this.persist(), 700);
+    this.autosave = () => {
+      this.revision++;
+      this.meta.saved = false;
+      this.setSaveState('dirty');
+      schedule();
+    };
     onI18n(k => { this.emit(k); });
-    addEventListener('beforeunload', e => { if (!this.meta.saved) { this.persist(true); } });
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') this.persist(true); });
+    addEventListener('beforeunload', e => {
+      const edit = this.editor.edit;
+      if (!this.meta.saved || (edit && edit.text !== edit.orig)) {
+        this.persist();
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') this.persist(); });
   }
   get wb() { return this.doc.wb; }
   get sheet() { return this.doc.wb.sheets[this.doc.wb.active] || this.doc.wb.sheets[0]; }
@@ -37,24 +51,43 @@ export class App {
   // ---- document ------------------------------------------------------------------------------------------------------------------------
   bindDoc() { if (this._off) this._off(); this._off = this.doc.on(info => this.onDocChange(info)); }
   onDocChange(info) {
-    this.meta.saved = false; this.meta.updated = Date.now(); this.grid.invalidate();
-    if (info.type === 'structure') { this.grid.clampScroll(); this.emit('sheets'); }
-    if (info.type === 'sizes') this.layoutObjects();
-    this.layoutObjects(); this.emit('change', info); this.emit('selection'); this.refreshBar(); this.setSaveState('dirty'); this.autosave();
+    this.meta.updated = Date.now(); this.grid.invalidate();
+    if (info.type === 'structure') {
+      if (this.grid.sheet !== this.sheet) {
+        this.grid.setSheet(this.sheet);
+        this.sel.focus = this.sel.active;
+      }
+      this.grid.clampScroll(); this.emit('sheets');
+    }
+    this.layoutObjects(); this.emit('change', info); this.emit('selection'); this.refreshBar(); this.autosave();
   }
   loadDocument(doc, meta) {
     if (this.editor.active) this.editor.cancel();
+    this.objects?.select(null);
+    this.dom.panel.hidden = true;
+    this.revision++;
     this.doc = doc; this.bindDoc(); this.meta = { ...this.meta, ...meta, saved: true };
     this.grid.setSheet(this.sheet); this.grid.readTheme(); this.sel.cell(this.sheet.sel.r, this.sheet.sel.c, { ensure: false });
     this.grid.copyRange = null; this.emit('sheets'); this.emit('doc'); this.emit('selection'); this.refreshBar(); this.setSaveState('saved');
   }
-  async persist(sync = false) {
-    if (this.meta.saved || !this.meta.id) return;
+  async prepareSwitch() {
+    if (!this.commitActive()) return false;
+    if (await this.persist()) return true;
+    this.toast(t('Could not save. Download a backup before leaving.', 'تعذّر الحفظ. نزّل نسخة احتياطية قبل المغادرة.'), { kind: 'bad' });
+    return false;
+  }
+  async persist() {
+    if (this.meta.saved || !this.meta.id) return true;
+    const revision = this.revision;
     this.setSaveState('saving'); this.grid.saveSel();
     const sh0 = this.wb.sheets[0]; const preview = []; for (let r = 0; r < 6; r++) { const row = []; for (let c = 0; c < 5; c++) row.push(this.doc.display(sh0, r, c, { maxLen: 10 }).text.slice(0, 14)); preview.push(row); }
     const rec = { preview, id: this.meta.id, name: this.meta.name || t('Untitled spreadsheet', 'جدول بلا عنوان'), created: this.meta.created, updated: Date.now(), sheets: this.wb.sheets.length, cells: this.wb.sheets.reduce((a, s) => a + s.cells.size, 0), data: toJSON(this.doc) };
-    const ok = await saveDoc(rec); if (ok) { this.meta.saved = true; this.setSaveState('saved'); } else this.setSaveState('error');
-    void sync;
+    const ok = await saveDoc(rec);
+    // A completed IndexedDB write only covers the snapshot that started it.
+    if (revision !== this.revision) return false;
+    this.meta.saved = ok;
+    this.setSaveState(ok ? 'saved' : 'error');
+    return ok;
   }
   setSaveState(s) { this.saveState = s; this.emit('savestate', s); }
   async openStored(id) { const rec = await loadDoc(id); if (!rec) return false; this.loadDocument(fromJSON(rec.data), { id: rec.id, name: rec.name, created: rec.created, updated: rec.updated }); return true; }
@@ -65,12 +98,12 @@ export class App {
     i = clamp(i, 0, this.wb.sheets.length - 1);
     if (i === this.wb.active && this.grid.sheet === this.sheet) return;
     const keep = this.editor.active && this.editor.isFormula;
-    if (this.editor.active && !keep) this.editor.commit({ move: null });
+    if (!keep && !this.commitActive()) return;
     this.grid.saveSel(); this.wb.active = i; const sh = this.sheet; if (!sh.visible) sh.visible = true;
-    this.grid.setSheet(sh); this.grid.copyRange = this.grid.copyRange; this.emit('sheets'); this.emit('selection'); this.refreshBar(); this.layoutObjects();
+    this.grid.setSheet(sh); this.sel.focus = this.sel.active; this.autosave(); this.emit('sheets'); this.emit('selection'); this.refreshBar(); this.layoutObjects();
     if (keep) this.editor.place();
   }
-  addSheet() { const s = this.doc.addSheet(); this.grid.setSheet(s); this.sel.cell(0, 0, { ensure: false }); this.emit('sheets'); return s; }
+  addSheet() { if (!this.commitActive()) return; const rtl = this.sheet.rtl; const s = this.doc.addSheet(undefined, undefined, rtl); this.grid.setSheet(s); this.sel.cell(0, 0, { ensure: false }); this.emit('sheets'); return s; }
 
   // ---- selection helpers ---------------------------------------------------------------------------------------------------------------------
   get ranges() { return this.sel.ranges; }
@@ -106,7 +139,7 @@ export class App {
     this.sel.advance(move); this.refreshBar();
   }
   clearSelection(what = 'values') { this.doc.clear(this.sheet, this.ranges.map(normRange), what); this.autofitWrapRows(); }
-  commitActive() { if (this.editor.active) this.editor.commit({ move: null }); }
+  commitActive() { return !this.editor.active || this.editor.commit({ move: null }); }
 
   // ---- clipboard -----------------------------------------------------------------------------------------------------------------------------------------
   copySelection(cut, ev) { if (this.editor.active) return false; const ok = clip.copy(this, { cut }, ev); if (ok) this.toast(cut ? t('Cut — select where to paste', 'تم القصّ — حدّد مكان اللصق') : t('Copied', 'تم النسخ'), { ms: 1200 }); return ok; }
@@ -170,7 +203,7 @@ export class App {
     const g = this.sel.last; const multi = g && (g.r1 !== g.r2 || g.c1 !== g.c2) && !this.sheet.mergeAt(a.r, a.c);
     const name = multi ? (g.r1 === 0 && g.r2 === MAXR - 1 ? colName(g.c1) + ':' + colName(g.c2) : g.c1 === 0 && g.c2 === MAXC - 1 ? (g.r1 + 1) + ':' + (g.r2 + 1) : `${cellName(g.r1, g.c1)}:${cellName(g.r2, g.c2)}`) : cellName(a.r, a.c);
     if (document.activeElement !== d.nameBox) d.nameBox.value = this.nameFor(name, multi, g);
-    if (!this.editor.active) { const text = this.doc.editText(this.sheet, a.r, a.c); if (d.fbarInput.value !== text) d.fbarInput.value = text; d.fbarUnder.innerHTML = ''; import('./editor.js').then(m => { d.fbarUnder.innerHTML = (text.startsWith('=') ? m.highlight(text).html : text.replace(/[&<>]/g, x => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[x]))) + '\n'; }); d.fbarInput.dir = 'auto'; this.sizeBar(); }
+    if (!this.editor.active) { const text = this.doc.editText(this.sheet, a.r, a.c); if (d.fbarInput.value !== text) d.fbarInput.value = text; d.fbarUnder.innerHTML = ''; import('./editor.js').then(m => { d.fbarUnder.innerHTML = (text.startsWith('=') ? m.highlight(text).html : text.replace(/[&<>]/g, x => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[x]))) + '\n'; }); d.fbarInput.dir = d.fbarUnder.dir = text.startsWith('=') ? 'ltr' : 'auto'; this.sizeBar(); }
   }
   nameFor(a1, multi, g) { // show a defined name when the selection is exactly one
     for (const v of this.wb.names.values()) { const m = /^(?:'?([^'!]+)'?!)?(.+)$/.exec(v.ref); if (!m) continue; const sh = m[1] ? this.wb.sheetByName(m[1]) : null; if (m[1] && sh !== this.sheet) continue; const rg = parseRange(m[2]); if (rg && g && rg.r1 === g.r1 && rg.c1 === g.c1 && rg.r2 === g.r2 && rg.c2 === g.c2) return v.name; if (rg && !multi && rg.r1 === this.sel.active.r && rg.c1 === this.sel.active.c && rg.r2 === rg.r1 && rg.c2 === rg.c1) return v.name; }

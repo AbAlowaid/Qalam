@@ -84,9 +84,9 @@ export function renderChart(app, ch, w, h, home, { animate = false } = {}) {
     const labW = Math.max(...sc.ticks.map(t => ytick(t).length)) * 6.8 + 10;
     const xL = isBar ? plotL + Math.min(90, Math.max(...cats.map(c => c.length), 3) * 6.2 + 8) : plotL + labW, xR = plotR;
     const valX = v => xL + (v - sc.lo) / (sc.hi - sc.lo) * (xR - xL), valY = v => plotB - (v - sc.lo) / (sc.hi - sc.lo) * (plotB - plotT);
-    const mirror = x => (rtl && !isBar ? w - x : x);
+    const mirror = x => (rtl && !isBar ? xL + xR - x : x);
     // grid + axis labels
-    if (ch.grid !== false) for (const tk of sc.ticks) { if (isBar) { const x = valX(tk); body += `<line x1="${x}" x2="${x}" y1="${plotT}" y2="${plotB}" stroke="${C.grid}"/><text x="${x}" y="${plotB + 16}" text-anchor="middle" font-size="11" fill="${C.muted}">${esc(ytick(tk))}</text>`; } else { const y = valY(tk); body += `<line x1="${xL}" x2="${xR}" y1="${y}" y2="${y}" stroke="${tk === 0 ? C.muted : C.grid}"/><text x="${mirror(rtl ? xR + 6 : xL - 6)}" y="${y + 4}" text-anchor="${rtl ? 'start' : 'end'}" font-size="11" fill="${C.muted}">${esc(ytick(tk))}</text>`; } }
+    if (ch.grid !== false) for (const tk of sc.ticks) { if (isBar) { const x = valX(tk); body += `<line x1="${x}" x2="${x}" y1="${plotT}" y2="${plotB}" stroke="${C.grid}"/><text x="${x}" y="${plotB + 16}" text-anchor="middle" font-size="11" fill="${C.muted}">${esc(ytick(tk))}</text>`; } else { const y = valY(tk); body += `<line x1="${xL}" x2="${xR}" y1="${y}" y2="${y}" stroke="${tk === 0 ? C.muted : C.grid}"/><text x="${xL - 6}" y="${y + 4}" text-anchor="end" font-size="11" fill="${C.muted}">${esc(ytick(tk))}</text>`; } }
     if (type === 'scatter') {
       const xs = series[0].cats.map(c => Number(c)); const xmin = Math.min(...xs), xmax = Math.max(...xs); const xsc = nice(Number.isFinite(xmin) ? xmin : 0, Number.isFinite(xmax) ? xmax : 1);
       const sx = v => xL + (v - xsc.lo) / (xsc.hi - xsc.lo) * (xR - xL);
@@ -109,7 +109,7 @@ export function renderChart(app, ch, w, h, home, { animate = false } = {}) {
             const lo = Math.min(a, b), hi = Math.max(a, b); const off = stacked ? -gw / 2 : -gw / 2 + si * bw;
             const tip = `<title>${esc(s.name)} · ${esc(cats[i] || '')}: ${esc(pct ? (v * 100).toFixed(1) + '%' : fmtN(s.vals[i], s.nf))}</title>`;
             if (isBar) body += `<rect${anim} x="${valX(lo)}" y="${catPos(i) + off}" width="${Math.max(1, valX(hi) - valX(lo))}" height="${Math.max(1, bw - (stacked ? 0 : 2))}" rx="2" fill="${s.color}">${tip}</rect>`;
-            else body += `<rect${anim} x="${mirror(rtl ? catPos(i) - off - bw : catPos(i) + off)}" y="${valY(hi)}" width="${Math.max(1, bw - (stacked ? 0 : 2))}" height="${Math.max(1, valY(lo) - valY(hi))}" rx="2" fill="${s.color}" style="transform-origin:50% 100%">${tip}</rect>`;
+            else body += `<rect${anim} x="${rtl ? catPos(i) - off - bw : catPos(i) + off}" y="${valY(hi)}" width="${Math.max(1, bw - (stacked ? 0 : 2))}" height="${Math.max(1, valY(lo) - valY(hi))}" rx="2" fill="${s.color}" style="transform-origin:50% 100%">${tip}</rect>`;
           });
         }
       } else {
@@ -127,7 +127,7 @@ export function renderChart(app, ch, w, h, home, { animate = false } = {}) {
       if (ch.xTitle) body += `<text x="${(xL + xR) / 2}" y="${h - pad.b + 6}" text-anchor="middle" font-size="12" fill="${C.muted}">${esc(ch.xTitle)}</text>`;
     }
   }
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" font-family="${font}" role="img" aria-label="${esc(ch.title || 'Chart')}"><rect width="${w}" height="${h}" fill="${C.bg}"/>${title}${body}${legendSvg}</svg>`;
+  return `<svg direction="ltr" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" font-family="${font}" role="img" aria-label="${esc(ch.title || 'Chart')}"><rect width="${w}" height="${h}" fill="${C.bg}"/>${title}${body}${legendSvg}</svg>`;
 }
 function smooth(p) { let d = `M${p[0][0]},${p[0][1]}`; for (let i = 0; i < p.length - 1; i++) { const p0 = p[i - 1] || p[i], p1 = p[i], p2 = p[i + 1], p3 = p[i + 2] || p2; d += ` C${p1[0] + (p2[0] - p0[0]) / 6},${p1[1] + (p2[1] - p0[1]) / 6} ${p2[0] - (p3[0] - p1[0]) / 6},${p2[1] - (p3[1] - p1[1]) / 6} ${p2[0]},${p2[1]}`; } return d; }
 

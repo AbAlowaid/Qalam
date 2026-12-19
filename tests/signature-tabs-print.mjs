@@ -9,7 +9,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PAT
 const page = await browser.newPage({ viewport: { width: 1320, height: 900 } });
 const errors = [];
 page.on('pageerror', e => errors.push(e.message));
-const url = process.env.EDITOR_URL || 'http://localhost:' + port;
+const url = process.env.EDITOR_URL || 'http://localhost:' + port + '/pdf/';
 const objects = () => page.evaluate(() => Object.values(__qalam.state.objects).flat());
 const signature = async () => (await objects()).find(o => o.type === 'signature');
 const change = (selector, value) => page.locator(selector).evaluate((el, value) => {
@@ -169,13 +169,18 @@ try {
   await phone.tap('#emptyBlank');
   await phone.tap('[data-tool=sign]');
   await phone.waitForSelector('#signDialog[open]');
+  await phone.waitForTimeout(450); // Wait for the signature dialog and touch keyboard to settle.
   const area = await phone.locator('#signPad').boundingBox();
   assert(area.height > 120);
   const cdp = await phone.context().newCDPSession(phone);
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: area.x + 22, y: area.y + 45 }] });
+  await phone.waitForTimeout(100);
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: area.x + 80, y: area.y + 60 }] });
+  await phone.waitForTimeout(100);
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: area.x + 160, y: area.y + 28 }] });
+  await phone.waitForTimeout(100);
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await phone.waitForFunction(() => { const p = document.querySelector("#signPad"); return p.getContext("2d").getImageData(0,0,p.width,p.height).data.some(x => x); });
   await phone.tap('#signUse');
   await phone.waitForSelector('.t-signature');
   assert(await phone.evaluate(() => {

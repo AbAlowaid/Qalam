@@ -37,7 +37,7 @@ export class Editor {
 
   open(r, c, opts = {}) {
     const app = this.app, sheet = app.sheet; const m = sheet.mergeAt(r, c); if (m) { r = m.r1; c = m.c1; }
-    if (this.edit) this.commit({ move: null, keep: true });
+    if (this.edit && !this.commit({ move: null, keep: true })) return;
     let text = opts.text !== undefined ? opts.text : app.doc.editText(sheet, r, c);
     this.edit = { sheet, r, c, text, orig: app.doc.editText(sheet, r, c), mode: opts.mode || 'edit', pointing: null, fromBar: !!opts.fromBar };
     app.grid.editing = { r, c }; app.grid.invalidate();
@@ -55,7 +55,7 @@ export class Editor {
     this.app.grid.ensureVisible(r, c);
     const rect = g.blockRect(r, c); const z = g.z;
     const fontPx = Math.max(8, (st.sz || 11) * (96 / 72) * z);
-    const dir = textDir(this.edit.text.replace(/^=/, '')) || (g.rtl ? 'rtl' : 'ltr');
+    const dir = this.isFormula ? 'ltr' : textDir(this.edit.text) || (g.rtl ? 'rtl' : 'ltr');
     const isNum = this.edit.text !== '' && !Number.isNaN(+this.edit.text);
     const ha = st.ha ? { l: 'left', c: 'center', r: 'right', j: 'left' }[st.ha] : (this.isFormula ? (g.rtl ? 'right' : 'left') : isNum ? 'right' : dir === 'rtl' ? 'right' : 'left');
     Object.assign(this.box.style, { left: rect.x + 'px', top: rect.y + 'px', minWidth: rect.w + 'px', minHeight: rect.h + 'px', font: `${st.i ? 'italic ' : ''}${st.b ? '700 ' : '400 '}${fontPx}px/${Math.round(fontPx * 1.3)}px ${fontStack(st.fn)}`, color: st.c || 'var(--ink)', background: st.bg || 'var(--cell-bg)', textAlign: ha });
@@ -67,10 +67,11 @@ export class Editor {
     const lines = this.ta.value.split('\n'); const cs = getComputedStyle(this.box); const font = cs.font;
     let w = 0; for (const ln of lines) w = Math.max(w, g.measure(font, ln || ' '));
     const pad = parseFloat(cs.getPropertyValue('--ce-pad')) * 2 + 8;
-    const maxW = Math.max(rect.w, g.W - rect.x - 12); const want = Math.min(maxW, Math.max(rect.w, w + pad));
+    const growLeft = g.rtl || (this.ta.dir === 'rtl' && this.box.style.textAlign === 'right');
+    const maxW = Math.max(rect.w, growLeft ? rect.x + rect.w - 4 : g.W - rect.x - 12); const want = Math.min(maxW, Math.max(rect.w, w + pad));
     this.box.style.width = want + 'px';
     this.ta.style.height = '0px'; const hh = Math.max(rect.h, Math.min(g.H - rect.y - 8, this.ta.scrollHeight + 2)); this.ta.style.height = hh + 'px'; this.box.style.height = hh + 'px';
-    if (g.rtl || (this.ta.dir === 'rtl' && this.box.style.textAlign === 'right')) { const right = rect.x + rect.w; this.box.style.left = Math.max(4, right - want) + 'px'; }
+    if (growLeft) { const right = rect.x + rect.w; this.box.style.left = Math.max(4, right - want) + 'px'; }
   }
 
   syncAll() {
@@ -80,6 +81,7 @@ export class Editor {
   }
   paint() {
     const e = this.edit; if (!e) return; const html = this.isFormula ? highlight(e.text, this.app.sheet.name).html : esc(e.text);
+    this.bar.dir = this.barUnder.dir = this.isFormula ? 'ltr' : 'auto';
     this.under.innerHTML = html + '\n'; this.barUnder.innerHTML = html + '\n';
     this.app.grid.refHighlights = this.isFormula ? highlight(e.text, e.sheet.name).refs.map(r => ({ ...r })).filter(r => !r.sheetName || r.sheetName.toLowerCase() === e.sheet.name.toLowerCase()) : [];
     this.app.grid.invalidate();

@@ -11,7 +11,11 @@ const fmt = (doc, sh, rng, patch) => { const [a, b] = rng.split(':'); const p = 
 const widths = (sh, arr) => arr.forEach((w, i) => w && sh.colSize.set(i, w));
 const L = (en, ar) => (isAr() ? ar : en);
 const GREEN = '#1B7A53', SOFT = '#E6F2EC', INK = '#17262E';
-function title(doc, sh, at, text, span) { put(doc, sh, at, text); fmt(doc, sh, at, { b: true, sz: 18, c: GREEN }); void span; }
+function title(doc, sh, at, text) {
+  put(doc, sh, at, text);
+  sh.rowSize.set(A1(at).r, 42);
+  fmt(doc, sh, at, { b: true, sz: 18, c: GREEN, va: 'm' });
+}
 function header(doc, sh, rng) { fmt(doc, sh, rng, { b: true, bg: GREEN, c: '#FFFFFF', ha: 'c', va: 'm' }); }
 const q = n => (/[^A-Za-z0-9_]/.test(n) ? "'" + n.replace(/'/g, "''") + "'" : n);
 
@@ -19,7 +23,7 @@ function make(build) { const doc = new Doc(); const sh = doc.wb.sheets[0]; doc.r
 function chart(sh, o) { sh.charts.push({ id: 'ch' + Math.random().toString(36).slice(2, 7), grid: true, ...o }); }
 
 export const TEMPLATES = [
-  { id: 'blank', en: 'Blank', ar: 'جدول فارغ', desc: [ 'Start from an empty sheet.', 'ابدأ من ورقة فارغة.' ], color: '#1B7A53', build: () => { const d = new Doc(); return d; } },
+  { id: 'blank', en: 'Blank', ar: 'جدول فارغ', desc: [ 'Start from an empty sheet.', 'ابدأ من ورقة فارغة.' ], color: '#1B7A53', build: () => { const d = new Doc(); d.wb.sheets[0].rtl = isAr(); return d; } },
   { id: 'budget', en: 'Monthly budget', ar: 'الميزانية الشهرية', desc: ['Plan income and spending, see what is left.', 'خطّط للدخل والإنفاق وتعرّف على المتبقي.'], color: '#2D5FA8', build: () => make((doc, sh) => {
     sh.name = L('Budget', 'الميزانية'); sh.rtl = isAr(); sh.showGrid = false;
     title(doc, sh, 'A1', L('Monthly budget', 'الميزانية الشهرية'));

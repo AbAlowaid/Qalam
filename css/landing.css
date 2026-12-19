@@ -1,0 +1,67 @@
+/* One set of measurements for all three start pages, independent of the editor chrome. */
+:root {
+  --gutter: max(6vw, (100% - 1080px) / 2);
+  --mast: calc(80px + var(--sat));
+  --lead-space: clamp(50px, 9vh, 104px);
+}
+.page { padding-inline: 0; }
+.page > :is(main, footer) { width: calc(100% - 2 * var(--gutter)); }
+.app[data-state="empty"] { grid-template-rows: var(--mast) minmax(0,1fr); }
+.page > .top, .app[data-view="home"] .top, .app[data-state="empty"] .topbar {
+  width: 100%; height: var(--mast); padding: var(--sat) var(--gutter) 0;
+  border: 0; gap: 4px; justify-content: start;
+}
+.app[data-state="empty"] .topbar .preferences { margin-inline-start: auto; padding: 0; gap: 4px; }
+.app[data-state="empty"] #keysBtn { display: none; }
+:is(.page,[data-view="home"],[data-state="empty"]) :is(a.brandline,a.brand) {
+  margin: 0; padding: 0; gap: 8px; height: 40px; background: none; color: var(--ink);
+}
+:is(.page,[data-view="home"],[data-state="empty"]) :is(a.brandline,a.brand) :is(.wordmark,.wm) {
+  font: 600 25px/1 var(--font); letter-spacing: -.035em;
+}
+:is(.page,[data-view="home"],[data-state="empty"]) :is(.brand-mark .bm-caret,.brandline .mark path) { stroke: var(--ink); }
+.app:is([data-view="home"],[data-state="empty"]) .tool-label {
+  display: flex; align-items: baseline; padding: 3px 0; padding-inline-start: 16px;
+  margin: 0; margin-inline-start: 12px; border-inline-start: 1px solid var(--line);
+  border-radius: 0; color: var(--accent); pointer-events: none;
+}
+.app:is([data-view="home"],[data-state="empty"]) .tool-label span { color: inherit; font-size: 16px; font-weight: 600; }
+:root[lang="en"] .app .tool-label b, :root[lang="ar"] .app .tool-label span { display: none; }
+:is(.page,[data-view="home"],[data-state="empty"]) :is(.top,.topbar) .btn {
+  margin: 0; padding: 0; height: 42px; min-height: 42px; min-width: 42px;
+  font: 500 14px/1 var(--font); color: var(--ink); border: 0;
+}
+:is(.page,[data-view="home"],[data-state="empty"]) :is(.top,.topbar) .btn[lang] { min-width: 56px; }
+:is(.page,[data-view="home"],[data-state="empty"]) :is(.top,.topbar) .btn svg { width: 20px; height: 20px; }
+.intro { padding-top: var(--lead-space); }
+.home, .app .empty { padding: var(--lead-space) var(--gutter) calc(28px + var(--sab)); }
+.app .empty { align-items: start; }
+.w-wrap { padding: 0; }
+.app .welcome, .w-top { align-items: start; grid-template-columns: minmax(0,1.28fr) minmax(0,1fr); }
+.app .sample { width: min(84%,340px); }
+.intro .hero-h, .app .hero-h, .app .empty h2 {
+  font: 400 clamp(44px,5.4vw,76px)/1.05 "Warraq Serif",serif; letter-spacing: -.048em; max-width: none;
+}
+:root[lang="ar"] :is(.hero-h,.app .empty h2) {
+  font: 400 clamp(38px,4.8vw,66px)/1.5 "Warraq Naskh",var(--font); letter-spacing: 0;
+}
+:is(.empty-actions,.w-actions,#dropArea) .btn.big {
+  display: inline-flex; justify-content: center; align-items: center; gap: 10px;
+  font: 600 16px/1.3 var(--font); min-height: 52px; padding: 0 22px; border-radius: 8px;
+}
+:is(.empty-actions,.w-actions,#dropArea) .btn.big svg { display: block; width: 20px; height: 20px; }
+@media (max-width: 860px) {
+  :root { --mast: calc(68px + var(--sat)); --lead-space: clamp(28px,5vh,52px); }
+  .app .welcome, .w-top { grid-template-columns: minmax(0,1fr); gap: 42px; text-align: center; }
+  .app .sample { width: min(56vw,260px); }
+  .intro { text-align: center; }
+  .intro .hero-h, .app .hero-h, .app .empty h2 { font-size: clamp(30px,10.5vw,56px); }
+  :root[lang="ar"] :is(.hero-h,.app .empty h2) { font-size: clamp(30px,9.4vw,48px); line-height: 1.4; }
+  .intro > p, .w-card .w-lede, .app .empty-card > p { margin: 15px auto 0; max-width: 33ch; font-size: 16px; }
+  #dropArea, .app .w-actions, .app .empty-actions { justify-content: center; gap: 8px; margin-top: 22px; }
+  :is(.empty-actions,.w-actions,#dropArea) .btn.big { min-height: 48px; padding-inline: clamp(9px,3vw,20px); font-size: 14px; gap: 6px; }
+  .w-formats, .empty-card .formats { display: none; }
+}
+@media (max-width: 360px) {
+  .app:is([data-view="home"],[data-state="empty"]) .tool-label { margin-inline-start: 4px; padding-inline-start: 8px; }
+}

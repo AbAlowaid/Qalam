@@ -1,3 +1,4 @@
+import { followPreferences } from "./preferences.js";
 // Interface chrome: tool rail, context bar, zoom, theme, language, toasts, dialogs.
 // Everything here talks to the viewer through its exported functions and hooks.
 
@@ -84,6 +85,7 @@ function initTheme() {
   try { saved = localStorage.getItem('qalam.theme'); } catch { /* ignore */ }
   const theme = saved || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   applyTheme(theme);
+  followPreferences(setLang, applyTheme);
   $('themeBtn').addEventListener('click', () => applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
 }
 

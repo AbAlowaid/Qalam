@@ -25,7 +25,7 @@ const arabicUndo = () => shortcut('ئ', 'KeyZ');
 const arabicRedo = () => shortcut('ئ', 'KeyZ', true);
 
 try {
-  await page.goto(url);
+  await page.goto(url + '/pdf/');
   await page.click('#emptyBlank');
   await page.waitForSelector('.page-frame');
   await page.click('[data-tool=text]');
@@ -177,7 +177,7 @@ try {
 
   const phone = await browser.newPage({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true });
   phone.on('pageerror', e => errors.push(e.message));
-  await phone.goto(url);
+  await phone.goto(url + '/pdf/');
   await phone.tap('#emptyBlank');
   await phone.tap('[data-tool=text]');
   await phone.locator('.page-overlay').first().tap({ position: { x: 50, y: 80 } });

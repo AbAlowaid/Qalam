@@ -1,3 +1,4 @@
+import { followPreferences } from "../../js/preferences.js";
 // Daftar: boot, interface chrome, menus, toolbar, shortcuts and routing.
 import { App } from './app.js';
 import { registerCommands, MOD, isMac } from './commands.js';
@@ -20,6 +21,14 @@ import { chartFromRange } from './chart-render.js';
 
 const $ = id => document.getElementById(id);
 const dom = { app: $('app'), top: $('top'), menubar: $('menubar'), toolbar: $('toolbar'), fbar: $('fbar'), nameBox: $('nameBox'), fbarInput: $('fbarInput'), fbarUnder: $('fbarUnder'), stage: $('stage'), sheetbar: $('sheetbar'), home: $('home'), docName: $('docName'), saveState: $('saveState'), panel: $('panel') };
+// Scroll overflowing menus with a mouse wheel as well as a touch swipe.
+for (const strip of [dom.toolbar, dom.menubar]) {
+  strip.addEventListener('wheel', e => {
+    if (e.ctrlKey || e.deltaX || strip.scrollWidth <= strip.clientWidth) return;
+    e.preventDefault();
+    strip.scrollLeft += (isAr() ? -1 : 1) * e.deltaY * (e.deltaMode === 1 ? 32 : 1);
+  }, { passive: false });
+}
 const app = new App(dom); window.daftar = app;
 registerCommands(app);
 app.objects = new ObjectsLayer(app); app.marks = new Marks(app);
@@ -30,10 +39,37 @@ Object.assign(app, {
   currencyCode() { try { return localStorage.getItem('daftar.currency') || (isAr() ? 'SAR' : 'USD'); } catch { return 'SAR'; } },
   currencyFormat() { return ({ SAR: '#,##0.00" ر.س"', USD: '"$"#,##0.00', EUR: '"€"#,##0.00', AED: '#,##0.00" د.إ"', EGP: '"ج.م" #,##0.00', KWD: '#,##0.000" د.ك"' })[this.currencyCode()] || '"$"#,##0.00'; },
   toggleFormulaBar() { dom.app.classList.toggle('no-fbar'); setTimeout(() => app.grid.resize(), 0); app.emit('toolbar'); },
-  showEditor() { dom.app.dataset.view = 'editor'; setTimeout(() => { app.grid.resize(); app.grid.focus({ preventScroll: true }); }, 0); },
-  async goHome(push = true) { if (this.editor.active) this.editor.commit({ move: null }); await this.persist(); dom.app.dataset.view = 'home'; document.title = t('Daftar · Warraq', 'دفتر · وَرَّاق'); if (push && location.hash) history.pushState(null, '', location.pathname); renderHome(this, dom.home); this.emit('view'); },
-  async newDocument(tpl = 'blank') { const tp = TEMPLATES.find(x => x.id === tpl) || TEMPLATES[0]; const doc = tp.build(); const id = newId(); this.loadDocument(doc, { id, name: tpl === 'blank' ? '' : (isAr() ? tp.ar : tp.en), created: Date.now() }); this.meta.saved = false; this.sel.cell(0, 0, { ensure: false }); this.showEditor(); history.pushState(null, '', '#/doc/' + id); this.persist(); this.emit('doc'); if (tpl === 'blank') setTimeout(() => app.grid.focus(), 60); },
-  async openStoredAndShow(id) { if (await this.openStored(id)) { this.showEditor(); history.pushState(null, '', '#/doc/' + id); document.title = (this.meta.name || t('Untitled spreadsheet', 'جدول بلا عنوان')) + ' · ' + t('Daftar', 'دفتر'); } else toast(t('Could not find that spreadsheet.', 'تعذّر العثور على هذا الجدول.'), { kind: 'bad' }); },
+  showEditor(push = true) {
+    dom.app.dataset.view = 'editor';
+    dom.top.querySelector('.tool-label').disabled = false;
+    const hash = '#/doc/' + this.meta.id;
+    if (push && location.hash !== hash) history.pushState(null, '', hash);
+    document.title = (this.meta.name || t('Untitled spreadsheet', 'جدول بلا عنوان')) + ' · ' + t('Daftar', 'دفتر');
+    requestAnimationFrame(() => { this.grid.resize(); this.grid.focus({ preventScroll: true }); });
+  },
+  async goHome(push = true) {
+    if (!await this.prepareSwitch()) return;
+    this.objects.select(null);
+    dom.app.dataset.view = 'home';
+    dom.top.querySelector('.tool-label').disabled = true;
+    document.title = t('Daftar · Warraq', 'دفتر · وَرَّاق');
+    if (push && location.hash) history.pushState(null, '', location.pathname);
+    renderHome(this, dom.home);
+    this.emit('view');
+  },
+  async newDocument(tpl = 'blank') {
+    if (!await this.prepareSwitch()) return;
+    const tp = TEMPLATES.find(x => x.id === tpl) || TEMPLATES[0];
+    this.loadDocument(tp.build(), { id: newId(), name: tpl === 'blank' ? '' : (isAr() ? tp.ar : tp.en), created: Date.now() });
+    this.meta.saved = false;
+    this.showEditor();
+    await this.persist();
+  },
+  async openStoredAndShow(id) {
+    if (!await this.prepareSwitch()) return;
+    if (await this.openStored(id)) this.showEditor();
+    else toast(t('Could not find that spreadsheet.', 'تعذّر العثور على هذا الجدول.'), { kind: 'bad' });
+  },
   autoFunction(fn) {
     const sh = this.sheet; const g = normRange(this.sel.last); const isNum = (r, c) => { const x = sh.getCell(r, c); return x && typeof x.v === 'number'; };
     if (g.r1 === g.r2 && g.c1 === g.c2) {
@@ -42,8 +78,25 @@ Object.assign(app, {
       let c0 = c - 1; while (c0 >= 0 && isNum(r, c0)) c0--; c0++; if (c0 < c) return this.startEdit(r, c, { text: `=${fn}(${cellName(r, c0)}:${cellName(r, c - 1)})`, mode: 'edit' });
       return this.startEdit(r, c, { text: `=${fn}(`, mode: 'edit' });
     }
-    this.doc.run('AutoSum', () => { const wide = g.c2 - g.c1 >= 0; for (let c = g.c1; c <= g.c2; c++) this.doc.setInput(sh, g.r2 + 1, c, `=${fn}(${cellName(g.r1, c)}:${cellName(g.r2, c)})`); void wide; });
-    this.sel.set([{ r1: g.r2 + 1, c1: g.c1, r2: g.r2 + 1, c2: g.c2 }], { r: g.r2 + 1, c: g.c1 });
+    // Sum across a single row, or down each selected column. Never overwrite adjacent work.
+    const across = g.r1 === g.r2;
+    const r = across ? g.r1 : g.r2 + 1, c = across ? g.c2 + 1 : g.c1;
+    const end = across ? c : g.c2;
+    const blocked = () => toast(t('Leave an empty cell for each result.', 'اترك خلية فارغة لكل نتيجة.'));
+    if (r >= MAXR || end >= MAXC || g.r2 === MAXR - 1 || g.c2 === MAXC - 1) return blocked();
+    for (let col = c; col <= end; col++) {
+      const cell = sh.getCell(r, col);
+      if (cell?.v != null || cell?.f != null || sh.mergeAt(r, col)) return blocked();
+    }
+    this.doc.run('AutoSum', () => {
+      for (let col = c; col <= end; col++) {
+        const start = cellName(g.r1, across ? g.c1 : col);
+        const last = cellName(g.r2, across ? g.c2 : col);
+        this.doc.setInput(sh, r, col, `=${fn}(${start}:${last})`);
+      }
+    });
+    this.sel.set([{ r1: r, c1: c, r2: r, c2: end }], { r, c });
+    this.grid.ensureVisible(r, c);
   },
   insertChart(type) {
     const sh = this.sheet; let g = normRange(this.sel.last); if (g.r1 === g.r2 && g.c1 === g.c2 || g.r2 === MAXR - 1) g = this.sel.region() || g;
@@ -57,7 +110,8 @@ Object.assign(app, {
     this.painter = { ...this.activeStyle() }; this.grid.canvas.style.cursor = 'copy'; this.emit('toolbar'); toast(t('Click or drag over the cells to format.', 'انقر أو اسحب فوق الخلايا لتنسيقها.'), { ms: 2200 });
   },
   handleGlobalKey(e, inField) {
-    const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase(), sh = e.shiftKey, alt = e.altKey;
+    const mod = e.ctrlKey || e.metaKey;
+    const k = mod && /^Key[A-Z]$/.test(e.code) && !/^[a-z]$/i.test(e.key) ? e.code.slice(3).toLowerCase() : e.key.toLowerCase(), sh = e.shiftKey, alt = e.altKey;
     const run = id => { e.preventDefault(); app.run(id); return true; };
     if (mod && k === 's') return run('downloadXlsx'); if (mod && k === 'p' && !sh) return run('print');
     if (mod && sh && k === 'p') return run('palette'); if (mod && (k === '/' || k === '?')) return run('shortcuts');
@@ -82,16 +136,23 @@ Object.assign(app, {
 function buildTop() {
   const top = dom.top; top.replaceChildren();
   const brand = el('a', { class: 'brandline', href: '../', 'aria-label': t('Warraq home', 'الصفحة الرئيسية لوَرَّاق'), title: 'Warraq' }, el('span', { class: 'mark', html: warraqMark(30) }), el('span', { class: 'wm', text: 'Warraq' }));
-  const toolLabel = el('button', { class: 'tool-label', type: 'button', onclick: () => app.goHome(), title: t('All spreadsheets', 'كل الجداول') }, el('b', { lang: 'ar', text: 'دفتر' }), el('span', { text: 'Daftar' }));
+  const toolLabel = el('button', { class: 'tool-label', disabled: dom.app.dataset.view === 'home', type: 'button', onclick: () => app.goHome(), title: t('All spreadsheets', 'كل الجداول') }, el('b', { lang: 'ar', text: 'دفتر' }), el('span', { text: 'Daftar' }));
   dom.docName = el('input', { class: 'doc-name', id: 'docName', type: 'text', spellcheck: 'false', placeholder: t('Untitled spreadsheet', 'جدول بلا عنوان'), 'aria-label': t('Spreadsheet name', 'اسم الجدول'), dir: 'auto', value: app.meta.name || '', maxlength: 120 });
   dom.docName.addEventListener('input', () => app.setName(dom.docName.value)); dom.docName.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); dom.docName.blur(); app.grid.focus(); } });
   dom.docName.addEventListener('blur', () => { document.title = (app.meta.name || t('Untitled spreadsheet', 'جدول بلا عنوان')) + ' · ' + t('Daftar', 'دفتر'); });
   dom.saveState = el('span', { class: 'save-state', role: 'status', 'aria-live': 'polite' });
   const cmdBtn = el('button', { class: 'btn quiet icon cmd-btn', type: 'button', 'aria-label': t('Search commands', 'ابحث عن أمر'), onclick: () => app.run('palette'), html: icon('search') }); bindTip(cmdBtn, t('Search commands', 'ابحث عن أمر'), MOD + 'Shift+P');
-  const themeBtn = el('button', { class: 'btn icon quiet', type: 'button', 'aria-label': t('Light or dark', 'فاتح أو داكن'), onclick: toggleTheme, html: icon(getTheme() === 'dark' ? 'sun' : 'moon') });
-  const langBtn = el('button', { class: 'btn quiet', type: 'button', lang: isAr() ? 'en' : 'ar', onclick: toggleLang, text: isAr() ? 'English' : 'العربية' });
+  const themeBtn = el('button', { class: 'btn icon quiet theme-btn', type: 'button', 'aria-label': t('Light or dark', 'فاتح أو داكن'), onclick: toggleTheme, html: icon(getTheme() === 'dark' ? 'sun' : 'moon') });
+  const langBtn = el('button', { class: 'btn quiet lang-btn', type: 'button', lang: isAr() ? 'en' : 'ar', onclick: toggleLang, text: isAr() ? 'English' : 'العربية' });
   const dl = el('div', { class: 'split' }, el('button', { class: 'btn primary', type: 'button', onclick: () => app.run('downloadXlsx') }, el('span', { html: icon('download', '', 18) }), el('span', { class: 'dl-label', text: t('Download', 'تنزيل') })), el('button', { class: 'btn primary split-caret', type: 'button', 'aria-label': t('More download options', 'خيارات تنزيل أخرى'), 'aria-haspopup': 'menu', onclick: e => showMenu(e.currentTarget, [it('downloadXlsx'), it('downloadCsv'), it('downloadTsv'), it('downloadJson'), { sep: true }, it('pdf'), it('print')], { align: 'end' }), html: icon('down', '', 16) }));
-  top.append(brand, toolLabel, dom.docName, dom.saveState, el('span', { class: 'grow' }), cmdBtn, themeBtn, langBtn, dl);
+  brand.addEventListener('click', async e => {
+    if (dom.app.dataset.view !== 'editor' || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    if (await app.prepareSwitch()) location.assign(brand.href);
+  });
+  const more = el('button', { class: 'btn icon quiet compact-menu', type: 'button', 'aria-label': t('More options', 'خيارات إضافية'), 'aria-haspopup': 'menu', html: icon('more'),
+    onclick: e => showMenu(e.currentTarget, [it('palette'), it('theme'), it('lang'), it('settings'), it('home')], { align: 'end' }) });
+  top.append(brand, toolLabel, dom.docName, dom.saveState, el('span', { class: 'grow' }), cmdBtn, themeBtn, langBtn, more, dl);
   updateSaveState();
 }
 const it = (id, extra = {}) => { const c = app.commands.get(id); return { label: app.cmdLabel(c), icon: c.icon, keys: c.keys, disabled: c.enabled ? !c.enabled(app) : false, run: () => app.run(id), ...extra }; };
@@ -99,7 +160,7 @@ const sub = (label, items, extra = {}) => ({ label, submenu: items, ...extra });
 function updateSaveState() {
   const s = app.saveState || 'saved'; const n = dom.saveState; if (!n) return;
   const map = { saved: [t('Saved on this device', 'محفوظ على هذا الجهاز'), 'cloud'], saving: [t('Saving…', 'جارٍ الحفظ…'), 'clock'], dirty: [t('Unsaved changes', 'تغييرات غير محفوظة'), 'clock'], error: [t('Could not save here', 'تعذّر الحفظ هنا'), 'warn'] };
-  const [text, ic] = map[s] || map.saved; n.className = 'save-state ' + s; n.replaceChildren(el('span', { html: icon(ic, '', 15) }), el('span', { class: 'ss-text', text }));
+  const [text, ic] = map[s] || map.saved; n.title = text; n.className = 'save-state ' + s; n.replaceChildren(el('span', { html: icon(ic, '', 15) }), el('span', { class: 'ss-text', text }));
 }
 // ---------------------------------------------------------------------------------------------------------------------------------------------
 // Menu bar
@@ -118,6 +179,9 @@ function menuDefs() {
 }
 const chartMenu = () => [['column', 'chart', t('Column', 'أعمدة')], ['bar', 'barH', t('Bar', 'أشرطة')], ['line', 'chartLine', t('Line', 'خطي')], ['area', 'area', t('Area', 'مساحة')], ['pie', 'chartPie', t('Pie', 'دائري')], ['donut', 'donut', t('Donut', 'حلقي')], ['scatter', 'scatter', t('Scatter', 'نقطي')]].map(([ty, ic, l]) => ({ label: l, icon: ic, run: () => app.run('chart', ty) }));
 const numberMenu = () => { const nf = app.activeStyle().nf || 'General'; const c = id => it(id); return [c('numGeneral'), c('numNumber'), c('numInteger'), c('numPercent'), c('numCurrency'), c('numAccounting'), c('numScientific'), c('numFraction'), { sep: true }, c('numDate'), c('numDateLong'), c('numTime'), c('numDateTime'), { sep: true }, c('numHijri'), c('numHijriLong'), c('numArabicDigits'), { sep: true }, c('numText'), c('formatCells')].map(x => (x.label ? x : x)).map(x => ({ ...x, icon: undefined })); void nf; };
+let chromeEvents;
+const subscriptions = [];
+function listen(event, handler) { subscriptions.push(app.on(event, handler)); }
 function buildMenubar() {
   const bar = dom.menubar; bar.replaceChildren(); bar.setAttribute('role', 'menubar');
   const defs = menuDefs(); let openIdx = -1;
@@ -126,8 +190,8 @@ function buildMenubar() {
   });
   const plain = items => items.map(x => (x.sep || x.header || x.node ? x : { ...x, icon: undefined, submenu: Array.isArray(x.submenu) ? plain(x.submenu) : x.submenu }));
   function open(b, i) { openIdx = i; showMenu(b, plain(menuDefs()[i][1]()), { focus: true, onClose: () => { if (openIdx === i) openIdx = -1; } }); [...bar.children].forEach((x, j) => x.setAttribute('aria-expanded', String(j === i))); }
-  bar.addEventListener('keydown', e => { const bs = [...bar.children]; const i = bs.indexOf(document.activeElement); if (i < 0) return; if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); const d = (e.key === 'ArrowRight') === !isAr() ? 1 : -1; bs[(i + d + bs.length) % bs.length].focus(); } });
-  document.addEventListener('pointerdown', () => { setTimeout(() => { if (!document.querySelector('.pop.menu')) openIdx = -1; }, 0); }, true);
+  bar.onkeydown = e => { const bs = [...bar.children]; const i = bs.indexOf(document.activeElement); if (i < 0) return; if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); const d = (e.key === 'ArrowRight') === !isAr() ? 1 : -1; bs[(i + d + bs.length) % bs.length].focus(); } };
+  document.addEventListener('pointerdown', () => { setTimeout(() => { if (!document.querySelector('.pop.menu')) openIdx = -1; }, 0); }, { capture: true, signal: chromeEvents.signal });
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------
@@ -146,7 +210,7 @@ function colorBtn(id, key, fallback) {
   const arrow = el('button', { class: 'tb tb-arrow', type: 'button', 'aria-label': app.cmdLabel(c) + ' ▾', 'aria-haspopup': 'menu', onclick: () => D.pickFormatColor(app, wrap, key), html: icon('down', '', 12) });
   const wrap = el('span', { class: 'tb-split' }, main, arrow); bindTip(main, () => app.cmdLabel(c)); bindTip(arrow, () => app.cmdLabel(c));
   const origPick = D.pickFormatColor; void origPick; synced.push(() => { bar.style.background = app.activeStyle()[key] || (key === 'c' ? 'var(--ink)' : 'transparent'); bar.classList.toggle('empty', !app.activeStyle()[key] && key === 'bg'); });
-  app.on('format', () => {}); return wrap;
+  return wrap;
 }
 function dropBtn(labelFn, build, { cls = '', icn, width } = {}) {
   const b = el('button', { class: 'tb tb-drop ' + cls, type: 'button', 'aria-haspopup': 'menu', onclick: () => showMenu(b, build(), { focus: false, align: 'start' }) }); if (width) b.style.minWidth = width + 'px';
@@ -176,7 +240,7 @@ function buildToolbar() {
   ];
   for (const g of groups) { tb.append(el('div', { class: 'tb-group', role: 'group' }, ...g), sep()); }
   tb.lastChild.remove();
-  const sync = () => synced.forEach(f => f()); app.on('selection', sync); app.on('change', sync); app.on('toolbar', sync); app.on('zoom', sync); app.on('sheets', sync); sync();
+  const sync = () => synced.forEach(f => f()); listen('selection', sync); listen('change', sync); listen('toolbar', sync); listen('zoom', sync); listen('sheets', sync); sync();
 }
 // Formatting buttons that open a picker need the anchor; wire "borders" to pass its element
 app.commands.get('borders').run = (a, anchor) => D.bordersMenu(app, anchor || document.querySelector('[data-cmd=borders]'));
@@ -185,14 +249,31 @@ app.commands.get('rotate').run = (a, anchor) => D.rotateMenu(app, anchor || dom.
 // ---------------------------------------------------------------------------------------------------------------------------------------------
 // Formula bar
 function buildFormulaBar() {
+  const actions = el('div', { class: 'edit-actions' },
+    el('button', { type: 'button', class: 'tb', id: 'cancelCell', 'aria-label': t('Cancel edit', 'إلغاء التعديل'), html: icon('close'), onclick: () => app.editor.cancel() }),
+    el('button', { type: 'button', class: 'tb', id: 'applyCell', 'aria-label': t('Apply edit', 'تطبيق التعديل'), html: icon('check'), onclick: () => app.commitActive() }));
+  actions.onpointerdown = e => e.preventDefault(); // Keep the field focused until the action runs.
+  dom.fbar.querySelector('.edit-actions')?.remove();
+  dom.fbar.insertBefore(actions, $('fxBtn'));
+  listen('editing', active => dom.fbar.classList.toggle('editing', active));
+  app.grid.catcher.setAttribute('aria-label', t('Spreadsheet', 'جدول البيانات'));
+  app.editor.ta.setAttribute('aria-label', t('Cell editor', 'محرر الخلية'));
   const nb = dom.nameBox; nb.setAttribute('aria-label', t('Cell reference', 'مرجع الخلية'));
-  nb.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); if (!app.goTo(nb.value)) { toast(t('That isn\'t a cell or range.', 'هذا ليس خلية أو نطاقاً.'), { kind: 'bad' }); return; } app.grid.focus(); } else if (e.key === 'Escape') { nb.blur(); app.refreshBar(); app.grid.focus(); } });
-  nb.addEventListener('focus', () => nb.select()); nb.addEventListener('blur', () => app.refreshBar());
-  $('nameDrop').addEventListener('click', e => { const names = [...app.wb.names.values()]; showMenu(e.currentTarget, names.length ? names.map(n => ({ label: n.name, sub: n.ref, run: () => app.goTo(n.name) })) : [{ label: t('No named ranges', 'لا نطاقات مسماة'), disabled: true }, { sep: true }, it('names')], { align: 'start' }); });
-  $('fxBtn').addEventListener('click', () => app.run('insertFunction'));
-  $('fxExpand').addEventListener('click', () => { dom.fbar.classList.toggle('open'); $('fxExpand').setAttribute('aria-expanded', String(dom.fbar.classList.contains('open'))); setTimeout(() => app.grid.resize(), 0); });
-  dom.fbarInput.addEventListener('keydown', e => { /* editor handles it */ });
-  $('fxBtn').setAttribute('aria-label', t('Insert function', 'إدراج دالة')); bindTip($('fxBtn'), t('Insert function', 'إدراج دالة'));
+  $('nameDrop').setAttribute('aria-label', t('Named ranges', 'النطاقات المسماة'));
+  dom.fbarInput.setAttribute('aria-label', t('Formula bar', 'شريط الصيغة'));
+  $('stage').setAttribute('aria-label', t('Spreadsheet', 'جدول البيانات'));
+  document.querySelector('.skip-link').textContent = t('Skip to the sheet', 'انتقل إلى الورقة');
+  document.querySelector('.drop-veil b').textContent = t('Drop a file to open it', 'أفلت ملفاً لفتحه');
+  if (!nb.dataset.bound) {
+    nb.dataset.bound = '1';
+    bindTip($('fxBtn'), () => t('Insert function', 'إدراج دالة'));
+    nb.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); if (!app.goTo(nb.value)) { toast(t('That isn\'t a cell or range.', 'هذا ليس خلية أو نطاقاً.'), { kind: 'bad' }); return; } app.grid.focus(); } else if (e.key === 'Escape') { nb.blur(); app.refreshBar(); app.grid.focus(); } });
+    nb.addEventListener('focus', () => nb.select()); nb.addEventListener('blur', () => app.refreshBar());
+    $('nameDrop').addEventListener('click', e => { const names = [...app.wb.names.values()]; showMenu(e.currentTarget, names.length ? names.map(n => ({ label: n.name, sub: n.ref, run: () => app.goTo(n.name) })) : [{ label: t('No named ranges', 'لا نطاقات مسماة'), disabled: true }, { sep: true }, it('names')], { align: 'start' }); });
+    $('fxBtn').addEventListener('click', () => app.run('insertFunction'));
+    $('fxExpand').addEventListener('click', () => { dom.fbar.classList.toggle('open'); $('fxExpand').setAttribute('aria-expanded', String(dom.fbar.classList.contains('open'))); setTimeout(() => app.grid.resize(), 0); });
+  }
+  $('fxBtn').setAttribute('aria-label', t('Insert function', 'إدراج دالة'));
   $('fxExpand').setAttribute('aria-label', t('Expand formula bar', 'توسيع شريط الصيغة'));
   app.editor.bar = dom.fbarInput;
 }
@@ -205,7 +286,7 @@ function buildSheetBar() {
   const all = el('button', { class: 'btn icon quiet', type: 'button', 'aria-label': t('All sheets', 'كل الأوراق'), 'aria-haspopup': 'menu', onclick: e => showMenu(e.currentTarget, app.wb.sheets.map((s, i) => ({ label: s.name + (s.visible ? '' : ' ' + t('(hidden)', '(مخفية)')), checked: i === app.wb.active, run: () => app.setActive(i) }))), html: icon('menu') });
   const tabs = el('div', { class: 'tabs-scroll', role: 'tablist', 'aria-label': t('Sheets', 'الأوراق') });
   const stats = el('button', { class: 'stats', type: 'button', 'aria-haspopup': 'menu', title: t('Selection totals', 'مجاميع التحديد'), onclick: e => statsMenu(e.currentTarget) });
-  const zoomWrap = el('div', { class: 'zoom-ctl' }, el('button', { class: 'btn icon quiet small', type: 'button', 'aria-label': t('Zoom out', 'تصغير'), onclick: () => app.zoomBy(-0.1), html: icon('minus', '', 16) }), (() => { const r = el('input', { type: 'range', min: 25, max: 300, step: 5, value: 100, 'aria-label': t('Zoom', 'التكبير'), oninput: () => app.setZoom(r.value / 100) }); app.on('zoom', () => { r.value = Math.round(app.sheet.zoom * 100); }); app.on('sheets', () => { r.value = Math.round(app.sheet.zoom * 100); }); return r; })(), el('button', { class: 'btn icon quiet small', type: 'button', 'aria-label': t('Zoom in', 'تكبير'), onclick: () => app.zoomBy(0.1), html: icon('plus', '', 16) }), el('button', { class: 'zoom-pct', type: 'button', onclick: () => app.setZoom(1), 'aria-label': t('Reset zoom', 'إعادة التكبير'), id: 'zoomPct', text: '100%' }));
+  const zoomWrap = el('div', { class: 'zoom-ctl' }, el('button', { class: 'btn icon quiet small', type: 'button', 'aria-label': t('Zoom out', 'تصغير'), onclick: () => app.zoomBy(-0.1), html: icon('minus', '', 16) }), (() => { const r = el('input', { type: 'range', min: 25, max: 300, step: 5, value: 100, 'aria-label': t('Zoom', 'التكبير'), oninput: () => app.setZoom(r.value / 100) }); listen('zoom', () => { r.value = Math.round(app.sheet.zoom * 100); }); listen('sheets', () => { r.value = Math.round(app.sheet.zoom * 100); }); return r; })(), el('button', { class: 'btn icon quiet small', type: 'button', 'aria-label': t('Zoom in', 'تكبير'), onclick: () => app.zoomBy(0.1), html: icon('plus', '', 16) }), el('button', { class: 'zoom-pct', type: 'button', onclick: () => app.setZoom(1), 'aria-label': t('Reset zoom', 'إعادة التكبير'), id: 'zoomPct', text: '100%' }));
   bar.append(add, all, tabs, el('span', { class: 'grow' }), stats, zoomWrap);
   let dragFrom = null;
   const renderTabs = () => {
@@ -235,8 +316,8 @@ function buildSheetBar() {
     stats.textContent = text; stats.hidden = !text;
   };
   const refreshStatsSoon = debounceFn(refreshStats, 60);
-  app.on('selection', refreshStatsSoon); app.on('change', refreshStatsSoon);
-  app.on('sheets', renderTabs); app.on('doc', renderTabs); app.on('zoom', () => { const p = $('zoomPct'); if (p) p.textContent = Math.round(app.sheet.zoom * 100) + '%'; }); app.on('sheets', () => { const p = $('zoomPct'); if (p) p.textContent = Math.round(app.sheet.zoom * 100) + '%'; });
+  listen('selection', refreshStatsSoon); listen('change', refreshStatsSoon);
+  listen('sheets', renderTabs); listen('doc', renderTabs); listen('zoom', () => { const p = $('zoomPct'); if (p) p.textContent = Math.round(app.sheet.zoom * 100) + '%'; }); listen('sheets', () => { const p = $('zoomPct'); if (p) p.textContent = Math.round(app.sheet.zoom * 100) + '%'; });
   renderTabs();
   function statsMenu(anchor) { const s = app.selectionStats(); const f = v => num(+v.toFixed(2), { maximumFractionDigits: 2 }); const set = m => () => { app.status.stats = m; refreshStats(); }; showMenu(anchor, [{ label: t('Summary', 'ملخص'), checked: app.status.stats === 'auto', run: set('auto') }, { sep: true }, ...[[t('Sum', 'المجموع'), f(s.sum)], [t('Average', 'المتوسط'), f(s.avg)], [t('Count', 'العدد'), num(s.count)], [t('Numbers', 'الأعداد'), num(s.nums)], [t('Min', 'الأصغر'), f(s.min)], [t('Max', 'الأكبر'), f(s.max)]].map(([l, v]) => ({ label: l, sub: v, run: () => { navigator.clipboard && navigator.clipboard.writeText(v); toast(t('Copied ', 'تم نسخ ') + v, { ms: 1200 }); } }))], { align: 'end' }); }
 }
@@ -264,19 +345,34 @@ addEventListener('drop', async e => { dom.app.classList.remove('dropping'); cons
 document.addEventListener('paste', e => { const items = e.clipboardData && e.clipboardData.files; if (items && items.length && /^image\//.test(items[0].type) && dom.app.dataset.view === 'editor' && !app.editor.active) { e.preventDefault(); F.addPicture(app, items[0]); } }, true);
 
 async function route() {
+  if (dom.app.dataset.view === 'editor' && !await app.prepareSwitch()) {
+    history.replaceState(null, '', '#/doc/' + app.meta.id);
+    return;
+  }
   const h = location.hash; const m = /^#\/doc\/([\w-]+)/.exec(h);
   if (new URLSearchParams(location.search).get('handoff')) { const f = await takeHandoff(); if (f && f.blob) { history.replaceState(null, '', location.pathname); await F.importFile(app, new File([f.blob], f.name || 'file.xlsx')); return; } }
   if (m) { if (app.meta.id === m[1] && dom.app.dataset.view === 'editor') return; if (await app.openStored(m[1])) { app.showEditor(); document.title = (app.meta.name || t('Untitled spreadsheet', 'جدول بلا عنوان')) + ' · ' + t('Daftar', 'دفتر'); return; } }
   const tpl = /^#\/new(?:\/(\w+))?/.exec(h); if (tpl) { history.replaceState(null, '', location.pathname); await app.newDocument(tpl[1] || 'blank'); return; }
-  app.goHome(false);
+  await app.goHome(false);
 }
 addEventListener('popstate', () => route());
 if ('launchQueue' in window) window.launchQueue.setConsumer(async p => { if (p.files && p.files.length) { try { F.importFile(app, await p.files[0].getFile()); } catch { /* ignore */ } } });
 
 // Rebuild text-bearing chrome when the language changes
-function buildChrome() { applyI18n(); buildTop(); buildMenubar(); buildToolbar(); buildFormulaBar(); buildSheetBar(); app.grid.readTheme(); app.refreshBar(); if (dom.app.dataset.view === 'home') renderHome(app, dom.home); }
+function buildChrome() {
+  chromeEvents?.abort();
+  chromeEvents = new AbortController();
+  subscriptions.splice(0).forEach(off => off());
+  applyI18n();
+  buildTop(); buildMenubar(); buildToolbar(); buildFormulaBar(); buildSheetBar();
+  app.grid.readTheme(); app.refreshBar();
+  if (dom.app.dataset.view === 'home') renderHome(app, dom.home);
+}
 onI18n(k => { if (k === 'lang') { buildChrome(); app.grid.invalidate(); } else if (k === 'theme') { app.grid.readTheme(); buildTop(); app.layoutObjects(); } });
-app.on('savestate', updateSaveState);
+app.on('savestate', state => {
+  updateSaveState();
+  if (state === 'error') toast(t('Storage unavailable. Download a copy to keep your changes.', 'التخزين غير متاح. نزّل نسخة لحفظ تغييراتك.'), { kind: 'bad', ms: 7000 });
+});
 app.on('doc', () => { if (dom.docName && document.activeElement !== dom.docName) dom.docName.value = app.meta.name || ''; });
 app.on('selection', () => app.refreshBar());
 
@@ -284,6 +380,7 @@ app.on('selection', () => app.refreshBar());
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) { const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname); if (!local || /[?&]sw\b/.test(location.search)) addEventListener('load', () => navigator.serviceWorker.register(new URL('../../sw.js', import.meta.url).href).catch(() => {})); }
 
 buildChrome(); hydrate();
+followPreferences(toggleLang, toggleTheme);
 dom.app.dataset.view = 'home';
 route().then(() => { document.documentElement.classList.remove('boot'); });
 document.documentElement.classList.remove('boot');

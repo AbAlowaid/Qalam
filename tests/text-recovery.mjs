@@ -17,7 +17,7 @@ try {
 
   const page = await browser.newPage({ viewport: { width: 1350, height: 870 } });
   page.on('pageerror', e => errors.push(e.message));
-  await page.goto(url);
+  await page.goto(url + '/pdf/');
   await page.waitForFunction(() => !!window.__qalam);
   await page.setInputFiles('#fileInput', { name: 'Arabic.pdf', mimeType: 'application/pdf', buffer });
   await page.waitForSelector('.page-canvas.ready');
@@ -145,7 +145,7 @@ try {
 
   const phone = await browser.newPage({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, locale: 'ar-SA' });
   phone.on('pageerror', e => errors.push(e.message));
-  await phone.goto(url);
+  await phone.goto(url + '/pdf/');
   await phone.tap('#emptySample');
   await phone.waitForSelector('.page-canvas.ready');
   await phone.tap('#moreBtn');

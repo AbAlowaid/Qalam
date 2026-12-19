@@ -90,7 +90,7 @@ export class Doc {
       tables: new Map([...this.wb.tables].map(([k, v]) => [k, { ...v }])),
       list: this.wb.sheets.slice(),
       sheets: this.wb.sheets.map(s => ({
-        s, name: s.name, cells: new Map(s.cells), colSize: s.colSize.clone(), rowSize: s.rowSize.clone(), colStyle: new Map(s.colStyle), rowStyle: new Map(s.rowStyle),
+        s, name: s.name, rtl: s.rtl, cells: new Map(s.cells), colSize: s.colSize.clone(), rowSize: s.rowSize.clone(), colStyle: new Map(s.colStyle), rowStyle: new Map(s.rowStyle),
         merges: s.merges.map(m => ({ ...m })), freeze: { ...s.freeze }, filter: s.filter ? JSON.parse(JSON.stringify({ ...s.filter, cols: Object.fromEntries(Object.entries(s.filter.cols || {}).map(([k, v]) => [k, { ...v, hide: v.hide ? [...v.hide] : undefined }])) })) : null,
         cf: JSON.parse(JSON.stringify(s.cf)), dv: JSON.parse(JSON.stringify(s.dv)), charts: JSON.parse(JSON.stringify(s.charts)), images: s.images.slice(),
         links: new Map(s.links), notes: new Map(s.notes), visible: s.visible, tabColor: s.tabColor, ext: { ...s.ext, dirty: true },
@@ -103,7 +103,7 @@ export class Doc {
     wb.sheets.length = 0; wb.sheets.push(...snap.list); wb.active = snap.active;
     wb.names = new Map([...snap.names].map(([k, v]) => [k, { ...v }])); wb.tables = new Map([...snap.tables].map(([k, v]) => [k, { ...v }]));
     for (const x of snap.sheets) {
-      const s = x.s; s.name = x.name; s.cells = new Map(x.cells); s.colSize = x.colSize.clone(); s.rowSize = x.rowSize.clone();
+      const s = x.s; s.name = x.name; s.rtl = x.rtl; s.cells = new Map(x.cells); s.colSize = x.colSize.clone(); s.rowSize = x.rowSize.clone();
       s.colStyle = new Map(x.colStyle); s.rowStyle = new Map(x.rowStyle); s.merges = x.merges.map(m => ({ ...m })); s.freeze = { ...x.freeze };
       s.filter = x.filter ? JSON.parse(JSON.stringify(x.filter)) : null;
       if (s.filter) for (const k of Object.keys(s.filter.cols || {})) if (s.filter.cols[k].hide) s.filter.cols[k].hide = new Set(s.filter.cols[k].hide);
@@ -371,7 +371,7 @@ export class Doc {
   }
 
   // ---- sheets ------------------------------------------------------------------------------------------------------------------------
-  addSheet(name, index) { return this.structural('Add sheet', () => { const s = this.wb.addSheet(name || this.wb.freeName('Sheet'), index); this.wb.active = this.wb.sheets.indexOf(s); return s; }); }
+  addSheet(name, index, rtl = false) { return this.structural('Add sheet', () => { const s = this.wb.addSheet(name || this.wb.freeName('Sheet'), index); s.rtl = rtl; this.wb.active = this.wb.sheets.indexOf(s); return s; }); }
   deleteSheet(sheet) {
     if (this.wb.sheets.length <= 1) return false;
     this.structural('Delete sheet', () => {
