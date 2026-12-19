@@ -39,11 +39,22 @@ export class SizeIndex {
 
 // Style table: every distinct style is stored once and cells hold its index.
 export const DEFAULT_FONT = { fn: 'Plex', sz: 12 };
+// Styles can come from files other people made, so values that end up in CSS or HTML are checked when a style is stored.
+const HEX = /^#[0-9A-Fa-f]{6}$/;
+const cleanStyle = o => {
+  const out = { ...o };
+  for (const k of ['c', 'bg']) if (out[k] !== undefined && !HEX.test(out[k])) delete out[k];
+  if (out.fn !== undefined && !/^[\p{L}\p{N} ._-]{1,64}$/u.test(out.fn)) delete out.fn;
+  if (out.sz !== undefined && !(typeof out.sz === 'number' && out.sz >= 1 && out.sz <= 409)) delete out.sz;
+  for (const k of ['bl', 'br', 'bt', 'bb']) if (out[k] !== undefined) { try { const b = JSON.parse(out[k]); if (!/^[a-zA-Z]{1,16}$/.test(b.s) || (b.c && !HEX.test(b.c))) delete out[k]; } catch { delete out[k]; } }
+  if (out.nf !== undefined && (typeof out.nf !== 'string' || out.nf.length > 250)) delete out.nf;
+  return out;
+};
 export class StyleTable {
   constructor() { this.list = [{}]; this.map = new Map([['{}', 0]]); this.patchCache = new Map(); }
   get(id) { return this.list[id] || this.list[0]; }
   intern(obj) {
-    const clean = {}; for (const k of Object.keys(obj).sort()) { const v = obj[k]; if (v !== undefined && v !== null && v !== false && v !== '' && !(k === 'nf' && v === 'General')) clean[k] = v; }
+    obj = cleanStyle(obj); const clean = {}; for (const k of Object.keys(obj).sort()) { const v = obj[k]; if (v !== undefined && v !== null && v !== false && v !== '' && !(k === 'nf' && v === 'General')) clean[k] = v; }
     const key = JSON.stringify(clean);
     let id = this.map.get(key);
     if (id === undefined) { id = this.list.length; this.list.push(clean); this.map.set(key, id); }

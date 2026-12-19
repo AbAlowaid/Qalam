@@ -37,4 +37,6 @@ assert.equal(s2.getCell(0, 3).f, 'SUM(A1:A5)'); assert.equal(s2.getCell(0, 3).v,
 // csv
 const csv = parseCsv('a;b;c\r\n1;"x;y";3\r\n'); assert.deepEqual(csv.rows, [['a', 'b', 'c'], ['1', 'x;y', '3']]); n++;
 assert.equal(decodeBytes(new Uint8Array([0xC7, 0xE1, 0xDA, 0xD1, 0xC8, 0xED, 0xC9, 0xC7, 0xC7, 0xC7, 0xC7, 0xC7, 0xC7, 0xC7, 0xC7, 0xC7, 0xC7, 0xC7])).startsWith('العربية'), true); n++;
+// imported styles and links are sanitised
+const st = d.wb.styles; const bad = st.get(st.intern({ c: '"><img src=x onerror=alert(1)>', bg: 'red;position:fixed', fn: 'Arial";x:y', b: true, bl: JSON.stringify({ s: 'thin', c: '"><b>' }) })); assert.deepEqual(bad, { b: true }); const okS = st.get(st.intern({ c: '#12ab34', fn: 'Cairo' })); assert.equal(okS.c, '#12ab34'); assert.equal(okS.fn, 'Cairo'); n++;
 console.log(`engine: ${n} checks passed`);

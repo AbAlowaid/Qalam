@@ -29,7 +29,7 @@ function sheetHtml(app, sheet, g, o) {
       if (s.u || s.st) css.push('text-decoration:' + [s.u ? 'underline' : '', s.st ? 'line-through' : ''].join(' '));
       for (const [k, side] of [['bt', 'top'], ['bb', 'bottom'], ['bl', 'left'], ['br', 'right']]) if (s[k]) { const b = JSON.parse(s[k]); css.push(`border-${side}:${BW[b.s] || 1}px ${b.s === 'dashed' ? 'dashed' : b.s === 'dotted' ? 'dotted' : b.s === 'double' ? 'double' : 'solid'} ${b.c || '#000'}`); }
       const span = m ? `colspan="${cols.filter(x => x >= m.c1 && x <= m.c2).length || 1}" rowspan="${rows.filter(x => x >= m.r1 && x <= m.r2).length || 1}"` : '';
-      h += `<td ${span} style="${css.join(';')}">${esc(disp.text).replace(/\n/g, '<br>')}</td>`;
+      h += `<td ${span} style="${esc(css.join(';'))}">${esc(disp.text).replace(/\n/g, '<br>')}</td>`;
     }
     h += '</tr>'; if (ri === 0 && o.repeat && !o.headers) h += '</thead><tbody>';
   });

@@ -51,3 +51,6 @@ export function download(name, data, mime) {
 }
 export const baseName = n => n.replace(/\.[^.]+$/, '');
 export const fileSize = n => (n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(0) + ' KB' : (n / 1048576).toFixed(1) + ' MB');
+
+// Links come from files other people made, so only a short list of schemes is ever followed.
+export const safeUrl = s => { const v = String(s || '').trim(); return /^(https?:\/\/|mailto:|tel:|#)/i.test(v) ? v : ''; };

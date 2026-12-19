@@ -1,5 +1,5 @@
 // Dialogs: find and replace, sorting, validation, names, functions, tools, settings, help and the command palette.
-import { el, esc, clamp, debounce } from './util.js';
+import { el, esc, clamp, debounce, safeUrl } from './util.js';
 import { dialog, popover, closePops, showMenu, toast, confirmDialog, pickColor } from './ui-kit.js';
 import { icon } from './icons.js';
 import { t, isAr, setLang, setTheme, getLang, getTheme, num, ago, dateStr } from './i18n.js';

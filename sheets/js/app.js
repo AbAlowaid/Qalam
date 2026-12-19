@@ -12,7 +12,7 @@ import { bindInteraction } from './interaction.js';
 import * as clip from './clipboard.js';
 import { toast as kitToast, showMenu, popover, closePops, dialog, confirmDialog } from './ui-kit.js';
 import { t, tf, isAr, onChange as onI18n, num as nfmt, ago } from './i18n.js';
-import { el, debounce, clamp, fontStack } from './util.js';
+import { el, debounce, clamp, fontStack, safeUrl } from './util.js';
 import { saveDoc, loadDoc, newId } from './store.js';
 import { validateInput } from './validation.js';
 
@@ -156,7 +156,8 @@ export class App {
   }
   openLink(link) {
     if (link.url.startsWith('#')) { const ref = link.url.slice(1); const m = /^(?:'?([^'!]+)'?!)?(.+)$/.exec(ref); if (m) { if (m[1]) { const i = this.wb.sheets.findIndex(s => s.name === m[1]); if (i >= 0) this.setActive(i); } const g = parseRange(m[2]); if (g) this.sel.set([g], { r: g.r1, c: g.c1 }); this.grid.ensureVisible(g.r1, g.c1); } return; }
-    window.open(link.url, '_blank', 'noopener,noreferrer');
+    const url = safeUrl(link.url); if (!url) { this.toast(t('This link type is blocked for safety.', 'نوع هذا الرابط محجوب للأمان.'), { kind: 'bad' }); return; }
+    window.open(url, '_blank', 'noopener,noreferrer');
   }
 
   // ---- zoom -------------------------------------------------------------------------------------------------------------------------------------------------------

@@ -34,7 +34,7 @@ function htmlTable(app, sheet, g, id) {
       const css = []; if (s.b) css.push('font-weight:700'); if (s.i) css.push('font-style:italic'); if (s.u) css.push('text-decoration:underline'); if (s.c) css.push('color:' + s.c); if (s.bg) css.push('background:' + s.bg);
       if (s.ha) css.push('text-align:' + { l: 'left', c: 'center', r: 'right', j: 'justify' }[s.ha]); if (s.sz) css.push(`font-size:${s.sz}pt`);
       const text = cell && cell.v !== null && cell.v !== undefined ? app.doc.display(sheet, r, c, { maxLen: 40 }).text : '';
-      out += `<td${m ? ` colspan="${m.c2 - m.c1 + 1}" rowspan="${m.r2 - m.r1 + 1}"` : ''} style="${css.join(';')}">${esc(text).replace(/\n/g, '<br>')}</td>`;
+      out += `<td${m ? ` colspan="${m.c2 - m.c1 + 1}" rowspan="${m.r2 - m.r1 + 1}"` : ''} style="${esc(css.join(';'))}">${esc(text).replace(/\n/g, '<br>')}</td>`;
     }
     out += '</tr>';
   }

@@ -7,6 +7,8 @@ import { compile, offsetFormula } from './parser.js';
 import { MAXC, MAXR, E, errFromCode, colIndex, parseRange, parseCell } from './values.js';
 import { readCharts } from './xlsx-charts.js';
 
+const safeUrl = s => { const v = String(s || '').trim(); return /^(https?:\/\/|mailto:|tel:|#)/i.test(v) ? v : ''; };
+
 const BUILTIN_NF = { 0: 'General', 1: '0', 2: '0.00', 3: '#,##0', 4: '#,##0.00', 9: '0%', 10: '0.00%', 11: '0.00E+00', 12: '# ?/?', 13: '# ??/??', 14: 'm/d/yyyy', 15: 'd-mmm-yy', 16: 'd-mmm', 17: 'mmm-yy', 18: 'h:mm AM/PM', 19: 'h:mm:ss AM/PM', 20: 'h:mm', 21: 'h:mm:ss', 22: 'm/d/yyyy h:mm', 37: '#,##0 ;(#,##0)', 38: '#,##0 ;[Red](#,##0)', 39: '#,##0.00;(#,##0.00)', 40: '#,##0.00;[Red](#,##0.00)', 45: 'mm:ss', 46: '[h]:mm:ss', 47: 'mmss.0', 48: '##0.0E+0', 49: '@' };
 const INDEXED = ['000000', 'FFFFFF', 'FF0000', '00FF00', '0000FF', 'FFFF00', 'FF00FF', '00FFFF', '000000', 'FFFFFF', 'FF0000', '00FF00', '0000FF', 'FFFF00', 'FF00FF', '00FFFF', '800000', '008000', '000080', '808000', '800080', '008080', 'C0C0C0', '808080', '9999FF', '993366', 'FFFFCC', 'CCFFFF', '660066', 'FF8080', '0066CC', 'CCCCFF', '000080', 'FF00FF', 'FFFF00', '00FFFF', '800080', '800000', '008080', '0000FF', '00CCFF', 'CCFFFF', 'CCFFCC', 'FFFF99', '99CCFF', 'FF99CC', 'CC99FF', 'FFCC99', '3366FF', '33CCCC', '99CC00', 'FFCC00', 'FF9900', 'FF6600', '666699', '969696', '003366', '339966', '003300', '333300', '993300', '993366', '333399', '333333'];
 const THEME_ORDER = ['lt1', 'dk1', 'lt2', 'dk2', 'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6', 'hlink', 'folHlink'];
@@ -30,10 +32,10 @@ export async function readXlsx(data, JSZip, opts = {}) {
   // theme
   const theme = { ...DEFAULT_THEME };
   const th = await xml('xl/theme/theme1.xml');
-  if (th) { const cs = findDeep(th, 'clrScheme'); if (cs) for (const e of cs.c) { const v = e.c[0]; if (v) theme[e.n] = (v.a.val || v.a.lastClr || theme[e.n]).toUpperCase(); if (v && v.n === 'sysClr' && v.a.lastClr) theme[e.n] = v.a.lastClr.toUpperCase(); } }
+  if (th) { const cs = findDeep(th, 'clrScheme'); if (cs) for (const e of cs.c) { const v = e.c[0]; if (v) { const hx = String(v.a.val || v.a.lastClr || '').toUpperCase(); theme[e.n] = /^[0-9A-F]{6}$/.test(hx) ? hx : theme[e.n]; } if (v && v.n === 'sysClr' && v.a.lastClr) theme[e.n] = v.a.lastClr.toUpperCase(); } }
   const color = el => {
     if (!el) return null;
-    if (el.a.rgb) return '#' + el.a.rgb.slice(-6).toUpperCase();
+    if (el.a.rgb) { const hx = el.a.rgb.slice(-6).toUpperCase(); return /^[0-9A-F]{6}$/.test(hx) ? '#' + hx : null; }
     if (el.a.theme !== undefined) { const k = THEME_ORDER[+el.a.theme]; const base = theme[k] || '000000'; return '#' + tint(base, parseFloat(el.a.tint || 0)).toUpperCase(); }
     if (el.a.indexed !== undefined) { const i = +el.a.indexed; return i === 64 ? null : '#' + (customPalette[i] || INDEXED[i] || '000000'); }
     if (el.a.auto) return null;
@@ -172,7 +174,7 @@ export async function readXlsx(data, JSZip, opts = {}) {
     // hyperlinks
     for (const h of kids(kid(root, 'hyperlinks'), 'hyperlink')) {
       const g = parseRange(h.a.ref); if (!g) continue;
-      let url = h.a.location ? '#' + h.a.location : sheetRels.get(h.a['r:id']) || '';
+      const url = h.a.location ? '#' + h.a.location : safeUrl(sheetRels.get(h.a['r:id']));
       if (url) sh.links.set(keyOf(g.r1, g.c1), { url, tip: h.a.tooltip || '' });
     }
     // data validation
