@@ -277,8 +277,9 @@ export class Grid {
   }
 
   drawContent(it, rg) {
-    const { r, c, rect, cell, st, cf } = it; const ctx = this.ctx, z = this.z, C = this.colors, sheet = this.sheet;
+    let { rect } = it; const { r, c, cell, st, cf } = it; const ctx = this.ctx, z = this.z, C = this.colors, sheet = this.sheet;
     const isEditing = this.editing && this.editing.r === r && this.editing.c === c;
+    { const f = sheet.filter; if (f && r === f.r1 && c >= f.c1 && c <= f.c2 && rect.w > 44) rect = { ...rect, w: rect.w - 22, x: this.rtl ? rect.x + 22 : rect.x }; } // leave room for the filter button
     // note marker
     if (sheet.notes.has(r * MAXC + c)) { ctx.fillStyle = '#D6452B'; const nx = this.rtl ? rect.x : rect.x + rect.w; ctx.beginPath(); ctx.moveTo(nx, rect.y); ctx.lineTo(nx + (this.rtl ? 7 : -7), rect.y); ctx.lineTo(nx, rect.y + 7); ctx.closePath(); ctx.fill(); }
     if (!cell || cell.v === null || cell.v === undefined) { if (cf && cf.icon) this.drawIcon(rect, cf.icon, 'left'); return; }

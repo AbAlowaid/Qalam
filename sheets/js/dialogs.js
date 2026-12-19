@@ -101,7 +101,7 @@ export function validationDialog(app, preset) {
   const rule = existing ? JSON.parse(JSON.stringify(existing)) : { ranges: app.ranges.map(normRange), type: preset || 'list', op: 'between', f1: '', f2: '', allowBlank: true, dropdown: true, stop: 'stop', error: '', prompt: '' };
   const types = [['any', t('Any value', 'أي قيمة')], ['list', t('Dropdown list', 'قائمة منسدلة')], ['checkbox', t('Checkbox', 'خانة اختيار')], ['whole', t('Whole number', 'عدد صحيح')], ['decimal', t('Number', 'عدد')], ['date', t('Date', 'تاريخ')], ['textLength', t('Text length', 'طول النص')], ['custom', t('Custom formula', 'صيغة مخصصة')]];
   const ops = [['between', t('between', 'بين')], ['notBetween', t('not between', 'ليس بين')], ['equal', t('equal to', 'يساوي')], ['notEqual', t('not equal to', 'لا يساوي')], ['greaterThan', t('greater than', 'أكبر من')], ['lessThan', t('less than', 'أصغر من')], ['greaterThanOrEqual', t('at least', 'على الأقل')], ['lessThanOrEqual', t('at most', 'على الأكثر')]];
-  const dyn = el('div', { class: 'cf-dyn' });
+  const dyn = el('div', { class: 'stack' });
   const rng = el('input', { class: 'input', type: 'text', dir: 'ltr', value: rule.ranges.map(rangeText).join(', ') });
   const draw = () => {
     dyn.replaceChildren();

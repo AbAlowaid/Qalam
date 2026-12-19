@@ -149,3 +149,7 @@ textarea.input { padding: 8px 10px; line-height: 1.45; min-height: 72px; resize:
 :lang(ar) .hero-h em { font-style: normal; }
 .note-line { display: flex; align-items: center; justify-content: center; gap: 7px; color: var(--ink-2); font-size: 14px; }
 .btn.big { min-height: 52px; padding-inline: 24px; font-size: 16px; gap: 11px; border-radius: 8px; }
+
+/* Dialog bodies built from plain wrappers: stack their fields with even spacing. */
+.dialog > .body > div:not([class]), .dialog > .body > .stack { display: flex; flex-direction: column; gap: 14px; }
+.stack > .field, .stack > .input, .stack > .select, .stack > textarea { width: 100%; }

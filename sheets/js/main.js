@@ -281,7 +281,7 @@ app.on('doc', () => { if (dom.docName && document.activeElement !== dom.docName)
 app.on('selection', () => app.refreshBar());
 
 // Offline support and install
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) { const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname); if (!local || /[?&]sw\b/.test(location.search)) addEventListener('load', () => navigator.serviceWorker.register(new URL('../sw.js', import.meta.url).href).catch(() => {})); }
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) { const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname); if (!local || /[?&]sw\b/.test(location.search)) addEventListener('load', () => navigator.serviceWorker.register(new URL('../../sw.js', import.meta.url).href).catch(() => {})); }
 
 buildChrome(); hydrate();
 dom.app.dataset.view = 'home';
