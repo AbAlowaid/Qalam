@@ -7,6 +7,17 @@ import { writeCharts } from './xlsx-charts.js';
 const BUILTIN = { 'General': 0, '0': 1, '0.00': 2, '#,##0': 3, '#,##0.00': 4, '0%': 9, '0.00%': 10, '0.00E+00': 11, '# ?/?': 12, '# ??/??': 13, 'm/d/yyyy': 14, 'd-mmm-yy': 15, 'd-mmm': 16, 'mmm-yy': 17, 'h:mm AM/PM': 18, 'h:mm:ss AM/PM': 19, 'h:mm': 20, 'h:mm:ss': 21, 'm/d/yyyy h:mm': 22, 'mm:ss': 45, '[h]:mm:ss': 46, '@': 49 };
 const XLFN = new Set(['IFNA', 'IFS', 'SWITCH', 'TEXTJOIN', 'CONCAT', 'MAXIFS', 'MINIFS', 'XLOOKUP', 'XMATCH', 'UNIQUE', 'SORTBY', 'SEQUENCE', 'RANDARRAY', 'LET', 'LAMBDA', 'MAP', 'REDUCE', 'SCAN', 'BYROW', 'BYCOL', 'MAKEARRAY', 'TEXTBEFORE', 'TEXTAFTER', 'TEXTSPLIT', 'TAKE', 'DROP', 'VSTACK', 'HSTACK', 'TOCOL', 'TOROW', 'CHOOSECOLS', 'CHOOSEROWS', 'EXPAND', 'WRAPROWS', 'WRAPCOLS', 'STDEV.S', 'STDEV.P', 'VAR.S', 'VAR.P', 'MODE.SNGL', 'MODE.MULT', 'PERCENTILE.INC', 'PERCENTILE.EXC', 'QUARTILE.INC', 'QUARTILE.EXC', 'RANK.EQ', 'RANK.AVG', 'PERCENTRANK.INC', 'NORM.DIST', 'NORM.S.DIST', 'NORM.INV', 'NORM.S.INV', 'BINOM.DIST', 'POISSON.DIST', 'EXPON.DIST', 'CONFIDENCE.NORM', 'COVARIANCE.P', 'COVARIANCE.S', 'CEILING.MATH', 'FLOOR.MATH', 'DAYS', 'ISOWEEKNUM', 'NETWORKDAYS.INTL', 'WORKDAY.INTL', 'NUMBERVALUE', 'UNICHAR', 'UNICODE', 'FORMULATEXT', 'ISFORMULA', 'SHEET', 'SHEETS', 'FORECAST.LINEAR', 'AGGREGATE', 'PDURATION', 'RRI', 'MUNIT']);
 const XLWS = new Set(['FILTER', 'SORT']);
+// Cell notes: a comments part plus the legacy VML shapes Excel needs in order to show them. Returns the part number.
+function writeComments(zip, sh, sheetNo, part, esc) {
+  const list = [...sh.notes].map(([k, v]) => ({ r: Math.floor(k / MAXC), c: k % MAXC, text: String(v && v.text !== undefined ? v.text : v || ''), author: String((v && v.author) || '') })).sort((a, b) => a.r - b.r || a.c - b.c);
+  const authors = [...new Set(list.map(x => x.author || 'Warraq'))];
+  const body = list.map(x => `<comment ref="${cellName(x.r, x.c)}" authorId="${authors.indexOf(x.author || 'Warraq')}"><text><r><t xml:space="preserve">${esc(x.text)}</t></r></text></comment>`).join('');
+  zip.file(`xl/comments${part}.xml`, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<comments xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><authors>${authors.map(a => `<author>${esc(a)}</author>`).join('')}</authors><commentList>${body}</commentList></comments>`);
+  const shapes = list.map((x, i) => `<v:shape id="_x0000_s${sheetNo * 1024 + i + 1}" type="#_x0000_t202" style="position:absolute;margin-left:80pt;margin-top:5pt;width:160pt;height:70pt;z-index:${i + 1};visibility:hidden" fillcolor="#ffffe1" o:insetmode="auto"><v:fill color2="#ffffe1"/><v:shadow on="t" color="black" obscured="t"/><v:path o:connecttype="none"/><v:textbox style="mso-direction-alt:auto"><div style="text-align:left"></div></v:textbox><x:ClientData ObjectType="Note"><x:MoveWithCells/><x:SizeWithCells/><x:Anchor>${x.c + 1}, 15, ${Math.max(0, x.r - 1)}, 10, ${x.c + 3}, 15, ${x.r + 3}, 4</x:Anchor><x:AutoFill>False</x:AutoFill><x:Row>${x.r}</x:Row><x:Column>${x.c}</x:Column></x:ClientData></v:shape>`).join('');
+  zip.file(`xl/drawings/vmlDrawing${part}.vml`, `<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="${sheetNo}"/></o:shapelayout><v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202" path="m,l,21600r21600,l21600,xe"><v:stroke joinstyle="miter"/><v:path gradientshapeok="t" o:connecttype="rect"/></v:shapetype>${shapes}</xml>`);
+  return part;
+}
+
 export function exportFormula(f) {
   let toks; try { toks = tokenize(f); } catch { return f; }
   let out = '', last = 0;
@@ -71,7 +82,7 @@ export async function writeXlsx(doc, JSZip) {
 
   // ---- sheets ----
   const sheetFiles = []; const ctRows = [];
-  let drawingCount = 0, chartCount = 0; const media = [];
+  let drawingCount = 0, chartCount = 0, commentCount = 0; const media = [];
   for (let n = 0; n < wb.sheets.length; n++) {
     const sh = wb.sheets[n]; const rels = []; let relId = 0;
     const rows = new Map();
@@ -177,6 +188,12 @@ export async function writeXlsx(doc, JSZip) {
       const id = 'rId' + (++relId); rels.push(`<Relationship Id="${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing${drawingCount}.xml"/>`);
       xml += `<drawing r:id="${id}"/>`;
     }
+    if (sh.notes.size) {
+      const c = writeComments(zip, sh, n + 1, ++commentCount, escapeXml);
+      const cid = 'rId' + (++relId), vid = 'rId' + (++relId);
+      rels.push(`<Relationship Id="${cid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="../comments${c}.xml"/>`, `<Relationship Id="${vid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing" Target="../drawings/vmlDrawing${c}.vml"/>`);
+      xml += `<legacyDrawing r:id="${vid}"/>`;
+    }
     xml += '</worksheet>';
     zip.file(`xl/worksheets/sheet${n + 1}.xml`, xml);
     if (rels.length) zip.file(`xl/worksheets/_rels/sheet${n + 1}.xml.rels`, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels.join('')}</Relationships>`);
@@ -195,12 +212,13 @@ export async function writeXlsx(doc, JSZip) {
   zip.file('docProps/core.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${escapeXml(wb.props.title || '')}</dc:title><dc:creator>${escapeXml(wb.props.author || 'Warraq Daftar')}</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${created.toISOString()}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${new Date().toISOString()}</dcterms:modified><dc:subject>${escapeXml(wb.props.subject || '')}</dc:subject><dc:description>${escapeXml(wb.props.description || '')}</dc:description></cp:coreProperties>`);
   zip.file('docProps/app.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>Warraq Daftar</Application></Properties>`);
   zip.file('_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/></Relationships>`);
-  const ct = [`<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>`, `<Default Extension="xml" ContentType="application/xml"/>`, `<Default Extension="png" ContentType="image/png"/>`, `<Default Extension="jpeg" ContentType="image/jpeg"/>`, `<Default Extension="gif" ContentType="image/gif"/>`,
+  const ct = [`<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>`, `<Default Extension="xml" ContentType="application/xml"/>`, `<Default Extension="vml" ContentType="application/vnd.openxmlformats-officedocument.vmlDrawing"/>`, `<Default Extension="png" ContentType="image/png"/>`, `<Default Extension="jpeg" ContentType="image/jpeg"/>`, `<Default Extension="gif" ContentType="image/gif"/>`,
     `<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>`,
     ...sheetFiles.map(f => `<Override PartName="/${f}" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`),
     `<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>`, `<Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>`, `<Override PartName="/xl/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>`,
     `<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>`, `<Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>`];
   for (let i = 1; i <= drawingCount; i++) ct.push(`<Override PartName="/xl/drawings/drawing${i}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>`);
+  for (let i = 1; i <= commentCount; i++) ct.push(`<Override PartName="/xl/comments${i}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml"/>`);
   for (let i = 1; i <= chartCount; i++) ct.push(`<Override PartName="/xl/charts/chart${i}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>`);
   zip.file('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">${ct.join('')}</Types>`);
   return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', compressionOptions: { level: 6 } });

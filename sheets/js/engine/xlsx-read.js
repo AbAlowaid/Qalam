@@ -196,6 +196,16 @@ export async function readXlsx(data, JSZip, opts = {}) {
       const url = h.a.location ? '#' + h.a.location : safeUrl(sheetRels.get(h.a['r:id']));
       if (url) sh.links.set(keyOf(g.r1, g.c1), { url, tip: h.a.tooltip || '' });
     }
+    // cell comments (notes): kept as plain text with their author
+    for (const cp of await readRelsOfType(zip, path.replace(/([^/]+)$/, '_rels/$1.rels'), path.replace(/[^/]+$/, ''), 'comments')) {
+      const cx = await xml(cp); if (!cx) continue;
+      const authors = kids(kid(cx, 'authors'), 'author').map(a => textOf(a).trim());
+      for (const cm of kids(kid(cx, 'commentList'), 'comment')) {
+        const g = parseCell(cm.a.ref || ''); if (!g) continue;
+        const author = authors[+cm.a.authorId] || ''; const body = commentText(cm, author);
+        if (body.trim()) sh.notes.set(keyOf(g.r, g.c), author ? { text: body, author } : { text: body });
+      }
+    }
     // data validation
     for (const dv of kids(kid(root, 'dataValidations'), 'dataValidation')) {
       const ranges = (dv.a.sqref || '').split(/\s+/).map(parseRange).filter(Boolean);
@@ -273,6 +283,32 @@ export async function readXlsx(data, JSZip, opts = {}) {
 const pendingChild = [];
 
 function findDeep(el, name) { if (!el) return null; if (el.n === name) return el; for (const c of el.c) { const r = findDeep(c, name); if (r) return r; } return null; }
+
+// Targets of the relationships of one type (e.g. 'comments'), resolved against the source part's folder.
+export async function readRelsOfType(zip, path, base, suffix) {
+  const f = zip.file(path); const out = []; if (!f) return out;
+  const x = parseXml(await f.async('string'));
+  for (const r of x.c) {
+    if (r.n !== 'Relationship' || r.a.TargetMode === 'External' || !String(r.a.Type || '').endsWith('/' + suffix)) continue;
+    let t = r.a.Target || ''; if (t.startsWith('/')) { out.push(t.slice(1)); continue; }
+    const st = []; for (const p of (base + t).split('/')) { if (p === '..') st.pop(); else if (p && p !== '.') st.push(p); }
+    out.push(st.join('/'));
+  }
+  return out;
+}
+
+// Plain text of a cell comment. Excel writes the author as a bold first run ("Author:"); it is not part of the note.
+function commentText(el, author) {
+  const runs = kids(kid(el, 'text'), 'r'); let text = '';
+  if (runs.length) {
+    runs.forEach((r, i) => {
+      const t = kids(r, 't').map(textOf).join('');
+      if (i === 0 && kid(kid(r, 'rPr'), 'b') && author && t.replace(/\s+$/, '') === author + ':') return;
+      text += t;
+    });
+  } else text = textOf(kid(kid(el, 'text'), 't'));
+  return text.replace(/^\r?\n/, '').replace(/\r\n?/g, '\n');
+}
 
 export async function readRels(zip, path, base = 'xl/') {
   const f = zip.file(path); const out = new Map(); if (!f) return out;

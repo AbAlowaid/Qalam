@@ -34,6 +34,23 @@ sh.charts.push({ id: 'c', type: 'column', title: 'T', anchor: { r: 8, c: 8, dx: 
 const bytes = await writeXlsx(d, JSZip); const back = await readXlsx(bytes, JSZip); const s2 = back.wb.sheets[0];
 assert.equal(s2.getCell(0, 3).f, 'SUM(A1:A5)'); assert.equal(s2.getCell(0, 3).v, 240); assert.equal(back.wb.styles.get(s2.styleAt(0, 0)).b, true); assert.equal(s2.charts.length, 1); assert.equal(s2.charts[0].series[0].vals, "Sheet1!$A$1:$A$5"); n++;
 
+// cell notes survive XLSX export and import, including Arabic text, line breaks and markup-like characters
+{
+  const nd = new Doc(); const ns = nd.wb.sheets[0]; nd.setInput(ns, 0, 0, '1');
+  ns.notes.set(0 * 16384 + 0, { text: 'Check <this> & "that"\nسطر ثانٍ' }); ns.notes.set(4 * 16384 + 2, { text: 'Second', author: 'Sara' });
+  const bytes = await writeXlsx(nd, JSZip); const zip = await JSZip.loadAsync(bytes);
+  for (const part of ['xl/comments1.xml', 'xl/drawings/vmlDrawing1.vml']) assert.ok(zip.file(part), part + ' is written');
+  assert.match(await zip.file('[Content_Types].xml').async('string'), /spreadsheetml\.comments\+xml/); assert.match(await zip.file('xl/worksheets/sheet1.xml').async('string'), /<legacyDrawing r:id=/);
+  const back = await readXlsx(bytes, JSZip); const bn = back.wb.sheets[0].notes;
+  assert.equal(bn.get(0).text, 'Check <this> & "that"\nسطر ثانٍ'); assert.equal(bn.get(4 * 16384 + 2).text, 'Second'); assert.equal(bn.get(4 * 16384 + 2).author, 'Sara'); assert.equal(bn.size, 2);
+  // Excel puts the author in a bold first run; it must not leak into the note
+  const z2 = await JSZip.loadAsync(bytes);
+  z2.file('xl/comments1.xml', '<?xml version="1.0"?><comments xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><authors><author>Ali</author></authors><commentList><comment ref="B2" authorId="0"><text><r><rPr><b/><sz val="9"/></rPr><t>Ali:</t></r><r><rPr><sz val="9"/></rPr><t xml:space="preserve">\nملاحظة </t></r><r><t>مهمة</t></r></text></comment></commentList></comments>');
+  const ex = await readXlsx(await z2.generateAsync({ type: 'uint8array' }), JSZip); const en = ex.wb.sheets[0].notes;
+  assert.deepEqual([...en], [[1 * 16384 + 1, { text: 'ملاحظة مهمة', author: 'Ali' }]]);
+  n += 3;
+}
+
 // csv
 const csv = parseCsv('a;b;c\r\n1;"x;y";3\r\n'); assert.deepEqual(csv.rows, [['a', 'b', 'c'], ['1', 'x;y', '3']]); n++;
 assert.equal(decodeBytes(new Uint8Array([0xC7, 0xE1, 0xDA, 0xD1, 0xC8, 0xED, 0xC9, 0xC7, 0xC7, 0xC7, 0xC7, 0xC7, 0xC7, 0xC7, 0xC7, 0xC7, 0xC7, 0xC7])).startsWith('العربية'), true); n++;
