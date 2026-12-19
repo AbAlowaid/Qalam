@@ -81,6 +81,7 @@ export class Editor {
   }
   paint() {
     const e = this.edit; if (!e) return; const html = this.isFormula ? highlight(e.text, this.app.sheet.name).html : esc(e.text);
+    this.app.lastBarText = null;
     this.bar.dir = this.barUnder.dir = this.isFormula ? 'ltr' : 'auto';
     this.under.innerHTML = html + '\n'; this.barUnder.innerHTML = html + '\n';
     this.app.grid.refHighlights = this.isFormula ? highlight(e.text, e.sheet.name).refs.map(r => ({ ...r })).filter(r => !r.sheetName || r.sheetName.toLowerCase() === e.sheet.name.toLowerCase()) : [];

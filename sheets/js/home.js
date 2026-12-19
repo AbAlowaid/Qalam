@@ -17,7 +17,7 @@ function recentMenu(app, host, doc, open) {
     if (!record) return failed();
     if (copy) { record.id = newId(); record.created = Date.now(); }
     record.name = name;
-    record.updated = Date.now();
+    record.edited = record.updated = Date.now();
     if (!await saveDoc(record)) return failed();
     refresh();
   }

@@ -1,4 +1,8 @@
 /* One set of measurements for all three start pages, independent of the editor chrome. */
+html.boot body { visibility: hidden; }
+:root[lang="ar"] :is(.page,[data-view="home"],[data-state="empty"]) :is(a.brandline,a.brand) :is(.wordmark,.wm) {
+  font-size: 29px; letter-spacing: normal; line-height: 1.35;
+}
 :root {
   --gutter: max(6vw, (100% - 1080px) / 2);
   --mast: calc(80px + var(--sat));
@@ -51,7 +55,11 @@
 }
 :is(.empty-actions,.w-actions,#dropArea) .btn.big svg { display: block; width: 20px; height: 20px; }
 @media (max-width: 860px) {
-  :root { --mast: calc(68px + var(--sat)); --lead-space: clamp(28px,5vh,52px); }
+  html.boot body { visibility: hidden; }
+:root[lang="ar"] :is(.page,[data-view="home"],[data-state="empty"]) :is(a.brandline,a.brand) :is(.wordmark,.wm) {
+  font-size: 29px; letter-spacing: normal; line-height: 1.35;
+}
+:root { --mast: calc(68px + var(--sat)); --lead-space: clamp(28px,5vh,52px); }
   .app .welcome, .w-top { grid-template-columns: minmax(0,1fr); gap: 42px; text-align: center; }
   .app .sample { width: min(56vw,260px); }
   .intro { text-align: center; }

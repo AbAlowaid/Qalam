@@ -26,7 +26,7 @@ export const toggleTheme = () => setTheme(theme === 'dark' ? 'light' : 'dark');
 
 // Numbers shown in the interface follow the language (Arabic-Indic digits in Arabic).
 export const num = (n, opts) => new Intl.NumberFormat(lang === 'ar' ? 'ar-EG' : 'en-US', opts).format(n);
-export const dateStr = ts => new Intl.DateTimeFormat(lang === 'ar' ? 'ar-SA-u-nu-arab' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' }).format(ts);
+export const dateStr = ts => new Intl.DateTimeFormat(lang === 'ar' ? 'ar-SA-u-ca-gregory-nu-arab' : 'en-GB', { dateStyle: 'medium', timeStyle: 'long' }).format(ts);
 export function ago(ts) {
   const s = Math.max(1, Math.round((Date.now() - ts) / 1000));
   const rtf = new Intl.RelativeTimeFormat(lang === 'ar' ? 'ar' : 'en', { numeric: 'auto' });

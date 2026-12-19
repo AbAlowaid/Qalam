@@ -40,7 +40,7 @@ export function onLaunchFiles(fn) {
 
 // The browser's own pinch zoom (double-tap zoom is off in the CSS) would scale the whole app and push the bars off screen.
 // The document has its own zoom; everything else stays at its designed size.
-export function lockPageZoom() {
+export function lockPageZoom(surface = '#workspace') {
   for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, e => e.preventDefault(), { passive: false });
-  document.addEventListener('wheel', e => { if (e.ctrlKey && !(e.target.closest && e.target.closest('#workspace'))) e.preventDefault(); }, { passive: false });
+  document.addEventListener('wheel', e => { if ((e.ctrlKey || e.metaKey) && !e.target.closest?.(surface)) e.preventDefault(); }, { passive: false });
 }

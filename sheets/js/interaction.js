@@ -124,7 +124,11 @@ export function bindInteraction(app) {
   // ---- wheel & zoom -----------------------------------------------------------------------------------------------------------
   host.addEventListener('wheel', e => {
     e.preventDefault();
-    if (e.ctrlKey || e.metaKey) { app.zoomBy(e.deltaY < 0 ? 0.1 : -0.1); return; }
+    if (e.ctrlKey || e.metaKey) {
+      const delta = clamp(e.deltaY * (e.deltaMode === 1 ? 16 : 1), -80, 80);
+      app.setZoom(g.z * Math.exp(-delta * 0.0026), pos(e));
+      return;
+    }
     let dx = e.deltaX, dy = e.deltaY; if (e.deltaMode === 1) { dx *= 32; dy *= 32; } else if (e.deltaMode === 2) { dx *= g.W; dy *= g.H; }
     if (e.shiftKey && !dx) { dx = dy; dy = 0; }
     if (g.rtl) dx = -dx; g.scrollBy(dx, dy);
@@ -146,7 +150,7 @@ export function bindInteraction(app) {
   cv.addEventListener('pointercancel', touchEnd);
   function touchMove(e) {
     if (e.pointerType !== 'touch') return; const t0 = touches.get(e.pointerId); if (!t0) return; t0.x = e.clientX; t0.y = e.clientY;
-    if (pinch && touches.size === 2) { const [a, b] = [...touches.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); app.setZoom(clamp(pinch.z * d / pinch.d, 0.4, 3)); return; }
+    if (pinch && touches.size === 2) { const [a, b] = [...touches.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); app.setZoom(pinch.z * d / pinch.d, pos({ clientX: (a.x + b.x) / 2, clientY: (a.y + b.y) / 2 })); return; }
     if (!drag || drag.kind !== 'touch' || e.pointerId !== drag.id) return;
     const dx = e.clientX - drag.lx, dy = e.clientY - drag.ly; if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 8) return; drag.moved = true;
     if (drag.h && (drag.h.type === 'colResize' || drag.h.type === 'rowResize')) { return; }

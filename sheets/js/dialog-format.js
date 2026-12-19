@@ -1,5 +1,5 @@
 // Formatting dialogs: format cells, colours, borders, conditional formatting, alternating colours, chart editor.
-import { el, FONT_CHOICES, fontStack, clamp, esc } from './util.js';
+import { download, el, FONT_CHOICES, fontStack, clamp, esc } from './util.js';
 import { dialog, popover, closePops, pickColor, showMenu, toast } from './ui-kit.js';
 import { icon } from './icons.js';
 import { t, isAr } from './i18n.js';
@@ -190,28 +190,100 @@ export function alternatingColors(app) {
 // ---- chart editor panel ----------------------------------------------------------------------------------------------------------------------------------
 export function chartPanel(app, ch) {
   ch = ch || (app.objects.selected && app.objects.selected.kind === 'chart' ? app.objects.selected.o : app.sheet.charts[app.sheet.charts.length - 1]); if (!ch) { toast(t('Select a chart first.', 'حدّد رسماً بيانياً أولاً.')); return; }
-  const host = app.dom.panel; host.hidden = false; app.dom.app.classList.add('has-panel'); host.replaceChildren();
-  const commit = (label, fn, quick) => { const apply = () => { fn(); app.objects.layout(); for (const n of app.objects.nodes.values()) n._w = null; app.objects.layout(); app.meta.saved = false; app.autosave(); }; if (quick) apply(); else app.doc.structural(label, apply); };
+  const host = app.dom.panel;
+  const previousTab = host.chart?.id === ch.id ? host.dataset.tab : null;
+  host.hidden = false; app.dom.app.classList.add('has-panel'); host.replaceChildren();
+  const commit = (label, fn) => {
+    if (app.sheet.charts.includes(ch)) app.doc.editObject(app.sheet, ch, label, fn);
+  };
   const types = [['column', 'chart', t('Column', 'أعمدة')], ['bar', 'barH', t('Bar', 'أشرطة')], ['line', 'chartLine', t('Line', 'خطي')], ['area', 'area', t('Area', 'مساحة')], ['pie', 'chartPie', t('Pie', 'دائري')], ['donut', 'donut', t('Donut', 'حلقي')], ['scatter', 'scatter', t('Scatter', 'نقطي')]];
-  const close = el('button', { class: 'btn icon quiet', type: 'button', 'aria-label': t('Close', 'إغلاق'), onclick: () => { host.hidden = true; app.dom.app.classList.remove('has-panel'); setTimeout(() => app.grid.resize(), 0); }, html: icon('close') });
+  const close = el('button', { class: 'btn icon quiet', type: 'button', 'aria-label': t('Close', 'إغلاق'), onclick: () => { host.hidden = true; host.chart = host.syncSize = null; host.replaceChildren(); app.dom.app.classList.remove('has-panel'); setTimeout(() => app.grid.resize(), 0); }, html: icon('close') });
   const typeRow = el('div', { class: 'ch-types' }, ...types.map(([v, ic, l]) => el('button', { class: 'ch-type', type: 'button', 'aria-pressed': String(ch.type === v), title: l, onclick: ev => { commit('Chart type', () => { ch.type = v; if (v === 'pie' || v === 'donut') ch.legend = ch.legend === 'none' ? 'right' : ch.legend; }); [...typeRow.children].forEach(b => b.setAttribute('aria-pressed', 'false')); ev.currentTarget.setAttribute('aria-pressed', 'true'); } }, el('span', { html: icon(ic, '', 22) }), el('small', { text: l }))));
-  const field = (label, node) => el('div', { class: 'field' }, el('label', { text: label }), node);
+  const field = (label, node) => el('label', { class: 'field' }, el('span', { text: label }), node);
   const title = el('input', { class: 'input', type: 'text', dir: 'auto', value: ch.title || '', placeholder: t('Chart title', 'عنوان الرسم') }); title.addEventListener('change', () => commit('Chart title', () => { ch.title = title.value; }));
-  const rangeOf = () => { const s0 = ch.series[0]; if (!s0) return ''; return s0.vals || ''; };
   const dataSeries = el('div', { class: 'ch-series' });
   const drawSeries = () => { dataSeries.replaceChildren(...ch.series.map((s, i) => el('div', { class: 'ch-ser' }, (() => { const b = el('button', { class: 'swatch-btn', type: 'button', 'aria-label': t('Series colour', 'لون السلسلة'), style: { background: s.color || PALETTE[i % PALETTE.length] }, onclick: () => pickColor(b, { current: s.color, keep: true, level: 1, onPick: c => { commit('Series colour', () => { s.color = c; }); b.style.background = c; } }) }); return b; })(), el('input', { class: 'input', type: 'text', dir: 'ltr', value: s.vals || '', 'aria-label': t('Values range', 'نطاق القيم'), onchange: e => commit('Series data', () => { s.vals = e.target.value; }) }), el('button', { class: 'btn icon quiet', type: 'button', 'aria-label': t('Remove series', 'إزالة السلسلة'), onclick: () => { commit('Remove series', () => ch.series.splice(i, 1)); drawSeries(); }, html: icon('close', '', 16) })))); };
   drawSeries();
   const catsIn = el('input', { class: 'input', type: 'text', dir: 'ltr', value: (ch.series[0] && ch.series[0].cats) || '', placeholder: 'Sheet1!$A$2:$A$10' }); catsIn.addEventListener('change', () => commit('Chart categories', () => { for (const s of ch.series) s.cats = catsIn.value || null; }));
   const addSer = el('button', { class: 'btn small', type: 'button', text: t('Add series', 'إضافة سلسلة'), onclick: () => { const g = normRange(app.sel.last); const q = /[^A-Za-z0-9_]/.test(app.sheet.name) ? "'" + app.sheet.name.replace(/'/g, "''") + "'" : app.sheet.name; commit('Add series', () => ch.series.push({ name: '', cats: ch.series[0] && ch.series[0].cats, vals: `${q}!$${colName(g.c1)}$${g.r1 + 1}:$${colName(g.c2)}$${g.r2 + 1}` })); drawSeries(); } });
   const legend = el('select', { class: 'select', onchange: e => commit('Legend', () => { ch.legend = e.target.value; }) }, ...[['bottom', t('Bottom', 'أسفل')], ['right', t('Right', 'يمين')], ['top', t('Top', 'أعلى')], ['left', t('Left', 'يسار')], ['none', t('None', 'بلا')]].map(([v, l]) => el('option', { value: v, text: l, selected: (ch.legend || 'bottom') === v ? true : null })));
-  const chk = (label, key, extra) => el('label', { class: 'check-row' }, el('input', { type: 'checkbox', checked: ch[key] ? true : null, onchange: e => commit(label, () => { ch[key] = e.target.checked; if (extra) extra(e.target.checked); }) }), label);
+  const chk = (label, key, extra) => el('label', { class: 'check-row' }, el('input', { type: 'checkbox', checked: (key === 'grid' ? ch.grid !== false : ch[key]) ? true : null, onchange: e => commit(label, () => { ch[key] = e.target.checked; if (extra) extra(e.target.checked); }) }), label);
   const xT = el('input', { class: 'input', type: 'text', dir: 'auto', value: ch.xTitle || '', onchange: e => commit('Axis title', () => { ch.xTitle = e.target.value; }) });
   const yT = el('input', { class: 'input', type: 'text', dir: 'auto', value: ch.yTitle || '', onchange: e => commit('Axis title', () => { ch.yTitle = e.target.value; }) });
-  host.append(el('header', { class: 'panel-head' }, el('h2', { text: t('Chart', 'الرسم البياني') }), close),
-    el('div', { class: 'panel-body' }, el('div', { class: 'lbl', text: t('Type', 'النوع') }), typeRow, field(t('Title', 'العنوان'), title), el('div', { class: 'lbl', text: t('Data', 'البيانات') }), dataSeries, addSer, field(t('Category labels', 'تسميات الفئات'), catsIn),
-      el('div', { class: 'lbl', text: t('Options', 'الخيارات') }), field(t('Legend', 'مفتاح الرسم'), legend), chk(t('Stacked', 'متراكم'), 'stacked'), chk(t('Smooth lines', 'خطوط منحنية'), 'smooth'), chk(t('Show gridlines', 'إظهار خطوط الشبكة'), 'grid', null), field(t('Horizontal axis title', 'عنوان المحور الأفقي'), xT), field(t('Vertical axis title', 'عنوان المحور الرأسي'), yT)));
-  // gridlines default on
-  if (ch.grid === undefined) ch.grid = true;
+  const width = dimension('w', 200, t('Width (px)', 'العرض (بكسل)'));
+  const height = dimension('h', 140, t('Height (px)', 'الارتفاع (بكسل)'));
+  function dimension(key, min, label) {
+    const input = el('input', { class: 'input', type: 'number', inputmode: 'numeric', 'aria-label': label, min, max: 8192, value: Math.round(ch[key]), dir: 'ltr' });
+    input.onchange = () => {
+      if (!Number.isFinite(input.valueAsNumber)) { input.value = Math.round(ch[key]); return; }
+      const size = clamp(Math.round(input.valueAsNumber), min, 8192);
+      commit('Resize chart', () => {
+        if (ch.lockRatio) {
+          const scale = clamp(size / ch[key], Math.max(200 / ch.w, 140 / ch.h), Math.min(8192 / ch.w, 8192 / ch.h));
+          ch.w = Math.round(ch.w * scale); ch.h = Math.round(ch.h * scale);
+        } else ch[key] = size;
+      });
+      input.value = Math.round(ch[key]);
+    };
+    input.onkeydown = e => { if (e.key === 'Enter') input.blur(); };
+    return input;
+  }
+  const syncSize = () => { width.value = Math.round(ch.w); height.value = Math.round(ch.h); };
+  const fit = el('button', { class: 'btn small', type: 'button', text: t('Fit to view', 'ملاءمة مساحة العرض'), onclick: () => {
+    const g = app.grid, margin = 18;
+    const available = g.H - g.headH - 2 * margin - (getComputedStyle(host).position === 'absolute' ? host.offsetHeight : 0);
+    const scale = Math.min((g.W - g.headW - 2 * margin) / (ch.w * g.z), available / (ch.h * g.z));
+    commit('Fit chart', () => {
+      const ratio = clamp(scale, Math.max(200 / ch.w, 140 / ch.h), Math.min(8192 / ch.w, 8192 / ch.h));
+      ch.w = Math.round(ch.w * ratio);
+      ch.h = Math.round(ch.h * ratio);
+      ch.anchor = app.objects.pointToAnchor(g.rtl ? g.W - g.headW - margin : g.headW + margin, g.headH + margin);
+    });
+  } });
+  const saveChart = el('button', { type: 'button', class: 'btn small', onclick: () => {
+    const svg = renderChart(app, ch, ch.w, ch.h, app.sheet);
+    if (svg.includes('data-range-limit="true"')) return toast(t('Choose a smaller chart range.', 'حدّد نطاقاً أصغر للرسم.'), { kind: 'bad' });
+    download((ch.title || t('Chart', 'رسم بياني')).replace(/[/\\]/g, '-') + '.svg', svg, 'image/svg+xml');
+  } }, el('span', { html: icon('download', '', 16) }), t('Save SVG', 'تنزيل SVG'));
+  const controls = el('div', { class: 'chart-controls' },
+    el('div', { class: 'chart-dimensions' }, field(width.getAttribute('aria-label'), width), field(height.getAttribute('aria-label'), height)),
+    chk(t('Lock aspect ratio', 'تثبيت نسبة الأبعاد'), 'lockRatio'),
+    el('div', { class: 'chart-actions' }, fit, saveChart));
+  host.chart = ch;
+  host.syncSize = syncSize;
+  const sections = [
+    [t('Design', 'التصميم'), [typeRow, field(t('Title', 'العنوان'), title), field(t('Legend', 'مفتاح الرسم'), legend)]],
+    [t('Size', 'الحجم'), [controls]],
+    [t('Data', 'البيانات'), [dataSeries, addSer, field(t('Category labels', 'تسميات الفئات'), catsIn)]],
+    [t('Axes', 'المحاور'), [chk(t('Stacked', 'متراكم'), 'stacked'), chk(t('Smooth lines', 'خطوط منحنية'), 'smooth'),
+      chk(t('Show gridlines', 'إظهار خطوط الشبكة'), 'grid'), field(t('Horizontal axis title', 'عنوان المحور الأفقي'), xT), field(t('Vertical axis title', 'عنوان المحور الرأسي'), yT)]],
+  ];
+  const body = el('div', { class: 'panel-body' });
+  const nav = el('div', { class: 'chart-nav' }, ...sections.map(([label], i) =>
+    el('button', { type: 'button', text: label, onclick: () => activate(i) })));
+  function activate(index) {
+    host.dataset.tab = index;
+    [...nav.children].forEach((btn, i) => btn.setAttribute('aria-pressed', String(i === index)));
+    body.replaceChildren(...sections[index][1]);
+    body.scrollTop = 0;
+  }
+  host.append(el('header', { class: 'panel-head' }, el('h2', { text: t('Chart', 'الرسم البياني') }), close), nav, body);
+  activate(Number(previousTab || 0));
+  if (previousTab == null) requestAnimationFrame(() => {
+    if (host.chart !== ch || host.hidden) return;
+    const g = app.grid;
+    g.resize();
+    const mobile = getComputedStyle(host).position === 'absolute';
+    const bottom = g.H - (mobile ? host.offsetHeight : 0);
+    if (mobile) {
+      const fitZoom = Math.min((g.W - g.headW - 28) / ch.w, (bottom - g.headH - 28) / ch.h);
+      if (fitZoom < g.z) app.setZoom(Math.floor(100 * fitZoom) / 100);
+    }
+    const box = g.anchorRect(ch.anchor, ch.w, ch.h);
+    const x = g.rtl ? g.W - box.x - box.w : box.x;
+    const reveal = (start, size, lo, hi) => start - clamp(start, lo + 12, Math.max(lo + 12, hi - size - 12));
+    g.scrollBy(reveal(x, box.w, g.headW, g.W), reveal(box.y, box.h, g.headH, bottom));
+  });
   app.emit('panel');
 }
 void MAXR; void MAXC; void esc; void clamp; void isAr; void renderChart; void chartFromRange; void compileFormat;

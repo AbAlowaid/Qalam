@@ -4,12 +4,14 @@
   <meta charset="utf-8">
   <meta name="theme-color" content="#FBF8F1">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <title>Qalam · Warraq</title>
   <script>
     // Apply the saved theme and language before the first paint, so the page never shows one and then switches to the other.
     (function () {
       var h = document.documentElement, get = function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } };
       var theme = get('qalam.theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
       var lang = get('qalam.lang') || ((navigator.language || 'en').toLowerCase().indexOf('ar') === 0 ? 'ar' : 'en');
+      if (lang === 'ar') document.title = 'قلم · وَرَّاق';
       h.setAttribute('data-theme', theme); h.lang = lang; h.dir = lang === 'ar' ? 'rtl' : 'ltr';
       h.classList.add('boot');
       setTimeout(function () { h.classList.remove('boot'); }, 3000); // never leave the page hidden if a script fails
@@ -19,14 +21,13 @@
   <link rel="manifest" href="../manifest.webmanifest">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="Warraq">
+  <meta name="apple-mobile-web-app-title" content="Qalam">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="format-detection" content="telephone=no">
   <link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
-  <title>Qalam · PDF editor · Warraq</title>
   <meta name="description" content="Edit text, draw, add images and signatures in PDF files, in Arabic or English. Files stay in your browser.">
   <meta name="color-scheme" content="light dark">
-  <link rel="icon" href="../icons/favicon-32.png" type="image/png" sizes="32x32">
+  <link rel="icon" href="../icons/qalam.svg" type="image/svg+xml">
   <link rel="stylesheet" href="../css/app.css">
   <link rel="stylesheet" href="../css/landing.css">
   <script>
@@ -51,10 +52,10 @@
 <div id="app" class="app" data-state="empty">
 
   <header class="topbar">
-    <h1 class="sr-only" data-i18n="appTitle">Warraq Editor</h1>
+    <h1 class="sr-only" data-i18n="appTitle">Qalam · Warraq</h1>
     <a class="brand" href="../" data-i18n-aria="appName" data-i18n-title="appName" aria-label="Warraq" title="Warraq">
       <svg class="brand-mark" viewBox="3 6 26 20" width="30" height="23" aria-hidden="true"><path d="M6 22 L16 9 L26 22" class="bm-caret"/></svg>
-      <span class="wordmark" lang="en">Warraq</span>
+      <span class="wordmark" data-i18n="appName">Warraq</span>
     </a>
     <span class="tool-label"><b lang="ar">قلم</b><span>Qalam</span></span>
 

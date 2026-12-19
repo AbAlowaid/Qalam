@@ -39,7 +39,10 @@ export async function importFile(app, file) {
     else if (ext === 'xls' || ext === 'ods' || ext === 'numbers') { busy.remove(); toast(t('This older format can\'t be opened here. Save it as .xlsx or .csv first.', 'لا يمكن فتح هذه الصيغة القديمة هنا. احفظها بصيغة .xlsx أو .csv أولاً.'), { kind: 'bad', ms: 6000 }); return false; }
     else { busy.remove(); toast(t('Daftar opens .xlsx, .csv and .tsv files.', 'يفتح دفتر ملفات ‏.xlsx و‏.csv و‏.tsv.'), { kind: 'bad' }); return false; }
     busy.remove(); if (!await app.prepareSwitch()) return false;
-    doc.wb.props.title = name; app.loadDocument(doc, { id: newId(), name, created: Date.now() }); app.meta.saved = false; app.persist();
+    const source = { name: file.name, size: file.size, modified: file.lastModified, format: ext.toUpperCase() };
+    app.loadDocument(doc, { id: newId(), name, source, created: Date.now() });
+    app.meta.saved = false;
+    app.persist();
     app.showEditor && app.showEditor(); toast(t('Opened ' + name, 'تم فتح ' + name), { ms: 1800 }); return true;
   } catch (err) {
     busy.remove(); console.error(err);

@@ -208,9 +208,49 @@ export function hijriDialog(app) {
   dialog({ title: t('Hijri date converter', 'محوّل التاريخ الهجري'), body: el('div', {}, el('p', { class: 'muted', text: t('Uses the Umm al-Qura calendar. Fields are year, month, day.', 'يعتمد تقويم أم القرى. الحقول: السنة، الشهر، اليوم.') }), field(t('Gregorian', 'ميلادي'), trio(g)), field(t('Hijri', 'هجري'), trio(h)), out), buttons: [{ label: t('Close', 'إغلاق') }, { label: t('Put in selected cell', 'ضعه في الخلية المحددة'), primary: true, run: () => { const a = app.sel.active; app.doc.run('Insert date', () => { app.doc.setInput(app.sheet, a.r, a.c, String(serial)); app.doc.styleRange(app.sheet, [{ r1: a.r, c1: a.c, r2: a.r, c2: a.c }], { nf: '[$-hijri][$-ar]d mmmm yyyy' }); }); } }] });
 }
 export function docInfo(app) {
-  const wb = app.wb; let cells = 0, formulas = 0; for (const s of wb.sheets) { cells += s.cells.size; for (const c of s.cells.values()) if (c.f !== undefined) formulas++; }
-  const row = (k, v) => el('tr', {}, el('th', { text: k }), el('td', { text: v }));
-  dialog({ title: t('Document details', 'تفاصيل المستند'), body: el('table', { class: 'info' }, row(t('Name', 'الاسم'), app.meta.name || t('Untitled spreadsheet', 'جدول بلا عنوان')), row(t('Sheets', 'الأوراق'), num(wb.sheets.length)), row(t('Cells with content', 'خلايا بها محتوى'), num(cells)), row(t('Formulas', 'الصيغ'), num(formulas)), row(t('Charts', 'الرسوم'), num(wb.sheets.reduce((a, s) => a + s.charts.length, 0))), row(t('Last change', 'آخر تعديل'), dateStr(app.meta.updated)), row(t('Stored', 'مخزّن'), t('On this device only', 'على هذا الجهاز فقط'))), buttons: [{ label: t('Close', 'إغلاق'), primary: true }] });
+  const { wb, meta } = app;
+  const { source } = meta, p = wb.props;
+  let cells = 0, formulas = 0, errors = 0, charts = 0, images = 0;
+  for (const sheet of wb.sheets) {
+    charts += sheet.charts.length;
+    images += sheet.images.length;
+    for (const c of sheet.cells.values()) {
+      if (c.v != null || c.f != null) cells++;
+      if (c.f != null) formulas++;
+      if (isErr(c.v)) errors++;
+    }
+  }
+  const date = ts => Number.isFinite(ts) && Math.abs(ts) <= 8.64e15 ? dateStr(ts) : t('Unavailable', 'غير متاح');
+  const section = (title, rows) => el('section', {}, el('h3', { text: title }),
+    el('dl', {}, ...rows.filter(([, value]) => value).flatMap(([label, value]) =>
+      [el('dt', { text: label }), el('dd', { dir: 'auto', text: value })])));
+  const body = el('div', { class: 'workbook-info' },
+    el('h3', { dir: 'auto', text: meta.name || t('Untitled spreadsheet', 'جدول بلا عنوان') }),
+    source && section(t('Original file', 'الملف الأصلي'), [
+      [t('File name', 'اسم الملف'), source.name],
+      [t('Format', 'الصيغة'), source.format],
+      [t('Size', 'الحجم'), num(source.size) + t(' bytes', ' بايت')],
+      [t('Workbook modified', 'آخر تعديل للمصنف'), date(p.modified)],
+      [t('File timestamp', 'تاريخ تعديل الملف'), date(source.modified)],
+      [t('Workbook created', 'إنشاء المصنف'), p.created != null && date(p.created)],
+      [t('Author', 'المؤلف'), p.author], [t('Last edited by', 'آخر من عدّل الملف'), p.modifiedBy],
+      [t('Application', 'التطبيق'), p.application], [t('Company', 'الشركة'), p.company],
+      [t('Title', 'العنوان'), p.title], [t('Subject', 'الموضوع'), p.subject],
+      [t('Description', 'الوصف'), p.description],
+    ]),
+    section(t('On this device', 'على هذا الجهاز'), [
+      [source ? t('Imported', 'تاريخ الاستيراد') : t('Created', 'تاريخ الإنشاء'), date(meta.created)],
+      [t('Last local edit', 'آخر تعديل محلي'), meta.edited ? date(meta.edited) : t('No recorded edits', 'لا توجد تعديلات مسجّلة')],
+      [t('Last saved', 'آخر حفظ'), date(meta.updated)],
+    ]),
+    section(t('Contents', 'المحتويات'), [
+      [t('Sheets', 'الأوراق'), num(wb.sheets.length)],
+      [t('Cells with content', 'خلايا بها محتوى'), num(cells)],
+      [t('Formulas', 'الصيغ'), num(formulas)], [t('Cell errors', 'أخطاء الخلايا'), num(errors)],
+      [t('Charts', 'الرسوم البيانية'), num(charts)], [t('Pictures', 'الصور'), num(images)],
+      [t('Named ranges', 'النطاقات المسماة'), num(wb.names.size)],
+    ]));
+  dialog({ title: t('Document details', 'تفاصيل المستند'), body, buttons: [{ label: t('Close', 'إغلاق'), primary: true }] });
 }
 export function settingsDialog(app) {
   const wb = app.wb;

@@ -2,7 +2,7 @@
 import { parseRange, RangeRef } from './engine/values.js';
 import { formatValue } from './engine/numfmt.js';
 import { compile } from './engine/parser.js';
-import { PALETTE } from './engine/xlsx-charts.js';
+import { PALETTE, seriesColor } from './engine/xlsx-charts.js';
 import { esc } from './util.js';
 import { isAr } from './i18n.js';
 
@@ -13,13 +13,15 @@ export function resolveRef(app, ref, homeSheet) {
 }
 function valuesOf(app, ref, home, text) {
   const rg = resolveRef(app, ref, home); if (!rg) return [];
-  const g = app.doc.calc.clamp(rg) || rg; const out = [];
+  const g = app.doc.calc.clamp(rg);
+  if (!g) return [];
+  const out = [];
   for (let r = g.r1; r <= g.r2; r++) for (let c = g.c1; c <= g.c2; c++) { const v = app.doc.calc.cellValue(g.sheet, r, c); out.push(text ? (v === null ? '' : app.doc.display(g.sheet, r, c, { maxLen: 20 }).text) : (typeof v === 'number' ? v : (v === null || v === '' ? null : Number(v)))); }
   return out.map(x => (typeof x === 'number' && Number.isNaN(x) ? null : x));
 }
 const nice = (min, max, n = 5) => {
-  if (min === max) { max = min + 1; } const span = max - min; const step0 = span / n; const pow = Math.pow(10, Math.floor(Math.log10(step0))); const err = step0 / pow;
-  const step = (err >= 7.5 ? 10 : err >= 3.5 ? 5 : err >= 1.5 ? 2 : 1) * pow; const lo = Math.floor(min / step) * step, hi = Math.ceil(max / step) * step; const ticks = []; for (let v = lo; v <= hi + step * 1e-6; v += step) ticks.push(+v.toFixed(10)); return { lo, hi, ticks };
+  if (min === max) { max = min + Math.max(1, Math.abs(min) * 0.05); } const span = max - min; const step0 = span / n; const pow = Math.pow(10, Math.floor(Math.log10(step0))); const err = step0 / pow;
+  const step = (err >= 7.5 ? 10 : err >= 3.5 ? 5 : err >= 1.5 ? 2 : 1) * pow; const lo = Math.floor(min / step) * step, hi = Math.ceil(max / step) * step; const ticks = []; for (let i = 0; i < 50 && lo + i * step <= hi + step * 1e-6; i++) ticks.push(+(lo + i * step).toPrecision(13)); return { lo, hi, ticks };
 };
 const fmtN = (v, nf) => formatValue(v, nf || (Math.abs(v) >= 1000 ? '#,##0.##' : 'General'), { maxLen: 9 }).text;
 
@@ -28,7 +30,7 @@ export function buildChartData(app, ch, home) {
     const vals = valuesOf(app, s.vals, home, false); const cats = s.cats ? valuesOf(app, s.cats, home, true) : vals.map((_, k) => String(k + 1));
     let name = s.name || ''; if (/[!$]/.test(name) || /^[A-Za-z]+\d+$/.test(name)) { const rg = resolveRef(app, name, home); if (rg) name = app.doc.display(rg.sheet, rg.r1, rg.c1).text; }
     const rg = resolveRef(app, s.vals, home); const nf = rg ? app.wb.styles.get(rg.sheet.styleAt(rg.r1, rg.c1)).nf : null;
-    return { name: name || `Series ${i + 1}`, vals, cats, color: s.color || PALETTE[i % PALETTE.length], nf };
+    return { name: name || (isAr() ? 'سلسلة ' : 'Series ') + (i + 1), vals, cats, color: seriesColor(s.color, i), nf };
   });
   return series;
 }
@@ -36,7 +38,20 @@ export function buildChartData(app, ch, home) {
 export function renderChart(app, ch, w, h, home, { animate = false } = {}) {
   const dark = document.documentElement.getAttribute('data-theme') === 'dark';
   const C = { text: dark ? '#ECE7DA' : '#17262E', muted: dark ? '#9DB0B5' : '#5B6970', grid: dark ? '#2F4249' : '#E3DFD4', bg: dark ? '#142026' : '#FFFFFF' };
-  const series = buildChartData(app, ch, home); const type = ch.type || 'column'; const rtl = home.rtl || isAr();
+  // Avoid allocating a huge SVG for a whole column or an imported oversized range.
+  let points = 0;
+  for (const s of ch.series || []) {
+    for (const ref of [s.vals, s.cats]) {
+      const range = resolveRef(app, ref, home);
+      const g = range && app.doc.calc.clamp(range);
+      if (g) points += g.rows * g.cols;
+    }
+  }
+  if (points > 50000) {
+    const msg = isAr() ? 'حدّد نطاقاً أصغر لعرض الرسم' : 'Choose a smaller chart range';
+    return `<svg data-range-limit="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 160"><text x="160" y="80" text-anchor="middle" fill="${C.muted}">${msg}</text></svg>`;
+  }
+  const series = buildChartData(app, ch, home); const type = ch.type || 'column'; const rtl = home.rtl;
   const font = 'Warraq UI, system-ui, sans-serif';
   const pad = { t: ch.title ? 44 : 16, r: 16, b: 14, l: 12 };
   const legendPos = ch.legend === undefined ? 'bottom' : ch.legend; const showLegend = legendPos !== 'none' && (series.length > 1 || type === 'pie' || type === 'donut');
@@ -72,7 +87,11 @@ export function renderChart(app, ch, w, h, home, { animate = false } = {}) {
       a0 = a1;
     });
   } else {
+    if (ch.yTitle) pad.l += 20;
+    if (ch.xTitle) pad.b += 20;
     const plotL = pad.l + 8, plotR = w - pad.r, plotT = pad.t, plotB = h - pad.b - 22;
+    if (ch.yTitle) body += `<text transform="translate(${pad.l - 6} ${(plotT + plotB) / 2}) rotate(-90)" text-anchor="middle" font-size="12" fill="${C.muted}">${esc(ch.yTitle)}</text>`;
+    if (ch.xTitle) body += `<text x="${(plotL + plotR) / 2}" y="${plotB + 36}" text-anchor="middle" font-size="12" fill="${C.muted}">${esc(ch.xTitle)}</text>`;
     const isBar = type === 'bar'; const stacked = !!ch.stacked, pct = stacked && ch.percent;
     const n = Math.max(...series.map(s => s.vals.length), 0);
     let min = Infinity, max = -Infinity;
@@ -86,7 +105,16 @@ export function renderChart(app, ch, w, h, home, { animate = false } = {}) {
     const valX = v => xL + (v - sc.lo) / (sc.hi - sc.lo) * (xR - xL), valY = v => plotB - (v - sc.lo) / (sc.hi - sc.lo) * (plotB - plotT);
     const mirror = x => (rtl && !isBar ? xL + xR - x : x);
     // grid + axis labels
-    if (ch.grid !== false) for (const tk of sc.ticks) { if (isBar) { const x = valX(tk); body += `<line x1="${x}" x2="${x}" y1="${plotT}" y2="${plotB}" stroke="${C.grid}"/><text x="${x}" y="${plotB + 16}" text-anchor="middle" font-size="11" fill="${C.muted}">${esc(ytick(tk))}</text>`; } else { const y = valY(tk); body += `<line x1="${xL}" x2="${xR}" y1="${y}" y2="${y}" stroke="${tk === 0 ? C.muted : C.grid}"/><text x="${xL - 6}" y="${y + 4}" text-anchor="end" font-size="11" fill="${C.muted}">${esc(ytick(tk))}</text>`; } }
+    for (const tk of sc.ticks) {
+      const x = isBar ? valX(tk) : xL - 6;
+      const y = isBar ? plotB + 16 : valY(tk) + 4;
+      if (ch.grid !== false) {
+        body += isBar
+          ? `<line x1="${x}" x2="${x}" y1="${plotT}" y2="${plotB}" stroke="${C.grid}"/>`
+          : `<line x1="${xL}" x2="${xR}" y1="${y - 4}" y2="${y - 4}" stroke="${tk === 0 ? C.muted : C.grid}"/>`;
+      }
+      body += `<text x="${x}" y="${y}" text-anchor="${isBar ? 'middle' : 'end'}" font-size="11" fill="${C.muted}">${esc(ytick(tk))}</text>`;
+    }
     if (type === 'scatter') {
       const xs = series[0].cats.map(c => Number(c)); const xmin = Math.min(...xs), xmax = Math.max(...xs); const xsc = nice(Number.isFinite(xmin) ? xmin : 0, Number.isFinite(xmax) ? xmax : 1);
       const sx = v => xL + (v - xsc.lo) / (xsc.hi - xsc.lo) * (xR - xL);
@@ -109,7 +137,7 @@ export function renderChart(app, ch, w, h, home, { animate = false } = {}) {
             const lo = Math.min(a, b), hi = Math.max(a, b); const off = stacked ? -gw / 2 : -gw / 2 + si * bw;
             const tip = `<title>${esc(s.name)} · ${esc(cats[i] || '')}: ${esc(pct ? (v * 100).toFixed(1) + '%' : fmtN(s.vals[i], s.nf))}</title>`;
             if (isBar) body += `<rect${anim} x="${valX(lo)}" y="${catPos(i) + off}" width="${Math.max(1, valX(hi) - valX(lo))}" height="${Math.max(1, bw - (stacked ? 0 : 2))}" rx="2" fill="${s.color}">${tip}</rect>`;
-            else body += `<rect${anim} x="${rtl ? catPos(i) - off - bw : catPos(i) + off}" y="${valY(hi)}" width="${Math.max(1, bw - (stacked ? 0 : 2))}" height="${Math.max(1, valY(lo) - valY(hi))}" rx="2" fill="${s.color}" style="transform-origin:50% 100%">${tip}</rect>`;
+            else body += `<rect${anim} x="${rtl ? catPos(i) - off - bw : catPos(i) + off}" y="${valY(hi)}" width="${Math.max(1, bw - (stacked ? 0 : 2))}" height="${Math.max(1, valY(lo) - valY(hi))}" rx="2" fill="${s.color}" >${tip}</rect>`;
           });
         }
       } else {
@@ -124,7 +152,6 @@ export function renderChart(app, ch, w, h, home, { animate = false } = {}) {
           if (n <= 40) pts.forEach((p, i) => { if (p) body += `<circle cx="${p[0]}" cy="${p[1]}" r="3.4" fill="${C.bg}" stroke="${s.color}" stroke-width="2"><title>${esc(s.name)} · ${esc(cats[i] || '')}: ${esc(fmtN(s.vals[i], s.nf))}</title></circle>`; });
         });
       }
-      if (ch.xTitle) body += `<text x="${(xL + xR) / 2}" y="${h - pad.b + 6}" text-anchor="middle" font-size="12" fill="${C.muted}">${esc(ch.xTitle)}</text>`;
     }
   }
   return `<svg direction="ltr" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" font-family="${font}" role="img" aria-label="${esc(ch.title || 'Chart')}"><rect width="${w}" height="${h}" fill="${C.bg}"/>${title}${body}${legendSvg}</svg>`;

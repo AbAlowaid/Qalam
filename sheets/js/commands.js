@@ -101,6 +101,7 @@ export function registerCommands(app) {
   C('rtl', 'Right-to-left sheet', 'ورقة من اليمين إلى اليسار', () => { doc().setSheetProp(sh(), 'rtl', !sh().rtl); app.grid.clampScroll(); app.grid.invalidate(); app.layoutObjects(); app.emit('selection'); }, { icon: 'rtl', active: () => sh().rtl });
   C('zoomIn', 'Zoom in', 'تكبير', () => app.zoomBy(0.1), { icon: 'zoom', keys: 'Ctrl+=' });
   C('zoomOut', 'Zoom out', 'تصغير', () => app.zoomBy(-0.1), { icon: 'minus', keys: 'Ctrl+-' });
+  C('zoomSelection', 'Zoom to selection', 'تكبير التحديد', () => app.zoomToSelection(), { icon: 'zoom' });
   C('zoom100', 'Zoom 100%', 'تكبير 100%', () => app.setZoom(1), { keys: 'Ctrl+0' });
   C('fullscreen', 'Full screen', 'ملء الشاشة', () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen && document.documentElement.requestFullscreen(); });
   C('theme', 'Light / dark', 'فاتح / داكن', () => toggleTheme(), { icon: 'moon' });

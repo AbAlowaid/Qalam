@@ -7,7 +7,7 @@ import { compile } from './engine/parser.js';
 import { toJSON, fromJSON } from './engine/serialize.js';
 import { Grid } from './grid.js';
 import { Selection } from './selection.js';
-import { Editor } from './editor.js';
+import { Editor, highlight } from './editor.js';
 import { bindInteraction } from './interaction.js';
 import * as clip from './clipboard.js';
 import { toast as kitToast, showMenu, popover, closePops, dialog, confirmDialog } from './ui-kit.js';
@@ -51,7 +51,7 @@ export class App {
   // ---- document ------------------------------------------------------------------------------------------------------------------------
   bindDoc() { if (this._off) this._off(); this._off = this.doc.on(info => this.onDocChange(info)); }
   onDocChange(info) {
-    this.meta.updated = Date.now(); this.grid.invalidate();
+    this.meta.edited = Date.now(); this.grid.invalidate();
     if (info.type === 'structure') {
       if (this.grid.sheet !== this.sheet) {
         this.grid.setSheet(this.sheet);
@@ -59,14 +59,14 @@ export class App {
       }
       this.grid.clampScroll(); this.emit('sheets');
     }
-    this.layoutObjects(); this.emit('change', info); this.emit('selection'); this.refreshBar(); this.autosave();
+    this.emit('change', info); this.emit('selection'); this.autosave();
   }
   loadDocument(doc, meta) {
     if (this.editor.active) this.editor.cancel();
     this.objects?.select(null);
     this.dom.panel.hidden = true;
     this.revision++;
-    this.doc = doc; this.bindDoc(); this.meta = { ...this.meta, ...meta, saved: true };
+    this.doc = doc; this.bindDoc(); this.meta = { ...meta, saved: true };
     this.grid.setSheet(this.sheet); this.grid.readTheme(); this.sel.cell(this.sheet.sel.r, this.sheet.sel.c, { ensure: false });
     this.grid.copyRange = null; this.emit('sheets'); this.emit('doc'); this.emit('selection'); this.refreshBar(); this.setSaveState('saved');
   }
@@ -81,17 +81,18 @@ export class App {
     const revision = this.revision;
     this.setSaveState('saving'); this.grid.saveSel();
     const sh0 = this.wb.sheets[0]; const preview = []; for (let r = 0; r < 6; r++) { const row = []; for (let c = 0; c < 5; c++) row.push(this.doc.display(sh0, r, c, { maxLen: 10 }).text.slice(0, 14)); preview.push(row); }
-    const rec = { preview, id: this.meta.id, name: this.meta.name || t('Untitled spreadsheet', 'جدول بلا عنوان'), created: this.meta.created, updated: Date.now(), sheets: this.wb.sheets.length, cells: this.wb.sheets.reduce((a, s) => a + s.cells.size, 0), data: toJSON(this.doc) };
+    const rec = { preview, id: this.meta.id, name: this.meta.name || t('Untitled spreadsheet', 'جدول بلا عنوان'), source: this.meta.source, edited: this.meta.edited, created: this.meta.created, updated: Date.now(), sheets: this.wb.sheets.length, cells: this.wb.sheets.reduce((a, s) => a + s.cells.size, 0), data: toJSON(this.doc) };
     const ok = await saveDoc(rec);
     // A completed IndexedDB write only covers the snapshot that started it.
     if (revision !== this.revision) return false;
+    if (ok) this.meta.updated = rec.updated;
     this.meta.saved = ok;
     this.setSaveState(ok ? 'saved' : 'error');
     return ok;
   }
   setSaveState(s) { this.saveState = s; this.emit('savestate', s); }
-  async openStored(id) { const rec = await loadDoc(id); if (!rec) return false; this.loadDocument(fromJSON(rec.data), { id: rec.id, name: rec.name, created: rec.created, updated: rec.updated }); return true; }
-  setName(n) { this.meta.name = n.trim(); this.meta.saved = false; this.emit('doc'); this.autosave(); }
+  async openStored(id) { const rec = await loadDoc(id); if (!rec) return false; this.loadDocument(fromJSON(rec.data), { id: rec.id, name: rec.name, created: rec.created, updated: rec.updated, source: rec.source, edited: rec.edited }); return true; }
+  setName(n) { this.meta.name = n.trim(); this.meta.edited = Date.now(); this.meta.saved = false; this.emit('doc'); this.autosave(); }
 
   // ---- sheets --------------------------------------------------------------------------------------------------------------------------------
   setActive(i) {
@@ -194,7 +195,29 @@ export class App {
   }
 
   // ---- zoom -------------------------------------------------------------------------------------------------------------------------------------------------------
-  setZoom(z) { const sh = this.sheet; sh.zoom = clamp(Math.round(z * 100) / 100, 0.25, 4); this.grid.clampScroll(); this.grid.measureCache.clear(); this.grid.invalidate(); this.layoutObjects(); this.emit('zoom'); this.meta.saved = false; this.autosave(); }
+  setZoom(z, point) {
+    const g = this.grid, sh = this.sheet, old = sh.zoom;
+    z = clamp(Math.round(z * 100) / 100, 0.25, 4);
+    if (!Number.isFinite(z) || z === old) return;
+    const x = point ? (g.rtl ? g.W - point.x : point.x) : g.W / 2;
+    const y = point?.y ?? g.H / 2;
+    const frozen = g.frozenSize(), left = g.headW, top = g.headH;
+    sh.zoom = z;
+    if (x > left + frozen.w) sh.scroll.x += (x - left) / old - (x - g.headW) / z;
+    if (y > top + frozen.h) sh.scroll.y += (y - top) / old - (y - g.headH) / z;
+    g.clampScroll(); g.measureCache.clear(); g.invalidate(); this.layoutObjects();
+    if (this.editor.active) this.editor.place();
+    this.emit('zoom'); this.autosave();
+  }
+  zoomToSelection() {
+    const g = this.grid, sh = this.sheet, range = normRange(this.sel.last);
+    const f = g.frozenSize();
+    const width = sh.colSize.offset(range.c2 + 1) - sh.colSize.offset(range.c1);
+    const height = sh.rowSize.offset(range.r2 + 1) - sh.rowSize.offset(range.r1);
+    const fit = Math.min((g.W - g.headW * 1.4 - 18) / (width + f.cw), (g.H - g.headH * 1.4 - 18) / (height + f.ch));
+    this.setZoom(Math.floor(fit * 100) / 100);
+    g.scrollTo(sh.colSize.offset(range.c1) - f.cw, sh.rowSize.offset(range.r1) - f.ch);
+  }
   zoomBy(d) { this.setZoom(this.sheet.zoom + d); }
 
   // ---- formula bar -----------------------------------------------------------------------------------------------------------------------------------------------
@@ -203,7 +226,16 @@ export class App {
     const g = this.sel.last; const multi = g && (g.r1 !== g.r2 || g.c1 !== g.c2) && !this.sheet.mergeAt(a.r, a.c);
     const name = multi ? (g.r1 === 0 && g.r2 === MAXR - 1 ? colName(g.c1) + ':' + colName(g.c2) : g.c1 === 0 && g.c2 === MAXC - 1 ? (g.r1 + 1) + ':' + (g.r2 + 1) : `${cellName(g.r1, g.c1)}:${cellName(g.r2, g.c2)}`) : cellName(a.r, a.c);
     if (document.activeElement !== d.nameBox) d.nameBox.value = this.nameFor(name, multi, g);
-    if (!this.editor.active) { const text = this.doc.editText(this.sheet, a.r, a.c); if (d.fbarInput.value !== text) d.fbarInput.value = text; d.fbarUnder.innerHTML = ''; import('./editor.js').then(m => { d.fbarUnder.innerHTML = (text.startsWith('=') ? m.highlight(text).html : text.replace(/[&<>]/g, x => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[x]))) + '\n'; }); d.fbarInput.dir = d.fbarUnder.dir = text.startsWith('=') ? 'ltr' : 'auto'; this.sizeBar(); }
+    if (!this.editor.active) {
+      const text = this.doc.editText(this.sheet, a.r, a.c);
+      if (d.fbarInput.value !== text) d.fbarInput.value = text;
+      if (this.lastBarText !== text || !d.fbarUnder.hasChildNodes()) {
+        d.fbarUnder.innerHTML = highlight(text).html + '\n';
+        this.lastBarText = text;
+      }
+      d.fbarInput.dir = d.fbarUnder.dir = text.startsWith('=') ? 'ltr' : 'auto';
+      this.sizeBar();
+    }
   }
   nameFor(a1, multi, g) { // show a defined name when the selection is exactly one
     for (const v of this.wb.names.values()) { const m = /^(?:'?([^'!]+)'?!)?(.+)$/.exec(v.ref); if (!m) continue; const sh = m[1] ? this.wb.sheetByName(m[1]) : null; if (m[1] && sh !== this.sheet) continue; const rg = parseRange(m[2]); if (rg && g && rg.r1 === g.r1 && rg.c1 === g.c1 && rg.r2 === g.r2 && rg.c2 === g.c2) return v.name; if (rg && !multi && rg.r1 === this.sel.active.r && rg.c1 === this.sel.active.c && rg.r2 === rg.r1 && rg.c2 === rg.c1) return v.name; }
@@ -226,11 +258,20 @@ export class App {
 
   // ---- statistics for the status bar ----------------------------------------------------------------------------------------------------------------------------------
   selectionStats() {
-    const sh = this.sheet; let count = 0, nums = 0, sum = 0, min = Infinity, max = -Infinity, cap = 0;
+    const sh = this.sheet; let count = 0, nums = 0, sum = 0, min = Infinity, max = -Infinity;
+    const seen = this.ranges.length > 1 ? new Set() : null;
     for (const g0 of this.ranges) {
       const g = normRange(g0); const area = (g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1);
-      const visit = (r, c) => { if (sh.rowSize.get(r) === 0 || sh.colSize.get(c) === 0) return; const cell = sh.getCell(r, c); if (!cell || cell.v === null || cell.v === undefined || cell.v === '') return; count++; if (typeof cell.v === 'number') { nums++; sum += cell.v; if (cell.v < min) min = cell.v; if (cell.v > max) max = cell.v; } };
-      if (area > sh.cells.size * 2 + 100) { for (const [k] of sh.cells) { const r = Math.floor(k / MAXC), c = k - r * MAXC; if (rangeContains(g, r, c) && ++cap < 2e6) visit(r, c); } }
+      const visit = (r, c) => {
+        if (sh.rowSize.get(r) === 0 || sh.colSize.get(c) === 0) return;
+        const key = r * MAXC + c;
+        const value = sh.cells.get(key)?.v;
+        if (value == null || value === '' || seen?.has(key)) return;
+        seen?.add(key);
+        count++;
+        if (typeof value === 'number') { nums++; sum += value; min = Math.min(min, value); max = Math.max(max, value); }
+      };
+      if (area > sh.cells.size * 2 + 100) { for (const k of sh.cells.keys()) { const r = Math.floor(k / MAXC), c = k - r * MAXC; if (rangeContains(g, r, c)) visit(r, c); } }
       else for (let r = g.r1; r <= g.r2; r++) for (let c = g.c1; c <= g.c2; c++) visit(r, c);
     }
     return { count, nums, sum, avg: nums ? sum / nums : 0, min: nums ? min : 0, max: nums ? max : 0 };

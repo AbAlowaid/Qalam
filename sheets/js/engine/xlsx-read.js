@@ -29,6 +29,21 @@ export async function readXlsx(data, JSZip, opts = {}) {
   const doc = new Doc(); const wb = doc.wb; wb.sheets.length = 0;
   doc.calc.wb = wb;
 
+  // Optional source properties are distinct from the local autosave record.
+  const [core, extended] = await Promise.all(['docProps/core.xml', 'docProps/app.xml'].map(p => xml(p).catch(() => null)));
+  const property = (name, part = core) => textOf(kid(part, name)).trim();
+  const timestamp = name => {
+    const value = property(name);
+    const time = Date.parse(value);
+    return /^\d{4}-\d{2}-\d{2}/.test(value) && Number.isFinite(time) ? time : null;
+  };
+  Object.assign(wb.props, {
+    title: property('title'), author: property('creator'), subject: property('subject'),
+    description: property('description'), modifiedBy: property('lastModifiedBy'),
+    created: timestamp('created'), modified: timestamp('modified'),
+    application: property('Application', extended), company: property('Company', extended),
+  });
+
   // theme
   const theme = { ...DEFAULT_THEME };
   const th = await xml('xl/theme/theme1.xml');

@@ -1,3 +1,4 @@
+import { lockPageZoom } from '../../js/pwa.js';
 import { followPreferences } from "../../js/preferences.js";
 // Daftar: boot, interface chrome, menus, toolbar, shortcuts and routing.
 import { App } from './app.js';
@@ -29,7 +30,16 @@ for (const strip of [dom.toolbar, dom.menubar]) {
     strip.scrollLeft += (isAr() ? -1 : 1) * e.deltaY * (e.deltaMode === 1 ? 32 : 1);
   }, { passive: false });
 }
-const app = new App(dom); window.daftar = app;
+lockPageZoom('#stage');
+const app = new App(dom);
+// Keep zoom shortcuts scoped to the grid even when a toolbar input has focus.
+document.addEventListener('keydown', e => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.isComposing) return;
+  const action = { Equal: 'zoomIn', NumpadAdd: 'zoomIn', Minus: 'zoomOut', NumpadSubtract: 'zoomOut', Digit0: 'zoom100', Numpad0: 'zoom100' }[e.code];
+  if (!action) return;
+  e.preventDefault();
+  if (dom.app.dataset.view === 'editor' && !document.querySelector('.veil')) app.run(action);
+}, true); window.daftar = app;
 registerCommands(app);
 app.objects = new ObjectsLayer(app); app.marks = new Marks(app);
 
@@ -101,7 +111,14 @@ Object.assign(app, {
   insertChart(type) {
     const sh = this.sheet; let g = normRange(this.sel.last); if (g.r1 === g.r2 && g.c1 === g.c2 || g.r2 === MAXR - 1) g = this.sel.region() || g;
     const def = chartFromRange(this, sh, g, type); if (!def.series.length) { toast(t('Select cells with numbers to chart.', 'حدّد خلايا تحتوي أرقاماً لرسمها.')); return; }
-    const w = 520, h = 320; const anchor = this.objects.defaultAnchor(w, h); anchor.c = Math.min(MAXC - 1, Math.max(anchor.c, g.c2 + 2)); anchor.r = g.r1;
+    const grid = this.grid;
+    const w = clamp(Math.floor((grid.W - grid.headW - 40) / grid.z), 200, 520);
+    const h = clamp(Math.round(w * 0.62), 140, 320);
+    const anchor = this.objects.defaultAnchor(w, h);
+    const after = Math.min(MAXC - 1, g.c2 + 2);
+    if (grid.vx(after) + w * grid.z + 24 < grid.W - (grid.W > 860 ? 312 : 0)) anchor.c = after;
+    if (grid.vy(g.r1) >= grid.headH && grid.vy(g.r1) + h * grid.z < grid.H) anchor.r = g.r1;
+    if (grid.vx(anchor.c) + w * grid.z > grid.W) Object.assign(anchor, this.objects.pointToAnchor(grid.rtl ? grid.W - grid.headW - 16 : grid.headW + 16, grid.headH + 16));
     const ch = { id: 'ch' + Math.random().toString(36).slice(2, 8), anchor, w, h, ...def };
     this.objects.add('chart', ch); D.chartPanel(this, ch);
   },
@@ -135,7 +152,7 @@ Object.assign(app, {
 // Top bar
 function buildTop() {
   const top = dom.top; top.replaceChildren();
-  const brand = el('a', { class: 'brandline', href: '../', 'aria-label': t('Warraq home', 'الصفحة الرئيسية لوَرَّاق'), title: 'Warraq' }, el('span', { class: 'mark', html: warraqMark(30) }), el('span', { class: 'wm', text: 'Warraq' }));
+  const brand = el('a', { class: 'brandline', href: '../', 'aria-label': t('Warraq home', 'الصفحة الرئيسية لوَرَّاق'), title: t('Warraq', 'وَرَّاق') }, el('span', { class: 'mark', html: warraqMark(30) }), el('span', { class: 'wm', text: t('Warraq', 'وَرَّاق') }));
   const toolLabel = el('button', { class: 'tool-label', disabled: dom.app.dataset.view === 'home', type: 'button', onclick: () => app.goHome(), title: t('All spreadsheets', 'كل الجداول') }, el('b', { lang: 'ar', text: 'دفتر' }), el('span', { text: 'Daftar' }));
   dom.docName = el('input', { class: 'doc-name', id: 'docName', type: 'text', spellcheck: 'false', placeholder: t('Untitled spreadsheet', 'جدول بلا عنوان'), 'aria-label': t('Spreadsheet name', 'اسم الجدول'), dir: 'auto', value: app.meta.name || '', maxlength: 120 });
   dom.docName.addEventListener('input', () => app.setName(dom.docName.value)); dom.docName.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); dom.docName.blur(); app.grid.focus(); } });
@@ -151,7 +168,7 @@ function buildTop() {
     if (await app.prepareSwitch()) location.assign(brand.href);
   });
   const more = el('button', { class: 'btn icon quiet compact-menu', type: 'button', 'aria-label': t('More options', 'خيارات إضافية'), 'aria-haspopup': 'menu', html: icon('more'),
-    onclick: e => showMenu(e.currentTarget, [it('palette'), it('theme'), it('lang'), it('settings'), it('home')], { align: 'end' }) });
+    onclick: e => showMenu(e.currentTarget, [it('palette'), it('zoomSelection'), it('docInfo'), it('theme'), it('lang'), it('settings'), it('home')], { align: 'end' }) });
   top.append(brand, toolLabel, dom.docName, dom.saveState, el('span', { class: 'grow' }), cmdBtn, themeBtn, langBtn, more, dl);
   updateSaveState();
 }
@@ -169,7 +186,7 @@ function menuDefs() {
   return [
     [t('File', 'ملف'), () => [c('new'), c('open'), { sep: true }, sub(t('Download', 'تنزيل'), [c('downloadXlsx'), c('downloadCsv'), c('downloadTsv'), c('downloadJson')], { icon: 'download' }), c('print'), c('pdf'), { sep: true }, c('rename'), c('copyDoc'), c('docInfo'), { sep: true }, c('home'), c('deleteDoc')]],
     [t('Edit', 'تحرير'), () => [c('undo'), c('redo'), { sep: true }, c('cut'), c('copy'), c('paste'), sub(t('Paste special', 'لصق خاص'), [c('pasteValues'), c('pasteFormulas'), c('pasteFormats'), c('pasteTranspose'), c('pasteWidths'), { sep: true }, c('pasteSpecial')]), { sep: true }, c('selectAll'), c('find'), c('replace'), c('goto'), { sep: true }, sub(t('Delete', 'حذف'), [c('clearValues'), c('clearFormats'), c('clearAll'), { sep: true }, c('deleteRows'), c('deleteCols')]), sub(t('Fill', 'تعبئة'), [c('fillDown'), c('fillRight'), c('fillSeries')])]],
-    [t('View', 'عرض'), () => [sub(t('Freeze', 'تجميد'), [c('freezeNone'), c('freezeRow1'), c('freezeRow2'), c('freezeCol1'), c('freezeCol2'), c('freezeHere')]), { sep: true }, { ...c('gridlines'), checked: app.commands.get('gridlines').active() }, { ...c('headers'), checked: app.commands.get('headers').active() }, { ...c('formulaBar'), checked: app.commands.get('formulaBar').active() }, { ...c('rtl'), checked: !!app.sheet.rtl }, { sep: true }, sub(t('Zoom', 'التكبير'), [c('zoomIn'), c('zoomOut'), c('zoom100'), { sep: true }, ...[50, 75, 90, 100, 125, 150, 200].map(z => ({ label: z + '%', checked: Math.round(app.sheet.zoom * 100) === z, run: () => app.setZoom(z / 100) }))]), c('density'), c('fullscreen')]],
+    [t('View', 'عرض'), () => [sub(t('Freeze', 'تجميد'), [c('freezeNone'), c('freezeRow1'), c('freezeRow2'), c('freezeCol1'), c('freezeCol2'), c('freezeHere')]), { sep: true }, { ...c('gridlines'), checked: app.commands.get('gridlines').active() }, { ...c('headers'), checked: app.commands.get('headers').active() }, { ...c('formulaBar'), checked: app.commands.get('formulaBar').active() }, { ...c('rtl'), checked: !!app.sheet.rtl }, { sep: true }, sub(t('Zoom', 'التكبير'), [c('zoomIn'), c('zoomOut'), c('zoom100'), c('zoomSelection'), { sep: true }, ...[50, 75, 90, 100, 125, 150, 200].map(z => ({ label: z + '%', checked: Math.round(app.sheet.zoom * 100) === z, run: () => app.setZoom(z / 100) }))]), c('density'), c('fullscreen')]],
     [t('Insert', 'إدراج'), () => [c('insertRowAbove'), c('insertRowBelow'), c('insertColLeft'), c('insertColRight'), { sep: true }, sub(t('Chart', 'رسم بياني'), chartMenu()), c('picture'), c('link'), c('note'), { sep: true }, c('dropdown'), c('checkbox'), { sep: true }, c('insertFunction'), sub('Σ ' + t('Quick function', 'دالة سريعة'), ['sum', 'average', 'count', 'max', 'min'].map(c)), { sep: true }, c('today'), c('now'), c('addSheet')]],
     [t('Format', 'تنسيق'), () => [sub(t('Number', 'الأرقام'), numberMenu()), sub(t('Text', 'النص'), [c('bold'), c('italic'), c('underline'), c('strike'), { sep: true }, c('fontSizeUp'), c('fontSizeDown')]), sub(t('Align', 'محاذاة'), [c('alignLeft'), c('alignCenter'), c('alignRight'), c('alignJustify'), c('alignAuto'), { sep: true }, c('vTop'), c('vMid'), c('vBottom'), { sep: true }, c('indentMore'), c('indentLess')]), c('wrap'), sub(t('Merge cells', 'دمج الخلايا'), [c('mergeAll'), c('mergeRows'), c('mergeCols'), c('unmerge')]), c('rotate'), { sep: true }, c('conditional'), c('altColors'), { sep: true }, c('formatCells'), c('clearFormats')]],
     [t('Data', 'بيانات'), () => [c('sortAsc'), c('sortDesc'), c('sortRange'), { ...c('filter'), checked: !!app.sheet.filter, icon: undefined }, c('clearFilters'), { sep: true }, c('validation'), c('dedupe'), c('split'), c('trim'), { sep: true }, c('names'), { sep: true }, sub(t('Rows and columns', 'الصفوف والأعمدة'), [c('hideRows'), c('showRows'), c('hideCols'), c('showCols'), { sep: true }, c('resizeCols'), c('resizeRows'), c('fitCols'), c('fitRows')])]],
@@ -177,7 +194,13 @@ function menuDefs() {
     [t('Help', 'مساعدة'), () => [c('shortcuts'), c('functions'), c('about')]],
   ];
 }
-const chartMenu = () => [['column', 'chart', t('Column', 'أعمدة')], ['bar', 'barH', t('Bar', 'أشرطة')], ['line', 'chartLine', t('Line', 'خطي')], ['area', 'area', t('Area', 'مساحة')], ['pie', 'chartPie', t('Pie', 'دائري')], ['donut', 'donut', t('Donut', 'حلقي')], ['scatter', 'scatter', t('Scatter', 'نقطي')]].map(([ty, ic, l]) => ({ label: l, icon: ic, run: () => app.run('chart', ty) }));
+const chartTypes = () => [['column', 'chart', t('Column', 'أعمدة')], ['bar', 'barH', t('Bar', 'أشرطة')], ['line', 'chartLine', t('Line', 'خطي')], ['area', 'area', t('Area', 'مساحة')], ['pie', 'chartPie', t('Pie', 'دائري')], ['donut', 'donut', t('Donut', 'حلقي')], ['scatter', 'scatter', t('Scatter', 'نقطي')]].map(([ty, ic, l]) => ({ label: l, icon: ic, run: () => app.run('chart', ty) }));
+const chartMenu = () => {
+  const items = chartTypes();
+  if (app.sheet.charts.length) items.push({ sep: true }, sub(t('Edit existing chart', 'تعديل رسم موجود'),
+    app.sheet.charts.map((ch, i) => ({ label: ch.title || t('Chart ', 'رسم ') + num(i + 1), run: () => app.run('chartEdit', ch) }))));
+  return items;
+};
 const numberMenu = () => { const nf = app.activeStyle().nf || 'General'; const c = id => it(id); return [c('numGeneral'), c('numNumber'), c('numInteger'), c('numPercent'), c('numCurrency'), c('numAccounting'), c('numScientific'), c('numFraction'), { sep: true }, c('numDate'), c('numDateLong'), c('numTime'), c('numDateTime'), { sep: true }, c('numHijri'), c('numHijriLong'), c('numArabicDigits'), { sep: true }, c('numText'), c('formatCells')].map(x => (x.label ? x : x)).map(x => ({ ...x, icon: undefined })); void nf; };
 let chromeEvents;
 const subscriptions = [];
@@ -222,7 +245,7 @@ function buildToolbar() {
   const tb = dom.toolbar; tb.replaceChildren(); synced.length = 0; tb.setAttribute('role', 'toolbar'); tb.setAttribute('aria-label', t('Formatting', 'التنسيق'));
   const font = dropBtn(() => { const f = app.activeStyle().fn || 'Plex'; return f === 'Plex' ? t('Default', 'الافتراضي') : f; }, () => FONT_CHOICES.map(f => ({ label: f === 'Plex' ? t('Default', 'الافتراضي') : f, checked: (app.activeStyle().fn || 'Plex') === f, run: () => app.setFont(f), node: undefined })).map(m => ({ ...m, label: m.label })), { cls: 'font-btn', width: 104 });
   const size = el('span', { class: 'tb-size' }, el('button', { class: 'tb', type: 'button', 'aria-label': t('Smaller', 'أصغر'), onclick: () => app.stepSize(-1), html: icon('minus', '', 16) }), (() => { const inp = el('input', { class: 'size-in', type: 'text', inputmode: 'numeric', 'aria-label': t('Font size', 'حجم الخط'), value: '11' }); inp.addEventListener('change', () => { const v = parseFloat(inp.value); if (v >= 4 && v <= 400) app.setSize(v); inp.value = app.activeStyle().sz || 11; }); inp.addEventListener('keydown', e => { if (e.key === 'Enter') { inp.blur(); app.grid.focus(); } }); inp.addEventListener('focus', () => inp.select()); synced.push(() => { if (document.activeElement !== inp) inp.value = app.activeStyle().sz || 11; }); return inp; })(), el('button', { class: 'tb', type: 'button', 'aria-label': t('Larger', 'أكبر'), onclick: () => app.stepSize(1), html: icon('plus', '', 16) }));
-  const zoom = dropBtn(() => Math.round(app.sheet.zoom * 100) + '%', () => [50, 75, 90, 100, 125, 150, 200].map(z => ({ label: z + '%', checked: Math.round(app.sheet.zoom * 100) === z, run: () => app.setZoom(z / 100) })), { cls: 'zoom-btn', width: 62 });
+  const zoom = dropBtn(() => Math.round(app.sheet.zoom * 100) + '%', () => [it('zoomSelection'), { sep: true }, ...[50, 75, 90, 100, 125, 150, 200].map(z => ({ label: z + '%', checked: Math.round(app.sheet.zoom * 100) === z, run: () => app.setZoom(z / 100) }))], { cls: 'zoom-btn', width: 62 });
   const numfmt = dropBtn(() => '123', () => numberMenu().map(x => ({ ...x, icon: undefined })), { cls: 'nf-btn', width: 52 });
   const align = dropBtn(() => '', () => ['alignLeft', 'alignCenter', 'alignRight', 'alignJustify', 'alignAuto'].map(id => ({ ...it(id), checked: undefined })), { icn: 'alignLeft', cls: 'icon-drop' });
   const valign = dropBtn(() => '', () => ['vTop', 'vMid', 'vBottom'].map(id => ({ ...it(id), checked: undefined })), { icn: 'vMid', cls: 'icon-drop' });
@@ -240,6 +263,27 @@ function buildToolbar() {
   ];
   for (const g of groups) { tb.append(el('div', { class: 'tb-group', role: 'group' }, ...g), sep()); }
   tb.lastChild.remove();
+  tb.scrollLeft = 0;
+  const step = (button, delta) => {
+    const rtl = isAr();
+    button.innerHTML = icon((delta < 0) !== rtl ? 'chevL' : 'chevR', '', 16);
+    button.setAttribute('aria-label', delta < 0 ? t('Previous tools', 'الأدوات السابقة') : t('More tools', 'المزيد من الأدوات'));
+    button.onclick = () => tb.scrollBy({
+      left: delta * (rtl ? -1 : 1) * Math.max(100, tb.clientWidth - 110),
+      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+    });
+  };
+  step($('toolsBack'), -1); step($('toolsNext'), 1);
+  const edges = () => {
+    const left = Math.abs(tb.scrollLeft);
+    $('toolsBack').hidden = left < 1;
+    $('toolsNext').hidden = left >= tb.scrollWidth - tb.clientWidth - 1;
+  };
+  const observer = new ResizeObserver(edges);
+  observer.observe(tb);
+  subscriptions.push(() => observer.disconnect());
+  tb.onscroll = edges;
+  edges();
   const sync = () => synced.forEach(f => f()); listen('selection', sync); listen('change', sync); listen('toolbar', sync); listen('zoom', sync); listen('sheets', sync); sync();
 }
 // Formatting buttons that open a picker need the anchor; wire "borders" to pass its element
@@ -286,7 +330,7 @@ function buildSheetBar() {
   const all = el('button', { class: 'btn icon quiet', type: 'button', 'aria-label': t('All sheets', 'كل الأوراق'), 'aria-haspopup': 'menu', onclick: e => showMenu(e.currentTarget, app.wb.sheets.map((s, i) => ({ label: s.name + (s.visible ? '' : ' ' + t('(hidden)', '(مخفية)')), checked: i === app.wb.active, run: () => app.setActive(i) }))), html: icon('menu') });
   const tabs = el('div', { class: 'tabs-scroll', role: 'tablist', 'aria-label': t('Sheets', 'الأوراق') });
   const stats = el('button', { class: 'stats', type: 'button', 'aria-haspopup': 'menu', title: t('Selection totals', 'مجاميع التحديد'), onclick: e => statsMenu(e.currentTarget) });
-  const zoomWrap = el('div', { class: 'zoom-ctl' }, el('button', { class: 'btn icon quiet small', type: 'button', 'aria-label': t('Zoom out', 'تصغير'), onclick: () => app.zoomBy(-0.1), html: icon('minus', '', 16) }), (() => { const r = el('input', { type: 'range', min: 25, max: 300, step: 5, value: 100, 'aria-label': t('Zoom', 'التكبير'), oninput: () => app.setZoom(r.value / 100) }); listen('zoom', () => { r.value = Math.round(app.sheet.zoom * 100); }); listen('sheets', () => { r.value = Math.round(app.sheet.zoom * 100); }); return r; })(), el('button', { class: 'btn icon quiet small', type: 'button', 'aria-label': t('Zoom in', 'تكبير'), onclick: () => app.zoomBy(0.1), html: icon('plus', '', 16) }), el('button', { class: 'zoom-pct', type: 'button', onclick: () => app.setZoom(1), 'aria-label': t('Reset zoom', 'إعادة التكبير'), id: 'zoomPct', text: '100%' }));
+  const zoomWrap = el('div', { class: 'zoom-ctl' }, el('button', { class: 'btn icon quiet small', type: 'button', 'aria-label': t('Zoom out', 'تصغير'), onclick: () => app.zoomBy(-0.1), html: icon('minus', '', 16) }), (() => { const r = el('input', { type: 'range', min: 25, max: 400, step: 5, value: 100, 'aria-label': t('Zoom', 'التكبير'), oninput: () => app.setZoom(r.value / 100) }); listen('zoom', () => { r.value = Math.round(app.sheet.zoom * 100); }); listen('sheets', () => { r.value = Math.round(app.sheet.zoom * 100); }); return r; })(), el('button', { class: 'btn icon quiet small', type: 'button', 'aria-label': t('Zoom in', 'تكبير'), onclick: () => app.zoomBy(0.1), html: icon('plus', '', 16) }), el('button', { class: 'zoom-pct', type: 'button', onclick: () => app.setZoom(1), 'aria-label': t('Reset zoom', 'إعادة التكبير'), id: 'zoomPct', text: '100%' }));
   bar.append(add, all, tabs, el('span', { class: 'grow' }), stats, zoomWrap);
   let dragFrom = null;
   const renderTabs = () => {
@@ -319,7 +363,12 @@ function buildSheetBar() {
   listen('selection', refreshStatsSoon); listen('change', refreshStatsSoon);
   listen('sheets', renderTabs); listen('doc', renderTabs); listen('zoom', () => { const p = $('zoomPct'); if (p) p.textContent = Math.round(app.sheet.zoom * 100) + '%'; }); listen('sheets', () => { const p = $('zoomPct'); if (p) p.textContent = Math.round(app.sheet.zoom * 100) + '%'; });
   renderTabs();
-  function statsMenu(anchor) { const s = app.selectionStats(); const f = v => num(+v.toFixed(2), { maximumFractionDigits: 2 }); const set = m => () => { app.status.stats = m; refreshStats(); }; showMenu(anchor, [{ label: t('Summary', 'ملخص'), checked: app.status.stats === 'auto', run: set('auto') }, { sep: true }, ...[[t('Sum', 'المجموع'), f(s.sum)], [t('Average', 'المتوسط'), f(s.avg)], [t('Count', 'العدد'), num(s.count)], [t('Numbers', 'الأعداد'), num(s.nums)], [t('Min', 'الأصغر'), f(s.min)], [t('Max', 'الأكبر'), f(s.max)]].map(([l, v]) => ({ label: l, sub: v, run: () => { navigator.clipboard && navigator.clipboard.writeText(v); toast(t('Copied ', 'تم نسخ ') + v, { ms: 1200 }); } }))], { align: 'end' }); }
+  function statsMenu(anchor) { const s = app.selectionStats(); const f = v => num(+v.toFixed(2), { maximumFractionDigits: 2 }); const set = m => () => { app.status.stats = m; refreshStats(); }; showMenu(anchor, [{ label: t('Summary', 'ملخص'), checked: app.status.stats === 'auto', run: set('auto') }, { sep: true }, ...[[t('Sum', 'المجموع'), f(s.sum)], [t('Average', 'المتوسط'), f(s.avg)], [t('Count', 'العدد'), num(s.count)], [t('Numbers', 'الأعداد'), num(s.nums)], [t('Min', 'الأصغر'), f(s.min)], [t('Max', 'الأكبر'), f(s.max)]].map(([l, v]) => ({ label: l, sub: v, run: async () => {
+    try {
+      await navigator.clipboard.writeText(v);
+      toast(t('Copied ', 'تم نسخ ') + v, { ms: 1200 });
+    } catch { toast(t('Clipboard unavailable.', 'تعذّر الوصول إلى الحافظة.'), { kind: 'bad' }); }
+  } }))], { align: 'end' }); }
 }
 function debounceFn(fn, ms) { let tt; return () => { clearTimeout(tt); tt = setTimeout(fn, ms); }; }
 
@@ -350,7 +399,7 @@ async function route() {
     return;
   }
   const h = location.hash; const m = /^#\/doc\/([\w-]+)/.exec(h);
-  if (new URLSearchParams(location.search).get('handoff')) { const f = await takeHandoff(); if (f && f.blob) { history.replaceState(null, '', location.pathname); await F.importFile(app, new File([f.blob], f.name || 'file.xlsx')); return; } }
+  if (new URLSearchParams(location.search).get('handoff')) { const f = await takeHandoff(); if (f && f.blob) { history.replaceState(null, '', location.pathname); await F.importFile(app, f.blob instanceof File ? f.blob : new File([f.blob], f.name || 'file.xlsx')); return; } }
   if (m) { if (app.meta.id === m[1] && dom.app.dataset.view === 'editor') return; if (await app.openStored(m[1])) { app.showEditor(); document.title = (app.meta.name || t('Untitled spreadsheet', 'جدول بلا عنوان')) + ' · ' + t('Daftar', 'دفتر'); return; } }
   const tpl = /^#\/new(?:\/(\w+))?/.exec(h); if (tpl) { history.replaceState(null, '', location.pathname); await app.newDocument(tpl[1] || 'blank'); return; }
   await app.goHome(false);
@@ -364,11 +413,36 @@ function buildChrome() {
   chromeEvents = new AbortController();
   subscriptions.splice(0).forEach(off => off());
   applyI18n();
+  document.title = dom.app.dataset.view === 'editor'
+    ? (app.meta.name || t('Untitled spreadsheet', 'جدول بلا عنوان')) + ' · ' + t('Daftar', 'دفتر')
+    : t('Daftar · Warraq', 'دفتر · وَرَّاق');
   buildTop(); buildMenubar(); buildToolbar(); buildFormulaBar(); buildSheetBar();
   app.grid.readTheme(); app.refreshBar();
-  if (dom.app.dataset.view === 'home') renderHome(app, dom.home);
+  if (dom.app.dataset.view === 'home' && !document.documentElement.classList.contains('boot')) renderHome(app, dom.home);
 }
 onI18n(k => { if (k === 'lang') { buildChrome(); app.grid.invalidate(); } else if (k === 'theme') { app.grid.readTheme(); buildTop(); app.layoutObjects(); } });
+// Structural undo can replace objects. Never keep controls bound to stale charts.
+function refreshChartPanel(rebuild = false) {
+  const host = dom.panel;
+  if (!host.chart) return;
+  const current = app.sheet.charts.find(ch => ch.id === host.chart.id);
+  if (!current || host.hidden) {
+    host.hidden = true;
+    host.chart = host.syncSize = null;
+    host.replaceChildren();
+    dom.app.classList.remove('has-panel');
+  } else if (current !== host.chart || rebuild) {
+    const scroll = host.querySelector('.panel-body').scrollTop;
+    D.chartPanel(app, current);
+    host.querySelector('.panel-body').scrollTop = scroll;
+  } else host.syncSize();
+}
+app.on('change', info => refreshChartPanel(info.replay));
+app.on('sheets', () => refreshChartPanel());
+app.on('lang', () => refreshChartPanel(true));
+app.on('object', item => {
+  if (item?.kind === 'chart' && !dom.panel.hidden && dom.panel.chart !== item.o) D.chartPanel(app, item.o);
+});
 app.on('savestate', state => {
   updateSaveState();
   if (state === 'error') toast(t('Storage unavailable. Download a copy to keep your changes.', 'التخزين غير متاح. نزّل نسخة لحفظ تغييراتك.'), { kind: 'bad', ms: 7000 });

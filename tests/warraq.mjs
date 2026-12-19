@@ -33,7 +33,7 @@ try {
           const main = document.querySelector('.home,.workspace,body > .page');
           return [b.textContent.trim(), document.documentElement.dataset.theme, Math.round(document.dir === 'rtl' ? innerWidth - right : x), y, main.scrollWidth - main.clientWidth];
         });
-        assert.deepEqual(info, origin || ['Warraq', lang === 'ar' ? 'dark' : 'light', Math.round(Math.max(width * .06, (width - 1080)/2)), width > 860 ? 20 : 14, 0]);
+        assert.deepEqual(info, origin || [lang === 'ar' ? 'وَرَّاق' : 'Warraq', lang === 'ar' ? 'dark' : 'light', Math.round(Math.max(width * .06, (width - 1080)/2)), width > 860 ? 20 : 14, 0]);
         origin = info;
       }
     }

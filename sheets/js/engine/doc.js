@@ -72,6 +72,25 @@ export class Doc {
     if (t) { t.entries.push({ t: 'c', sheet, r, c, before: clone(old), after: clone(cell) }); t.touched.set(sheet.id + ':' + keyOf(r, c), [sheet, r, c]); }
     sheet.putCell(r, c, cell ? cleanCell(cell) : null);
   }
+  // A chart edit has no formula dependencies. Save only that object's state.
+  // Structural undo can recreate the chart, so resolve it by ID on replay.
+  editObject(sheet, object, label, mutate) {
+    const charts = sheet.charts.includes(object), id = object.id;
+    const capture = () => charts ? structuredClone(object) : { w: object.w, h: object.h, anchor: { ...object.anchor } };
+    const restore = state => {
+      const target = (charts ? sheet.charts : sheet.images).find(item => item.id === id);
+      if (!target) return;
+      if (charts) for (const key of Object.keys(target)) delete target[key];
+      Object.assign(target, structuredClone(state));
+    };
+    this.run(label, () => {
+      const before = capture();
+      mutate();
+      const after = capture();
+      if (JSON.stringify(before) === JSON.stringify(after)) return;
+      this.tx.entries.push({ t: 'op', undo: () => restore(before), redo: () => restore(after) });
+    }, { type: 'objects' });
+  }
   // Add a structural undo step. snap() captures state; the entry restores it.
   structural(label, fn) {
     return this.run(label, () => {

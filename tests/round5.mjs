@@ -89,7 +89,7 @@ await page.click('#langBtn'); await page.waitForTimeout(300);
 await page.click('#dlMenuBtn'); await page.waitForTimeout(300);
 const ar = await page.$$eval('.menu.cm .cm-item', e => e.map(x => x.textContent.trim()));
 ok('Arabic download menu wording', ar[1].startsWith('حجم أصغر') && ar[2].startsWith('أصغر حجم'), ar.join(' | '));
-ok('Arabic window title', (await page.title()) === 'محرر وَرَّاق', await page.title());
+ok('Arabic window title', (await page.title()) === 'قلم · وَرَّاق', await page.title());
 await page.keyboard.press('Escape'); await ctx.close();
 
 // ---- mobile: placing the first text box focuses an editable field inside the tap
@@ -108,6 +108,7 @@ await page.keyboard.press('Escape'); await ctx.close();
   ok('first tap: a field is focused immediately (proxy) and then the real text box', fl.indexOf('INPUT:proxy') >= 0 && fl.indexOf('INPUT:proxy') < fl.indexOf('DIV:ce') && act.ce && act.editing, JSON.stringify({ fl, act }));
     // Move tool on a phone: a drag that starts on an object moves the view, selects nothing
   await p.keyboard.insertText('Hello');
+  await p.tap('.edit-done');
   await p.tap('[data-tool=select]'); await p.waitForTimeout(150);
   const objPt = await p.evaluate(() => { const pv = [...window.__qalam.viewer.pageViews.values()][0]; const o = window.__qalam.state.objects[pv.id].find(o => o.type === 'text'); if (!o) return null; const r = pv.objEls.get(o.id).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, id: o.id, ox: o.x, oy: o.y }; });
   ok('mobile: the new text box exists to test against', !!objPt);

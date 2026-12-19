@@ -14,6 +14,7 @@ const ICON = {
 const svg = (d, s = 20) => `<svg class="ic" viewBox="0 0 20 20" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 
 const STR = {
+  brand: ['Warraq', 'وَرَّاق'],
   skip: ['Skip to the tools', 'انتقل إلى الأدوات'],
   h1a: ['Office tools for', 'أدوات مكتبية'], h1b: ['Arabic & English.', 'للعربية والإنجليزية.'],
   lede: ['Edit PDFs and spreadsheets on your device. No account required.', 'حرّر ملفات PDF وجداول البيانات على جهازك دون إنشاء حساب.'],
@@ -31,6 +32,7 @@ function render() {
   const i = lang === 'ar' ? 1 : 0, dark = theme === 'dark';
   document.querySelectorAll('[data-i]').forEach(e => { const s = STR[e.dataset.i]; if (s) e.textContent = s[i]; });
   document.title = lang === 'ar' ? 'وَرَّاق' : 'Warraq';
+  $('.brandline').setAttribute('aria-label', STR.brand[i]);
   $('#topMark').innerHTML = MARK;
   $('#themeBtn').innerHTML = svg(dark ? ICON.sun : ICON.moon); $('#themeBtn').setAttribute('aria-label', i ? 'فاتح أو داكن' : 'Light or dark');
   const lb = $('#langBtn'); lb.textContent = i ? 'English' : 'العربية'; lb.lang = i ? 'en' : 'ar';
@@ -52,6 +54,7 @@ function render() {
 $('#themeBtn').addEventListener('click', () => { theme = theme === 'dark' ? 'light' : 'dark'; set('qalam.theme', theme); document.documentElement.setAttribute('data-theme', theme); document.querySelector('meta[name=theme-color]').setAttribute('content', theme === 'dark' ? '#172226' : '#FBF8F1'); render(); });
 $('#langBtn').addEventListener('click', () => { lang = lang === 'ar' ? 'en' : 'ar'; set('qalam.lang', lang); document.documentElement.lang = lang; document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr'; render(); });
 render();
+document.documentElement.classList.remove("boot");
 followPreferences(() => $("#langBtn").click(), () => $("#themeBtn").click());
 
 // The picker, drag & drop and OS file associations use the same local handoff.

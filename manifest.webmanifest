@@ -15,7 +15,7 @@
   "categories": ["productivity", "utilities", "business"],
   "shortcuts": [
     { "name": "Daftar · Spreadsheets", "short_name": "Daftar", "url": "./sheets/", "icons": [{ "src": "icons/daftar.svg", "sizes": "any", "type": "image/svg+xml" }] },
-    { "name": "Qalam · PDF editor", "short_name": "Qalam", "url": "./pdf/" }
+    { "name": "Qalam · PDF editor", "short_name": "Qalam", "url": "./pdf/", "icons": [{ "src": "icons/qalam.svg", "sizes": "any", "type": "image/svg+xml" }] }
   ],
   "icons": [
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },

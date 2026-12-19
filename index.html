@@ -4,17 +4,20 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#FBF8F1">
+  <title>Warraq</title>
   <script>
     // Theme and language are shared by every Warraq tool, so apply them before the first paint.
     (function () {
       var h = document.documentElement, get = function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } };
       var theme = get('qalam.theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
       var lang = get('qalam.lang') || ((navigator.language || 'en').toLowerCase().indexOf('ar') === 0 ? 'ar' : 'en');
+      h.classList.add('boot');
+      setTimeout(function () { h.classList.remove('boot'); }, 3000);
+      if (lang === 'ar') document.title = 'وَرَّاق';
       h.setAttribute('data-theme', theme); h.lang = lang; h.dir = lang === 'ar' ? 'rtl' : 'ltr';
       document.querySelector('meta[name=theme-color]').setAttribute('content', theme === 'dark' ? '#172226' : '#FBF8F1');
     })();
   </script>
-  <title>Warraq</title>
   <meta name="description" content="Warraq (وَرَّاق) is a set of editors for PDF files, spreadsheets and office files, built for Arabic and English. Files stay on your device.">
   <meta name="color-scheme" content="light dark">
   <link rel="manifest" href="manifest.webmanifest">
@@ -30,7 +33,7 @@
 
 <div class="page">
   <header class="top">
-    <a class="brandline" href="./" aria-label="Warraq"><span class="mark" id="topMark"></span><span class="wm">Warraq</span></a>
+    <a class="brandline" href="./" aria-label="Warraq"><span class="mark" id="topMark"></span><span class="wm" data-i="brand">Warraq</span></a>
     <span class="grow"></span>
     <button class="btn quiet icon" id="themeBtn" type="button"></button>
     <button class="btn quiet" id="langBtn" type="button"></button>

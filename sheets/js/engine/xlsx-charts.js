@@ -5,6 +5,7 @@ import { MAXC, parseRange, colIndex, quoteSheet } from './values.js';
 const EMU = 9525; // per px at 96dpi
 const NS = 'xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"';
 export const PALETTE = ['#2F7D5B', '#D9822B', '#3F6FB5', '#B3445A', '#7A5CA8', '#2E9CA6', '#C2A02E', '#6B7A3A'];
+export const seriesColor = (color, i) => /^#[a-f0-9]{6}$/i.test(color) ? color : PALETTE[i % PALETTE.length];
 
 // ---------------------------------------------------------------------------------------------- write
 export async function writeCharts(zip, sh, { drawingIndex, chartStart, escapeXml, media }) {
@@ -37,7 +38,7 @@ function chartXml(ch, sh, esc) {
   const txt = (t, sz = 1400, bold = 1) => `<c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="${sz}" b="${bold}"/></a:pPr><a:r><a:rPr lang="en-US" sz="${sz}" b="${bold}"/><a:t>${esc(t)}</a:t></a:r></a:p></c:rich></c:tx>`;
   const type = ch.type || 'column';
   const ser = (s, i) => {
-    const color = s.color || PALETTE[i % PALETTE.length];
+    const color = seriesColor(s.color, i);
     const tx = s.name ? (/^[A-Za-z_'$].*[!$]/.test(s.name) || /^\$?[A-Z]+\$?\d+$/.test(s.name) ? `<c:tx><c:strRef><c:f>${esc(refOf(s.name, sh))}</c:f></c:strRef></c:tx>` : `<c:tx><c:v>${esc(s.name)}</c:v></c:tx>`) : '';
     const cats = s.cats ? `<c:cat><c:strRef><c:f>${esc(refOf(s.cats, sh))}</c:f></c:strRef></c:cat>` : '';
     const vals = `<c:val><c:numRef><c:f>${esc(refOf(s.vals, sh))}</c:f></c:numRef></c:val>`;
@@ -57,8 +58,10 @@ function chartXml(ch, sh, esc) {
   else if (type === 'donut') plot = `<c:doughnutChart><c:varyColors val="1"/>${sers}<c:firstSliceAng val="0"/><c:holeSize val="58"/></c:doughnutChart>`;
   else plot = `<c:scatterChart><c:scatterStyle val="lineMarker"/><c:varyColors val="0"/>${sers}${axes}</c:scatterChart>`;
   const noAxes = type === 'pie' || type === 'donut';
-  const catAx = type === 'scatter' ? `<c:valAx><c:axId val="111111"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/>${ch.xTitle ? `<c:title>${txt(ch.xTitle, 1000, 0)}<c:overlay val="0"/></c:title>` : ''}<c:numFmt formatCode="General" sourceLinked="1"/><c:tickLblPos val="nextTo"/><c:crossAx val="222222"/><c:crosses val="autoZero"/></c:valAx>` : `<c:catAx><c:axId val="111111"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="${type === 'bar' ? 'l' : 'b'}"/>${ch.xTitle ? `<c:title>${txt(ch.xTitle, 1000, 0)}<c:overlay val="0"/></c:title>` : ''}<c:numFmt formatCode="General" sourceLinked="1"/><c:tickLblPos val="nextTo"/><c:crossAx val="222222"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/></c:catAx>`;
-  const valAx = `<c:valAx><c:axId val="222222"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="${type === 'bar' ? 'b' : 'l'}"/>${ch.grid === false ? '' : '<c:majorGridlines/>'}${ch.yTitle ? `<c:title>${txt(ch.yTitle, 1000, 0)}<c:overlay val="0"/></c:title>` : ''}<c:numFmt formatCode="General" sourceLinked="1"/><c:tickLblPos val="nextTo"/><c:crossAx val="111111"/><c:crosses val="autoZero"/></c:valAx>`;
+  const catTitle = type === 'bar' ? ch.yTitle : ch.xTitle;
+  const valTitle = type === 'bar' ? ch.xTitle : ch.yTitle;
+  const catAx = type === 'scatter' ? `<c:valAx><c:axId val="111111"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/>${catTitle ? `<c:title>${txt(catTitle, 1000, 0)}<c:overlay val="0"/></c:title>` : ''}<c:numFmt formatCode="General" sourceLinked="1"/><c:tickLblPos val="nextTo"/><c:crossAx val="222222"/><c:crosses val="autoZero"/></c:valAx>` : `<c:catAx><c:axId val="111111"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="${type === 'bar' ? 'l' : 'b'}"/>${catTitle ? `<c:title>${txt(catTitle, 1000, 0)}<c:overlay val="0"/></c:title>` : ''}<c:numFmt formatCode="General" sourceLinked="1"/><c:tickLblPos val="nextTo"/><c:crossAx val="222222"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/></c:catAx>`;
+  const valAx = `<c:valAx><c:axId val="222222"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="${type === 'bar' ? 'b' : 'l'}"/>${ch.grid === false ? '' : '<c:majorGridlines/>'}${valTitle ? `<c:title>${txt(valTitle, 1000, 0)}<c:overlay val="0"/></c:title>` : ''}<c:numFmt formatCode="General" sourceLinked="1"/><c:tickLblPos val="nextTo"/><c:crossAx val="111111"/><c:crosses val="autoZero"/></c:valAx>`;
   const legendPos = { right: 'r', bottom: 'b', top: 't', left: 'l' }[ch.legend || 'bottom'];
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><c:roundedCorners val="0"/><c:chart>${ch.title ? `<c:title>${txt(ch.title)}<c:overlay val="0"/></c:title><c:autoTitleDeleted val="0"/>` : '<c:autoTitleDeleted val="1"/>'}<c:plotArea><c:layout/>${plot}${noAxes ? '' : catAx + valAx}</c:plotArea>${ch.legend === 'none' ? '' : `<c:legend><c:legendPos val="${legendPos || 'b'}"/><c:overlay val="0"/></c:legend>`}<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart></c:chartSpace>`;
 }
@@ -115,10 +118,17 @@ function parseChart(root, color) {
     const nm = kid(kid(s, 'tx'), 'strRef'); const nmv = kid(s, 'tx') && kid(kid(s, 'tx'), 'v');
     const cat = kid(s, 'cat') || kid(s, 'xVal'), val = kid(s, 'val') || kid(s, 'yVal');
     const fref = e => { const r = e && (kid(e, 'numRef') || kid(e, 'strRef') || kid(e, 'multiLvlStrRef')); const f = r && kid(r, 'f'); return f ? f.t : null; };
-    const sp = kid(s, 'spPr'); let col = null; if (sp) { const sf = findFirst(sp, 'srgbClr'); if (sf) col = '#' + sf.a.val; }
+    const sp = kid(s, 'spPr'); let col = null; if (sp) { const sf = findFirst(sp, 'srgbClr'); if (sf) col = seriesColor('#' + sf.a.val, i); }
     return { name: nm ? (kid(nm, 'f') || {}).t : nmv ? nmv.t : '', cats: fref(cat), vals: fref(val), color: col };
   });
   const title = kid(chart, 'title'); if (title) { o.title = textDeep(title); }
+  for (const axis of plot.c.filter(x => ['catAx', 'dateAx', 'valAx'].includes(x.n))) {
+    const axisTitle = kid(axis, 'title');
+    const position = kid(axis, 'axPos')?.a.val;
+    if (axisTitle) o[['b', 't'].includes(position) ? 'xTitle' : 'yTitle'] = textDeep(axisTitle);
+    if (axis.n === 'valAx' && (type !== 'scatter' || position === 'l')) o.grid = !!kid(axis, 'majorGridlines');
+  }
+  if (type === 'line') o.smooth = kid(kid(el, 'ser'), 'smooth')?.a.val === '1';
   const lg = kid(chart, 'legend'); if (lg) { const lp = kid(lg, 'legendPos'); o.legend = { r: 'right', b: 'bottom', t: 'top', l: 'left' }[lp ? lp.a.val : 'r'] || 'right'; } else o.legend = 'none';
   return o;
 }

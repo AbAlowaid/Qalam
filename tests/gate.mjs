@@ -25,7 +25,7 @@ ok('download disabled with no document', await page.locator('#downloadBtn').isDi
 await page.click('#themeBtn'); ok('theme toggle -> dark', (await attr('html', 'data-theme')) === 'dark');
 await page.click('#themeBtn'); ok('theme toggle -> light', (await attr('html', 'data-theme')) === 'light');
 await page.click('#langBtn'); ok('language -> Arabic (lang, dir)', (await attr('html', 'lang')) === 'ar' && (await attr('html', 'dir')) === 'rtl');
-ok('Arabic title applied', (await page.title()).includes('محرر'));
+ok('Arabic title applied', (await page.title()) === 'قلم · وَرَّاق');
 await page.click('#langBtn'); ok('language -> English', (await attr('html', 'lang')) === 'en' && (await attr('html', 'dir')) === 'ltr');
 ok('document-only controls hidden before opening a file', !await page.locator('#rail').isVisible() && !await page.locator('.zoom-group').isVisible());
 let [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#emptyOpen')]); ok('empty-state Open opens file chooser', !!fc);
