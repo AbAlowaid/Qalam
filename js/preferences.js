@@ -15,3 +15,14 @@ export function followPreferences(language, theme) {
     if (e.key === 'qalam.lang' || e.key === 'qalam.theme') refresh();
   });
 }
+
+// Reveal the page only once the fonts its first screen uses have arrived (or after a short cap), so text never
+// visibly re-renders from a fallback face into the interface face. Safe when fonts are already cached.
+export function revealWhenFontsReady(cap = 1500) {
+  const root = document.documentElement;
+  const done = () => root.classList.remove('boot');
+  const fonts = document.fonts;
+  if (!fonts || !fonts.ready) return done();
+  const settle = new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => fonts.ready.then(resolve, resolve))));
+  Promise.race([settle, new Promise(resolve => setTimeout(resolve, cap))]).then(done, done);
+}

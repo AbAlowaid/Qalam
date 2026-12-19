@@ -34,7 +34,7 @@ function recentMenu(app, host, doc, open) {
   }
   return [
     { label: t('Open', 'فتح'), icon: 'open', run: open },
-    { label: t('Rename', 'إعادة تسمية'), run: rename },
+    { label: t('Rename', 'إعادة تسمية'), icon: 'tag', run: rename },
     { label: t('Duplicate', 'تكرار'), icon: 'dup', run: () => update(t('Copy of ', 'نسخة من ') + doc.name, true) },
     { sep: true },
     { label: t('Delete', 'حذف'), icon: 'trash', danger: true, run: async () => {
@@ -54,14 +54,17 @@ export async function renderHome(app, host) {
     el('div', { class: 'w-actions' },
       el('button', { class: 'btn primary big', type: 'button', onclick: () => F.pickAndOpen(app) }, el('span', { html: icon('open') }), t('Open a file', 'فتح ملف')),
       el('button', { class: 'btn big', type: 'button', onclick: () => app.newDocument('blank') }, el('span', { html: icon('plus') }), t('New spreadsheet', 'جدول جديد'))),
-    el('p', { class: 'w-formats', text: t('Opens .xlsx, .csv and .tsv files. Or drop a file here.', 'يفتح ملفات ‎.xlsx و‎.csv و‎.tsv. أو أفلت ملفاً هنا.') }));
+    el('p', { class: 'w-formats', text: t('Opens .xlsx, .csv and .tsv files. Or drop a file here.', 'يفتح ملفات ‎.xlsx و‎.csv و‎.tsv. أو أفلت ملفاً هنا.') }),
+    el('ul', { class: 'w-features', 'aria-label': t('What Daftar does', 'ما يقدمه دفتر') }, ...[
+      ['fx', t('Formulas', 'الصيغ')], ['chart', t('Charts', 'الرسوم البيانية')], ['filter', t('Filters and sorting', 'التصفية والترتيب')], ['calendar', t('Hijri dates', 'التاريخ الهجري')],
+    ].map(([ic, label]) => el('li', {}, el('span', { html: icon(ic, '', 18) }), el('span', { text: label })))));
   const side = el('aside', { class: 'w-side', 'aria-labelledby': 'tplH' },
     el('h2', { id: 'tplH', text: t('Start from a template', 'ابدأ من قالب') }),
     el('ul', { class: 'w-list' }, ...TEMPLATES.filter(x => x.id !== 'blank').map(tp => el('li', {}, el('button', { class: 'w-item template', type: 'button', onclick: () => app.newDocument(tp.id) }, el('span', { class: 'template-icon', html: icon(symbols[tp.id], '', 22) }), el('b', { text: isAr() ? tp.ar : tp.en }), el('span', { text: isAr() ? tp.desc[1] : tp.desc[0] }), el('span', { class: 'w-go', html: icon(isAr() ? 'chevL' : 'chevR', '', 16) }))))));
   const recent = el('section', { class: 'w-recent', 'aria-labelledby': 'recH' }, el('h2', { id: 'recH', text: t('Recent', 'الأحدث') }));
   host.append(el('div', { class: 'w-wrap' }, el('div', { class: 'w-top' }, card, side), recent), el('p', { class: 'note-line w-note' }, el('span', { html: icon('lock', '', 16) }), t('Your files stay on this device.', 'ملفاتك تبقى على هذا الجهاز.')));
   const docs = await listDocs();
-  if (!docs.length) recent.append(el('p', { class: 'w-empty', text: t('Spreadsheets you make here are saved on this device and listed here.', 'الجداول التي تنشئها هنا تُحفظ على هذا الجهاز وتظهر هنا.') }));
+  if (!docs.length) recent.append(el('p', { class: 'w-empty' }, el('span', { class: 'w-empty-ic', html: icon('table', '', 20) }), el('span', { text: t('Spreadsheets you make here are saved on this device and listed here.', 'الجداول التي تنشئها هنا تُحفظ على هذا الجهاز وتظهر هنا.') })));
   else {
     const list = el('ul', { class: 'w-list recent' });
     const noMatch = el('p', { class: 'w-empty', hidden: true, text: t('No spreadsheets match.', 'لا توجد جداول مطابقة.') });
@@ -75,7 +78,7 @@ export async function renderHome(app, host) {
     for (const d of docs) {
       const open = () => app.openStoredAndShow(d.id);
       list.append(el('li', { class: 'w-row' },
-        el('button', { class: 'w-item', type: 'button', onclick: open }, el('b', { dir: 'auto', text: d.name || t('Untitled spreadsheet', 'جدول بلا عنوان') }), el('span', { text: `${ago(d.updated)} · ${num(d.sheets)} ${t(d.sheets === 1 ? 'sheet' : 'sheets', d.sheets === 1 ? 'ورقة' : 'أوراق')}` })),
+        el('button', { class: 'w-item', type: 'button', onclick: open }, el('span', { class: 'template-icon', html: icon('table', '', 20) }), el('b', { dir: 'auto', text: d.name || t('Untitled spreadsheet', 'جدول بلا عنوان') }), el('span', { text: `${ago(d.updated)} · ${num(d.sheets)} ${t(d.sheets === 1 ? 'sheet' : 'sheets', d.sheets === 1 ? 'ورقة' : 'أوراق')}` })),
         el('button', { class: 'btn icon quiet', type: 'button', 'aria-label': t('More', 'المزيد'), onclick: ev => showMenu(ev.currentTarget, recentMenu(app, host, d, open)), html: icon('more') })));
     }
     recent.append(list, noMatch);

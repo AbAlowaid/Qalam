@@ -201,10 +201,10 @@ export class Grid {
     const regions = [];
     const vw0 = hw, vw1 = hw + fz.w, vh0 = hh, vh1 = hh + fz.h;
     const colsS = [colScrollFrom, colScrollTo], rowsS = [rowScrollFrom, rowScrollTo];
-    if (f.r && f.c) regions.push({ cols: [0, f.c - 1], rows: [0, f.r - 1], vx0: vw0, vx1: vw1, vy0: vh0, vy1: vh1 });
-    if (f.r) regions.push({ cols: colsS, rows: [0, f.r - 1], vx0: vw1, vx1: W, vy0: vh0, vy1: vh1 });
-    if (f.c) regions.push({ cols: [0, f.c - 1], rows: rowsS, vx0: vw0, vx1: vw1, vy0: vh1, vy1: H });
-    regions.push({ cols: colsS, rows: rowsS, vx0: vw1, vx1: W, vy0: vh1, vy1: H });
+    if (f.r && f.c) regions.push({ fr: true, fc: true, cols: [0, f.c - 1], rows: [0, f.r - 1], vx0: vw0, vx1: vw1, vy0: vh0, vy1: vh1 });
+    if (f.r) regions.push({ fr: true, fc: false, cols: colsS, rows: [0, f.r - 1], vx0: vw1, vx1: W, vy0: vh0, vy1: vh1 });
+    if (f.c) regions.push({ fr: false, fc: true, cols: [0, f.c - 1], rows: rowsS, vx0: vw0, vx1: vw1, vy0: vh1, vy1: H });
+    regions.push({ fr: false, fc: false, cols: colsS, rows: rowsS, vx0: vw1, vx1: W, vy0: vh1, vy1: H });
     for (const rg of regions) this.drawRegion(rg);
     this.drawSelection(regions);
     this.drawHeaders(regions);
@@ -426,35 +426,54 @@ export class Grid {
 
   // ---- selection ---------------------------------------------------------------------------------------------------------------------
   drawSelection(regions) {
-    const ctx = this.ctx, C = this.colors; const sel = this.sel; const a = sel.active;
-    const regionRects = regions.map(rg => ({ x: this.px(rg.vx0, rg.vx1 - rg.vx0), y: rg.vy0, w: rg.vx1 - rg.vx0, h: rg.vy1 - rg.vy0 }));
-    const clipEach = fn => { for (const rr of regionRects) { if (rr.w <= 0 || rr.h <= 0) continue; ctx.save(); ctx.beginPath(); ctx.rect(rr.x, rr.y, rr.w, rr.h); ctx.clip(); fn(); ctx.restore(); } };
+    const ctx = this.ctx, C = this.colors; const sel = this.sel; const a = sel.active; const f = this.frozen; const BIG = 1e5;
+    const panes = regions.map(rg => ({ x: this.px(rg.vx0, rg.vx1 - rg.vx0), y: rg.vy0, w: rg.vx1 - rg.vx0, h: rg.vy1 - rg.vy0 }));
+    // Draw a range once in every pane, using only the rows and columns that belong to that pane. A scrolled range can sit
+    // under the frozen band in pixels, but its cells are not frozen cells, so the frozen pane must not paint it. Edges cut
+    // at a pane boundary are pushed outside the clip so no false border shows. fn(rect, trueRect).
+    const pieces = (g, fn) => {
+      regions.forEach((rg, i) => {
+        const cl = panes[i]; if (cl.w <= 0 || cl.h <= 0) return;
+        const sg = { r1: Math.max(g.r1, rg.fr ? 0 : f.r), r2: Math.min(g.r2, rg.fr ? f.r - 1 : MAXR - 1), c1: Math.max(g.c1, rg.fc ? 0 : f.c), c2: Math.min(g.c2, rg.fc ? f.c - 1 : MAXC - 1) };
+        if (sg.r1 > sg.r2 || sg.c1 > sg.c2) return;
+        const tr = this.rangeRect(sg); let { x, y, w, h } = tr;
+        if (sg.r1 > g.r1) { y -= BIG; h += BIG; } if (sg.r2 < g.r2) h += BIG;
+        const left = this.rtl ? sg.c2 < g.c2 : sg.c1 > g.c1, right = this.rtl ? sg.c1 > g.c1 : sg.c2 < g.c2;
+        if (left) { x -= BIG; w += BIG; } if (right) w += BIG;
+        ctx.save(); ctx.beginPath(); ctx.rect(cl.x, cl.y, cl.w, cl.h); ctx.clip(); fn({ x, y, w, h }, tr); ctx.restore();
+      });
+    };
+    const outline = (rc, color, dash) => { ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.setLineDash(dash || []); ctx.strokeRect(rc.x + 1, rc.y + 1, rc.w - 2, rc.h - 2); ctx.setLineDash([]); };
     // formula reference highlights
-    if (this.refHighlights.length) clipEach(() => { for (const h of this.refHighlights) { if (h.sheet && h.sheet !== this.sheet) continue; const rc = this.rangeRect(h); ctx.strokeStyle = h.color; ctx.lineWidth = 2; ctx.setLineDash(h.dashed ? [5, 3] : []); ctx.strokeRect(rc.x + 1, rc.y + 1, rc.w - 2, rc.h - 2); ctx.fillStyle = h.color + '1f'; ctx.fillRect(rc.x + 1, rc.y + 1, rc.w - 2, rc.h - 2); ctx.setLineDash([]); } });
-    if (this.copyRange && this.copyRange.sheet === this.sheet) clipEach(() => { const rc = this.rangeRect(this.copyRange); ctx.strokeStyle = C.accent; ctx.lineWidth = 2; ctx.setLineDash([6, 4]); ctx.lineDashOffset = -((performance.now() / 60) % 10); ctx.strokeRect(rc.x + 1, rc.y + 1, rc.w - 2, rc.h - 2); ctx.setLineDash([]); this._ants = true; });
-    if (this.dragPreview) clipEach(() => { const rc = this.rangeRect(this.dragPreview); ctx.strokeStyle = C.accent; ctx.lineWidth = 2; ctx.setLineDash([5, 3]); ctx.strokeRect(rc.x + 1, rc.y + 1, rc.w - 2, rc.h - 2); ctx.setLineDash([]); });
-    clipEach(() => {
-      for (let i = 0; i < sel.ranges.length; i++) {
-        const g = sel.ranges[i]; const rc = this.rangeRect(g); const multi = g.r1 !== g.r2 || g.c1 !== g.c2;
-        const whole = (g.r1 === 0 && g.r2 === MAXR - 1) || (g.c1 === 0 && g.c2 === MAXC - 1);
-        if (multi || sel.ranges.length > 1) {
-          ctx.fillStyle = C.accentSoft;
-          // leave the active cell clear of the tint
-          ctx.fillRect(rc.x, rc.y, rc.w, rc.h);
-          if (i === sel.ranges.length - 1 || true) { const ar = this.blockRect(a.r, a.c); if (rangeContains(g, a.r, a.c)) { ctx.fillStyle = C.bg; ctx.fillRect(ar.x + 1, ar.y + 1, ar.w - 2, ar.h - 2); this._redrawActive = true; } }
-        }
-        ctx.strokeStyle = C.accent; ctx.lineWidth = 2; ctx.strokeRect(Math.round(rc.x) + 1, Math.round(rc.y) + 1, Math.max(0, Math.round(rc.w) - 2), Math.max(0, Math.round(rc.h) - 2));
-        void whole;
+    for (const h of this.refHighlights) { if (h.sheet && h.sheet !== this.sheet) continue; pieces(h, rc => { outline(rc, h.color, h.dashed ? [5, 3] : []); ctx.fillStyle = h.color + '1f'; ctx.fillRect(rc.x + 1, rc.y + 1, rc.w - 2, rc.h - 2); }); }
+    if (this.copyRange && this.copyRange.sheet === this.sheet) pieces(this.copyRange, rc => { ctx.lineDashOffset = -((performance.now() / 60) % 10); outline(rc, C.accent, [6, 4]); this._ants = true; });
+    if (this.dragPreview) pieces(this.dragPreview, rc => outline(rc, C.accent, [5, 3]));
+    const am = this.sheet.mergeAt(a.r, a.c); const ablock = am ? { r1: am.r1, c1: am.c1, r2: am.r2, c2: am.c2 } : { r1: a.r, c1: a.c, r2: a.r, c2: a.c };
+    const cell = this.sheet.getCell(a.r, a.c);
+    for (let i = 0; i < sel.ranges.length; i++) {
+      const g = sel.ranges[i]; const multi = g.r1 !== g.r2 || g.c1 !== g.c2;
+      let cleared = false;
+      if (multi || sel.ranges.length > 1) {
+        pieces(g, rc => { ctx.fillStyle = C.accentSoft; ctx.fillRect(rc.x, rc.y, rc.w, rc.h); });
+        // leave the active cell clear of the tint
+        if (rangeContains(g, a.r, a.c)) { cleared = true; pieces(ablock, (rc, tr) => { ctx.fillStyle = C.bg; ctx.fillRect(tr.x + 1, tr.y + 1, tr.w - 2, tr.h - 2); }); }
       }
-      // active cell: redraw its content over the cleared tint, with a heavier frame
-      const ar = this.blockRect(a.r, a.c);
-      const cell = this.sheet.getCell(a.r, a.c);
-      if (this._redrawActive) { this._redrawActive = false; const it = { r: a.r, c: a.c, k: a.r * MAXC + a.c, rect: ar, cell, st: this.styleOf(a.r, a.c), cf: null, bg: this.styleOf(a.r, a.c).bg, merged: this.sheet.mergeAt(a.r, a.c) }; if (it.bg) { ctx.fillStyle = it.bg; ctx.fillRect(ar.x + 1, ar.y + 1, ar.w - 2, ar.h - 2); } this.drawContent(it, null); }
-      ctx.strokeStyle = C.accent; ctx.lineWidth = 2.5; ctx.strokeRect(Math.round(ar.x) + 1, Math.round(ar.y) + 1, Math.max(0, Math.round(ar.w) - 2), Math.max(0, Math.round(ar.h) - 2));
-      // fill handle
-      const g = sel.ranges[sel.ranges.length - 1];
-      if (g && !this.editing && !(g.r1 === 0 && g.r2 === MAXR - 1) && !(g.c1 === 0 && g.c2 === MAXC - 1)) { const rr = this.rangeRect({ r1: g.r2, c1: g.c2, r2: g.r2, c2: g.c2 }); const hx = this.rtl ? rr.x : rr.x + rr.w, hy = rr.y + rr.h; ctx.fillStyle = C.accent; ctx.fillRect(hx - 4, hy - 4, 8, 8); ctx.strokeStyle = C.bg; ctx.lineWidth = 1.5; ctx.strokeRect(hx - 4, hy - 4, 8, 8); }
-    });
+      pieces(g, rc => { ctx.strokeStyle = C.accent; ctx.lineWidth = 2; ctx.strokeRect(Math.round(rc.x) + 1, Math.round(rc.y) + 1, Math.max(0, Math.round(rc.w) - 2), Math.max(0, Math.round(rc.h) - 2)); });
+      if (cleared) {
+        // redraw the active cell's content over the cleared tint
+        pieces(ablock, (rc, ar) => {
+          const it = { r: a.r, c: a.c, k: a.r * MAXC + a.c, rect: ar, cell, st: this.styleOf(a.r, a.c), cf: null, bg: this.styleOf(a.r, a.c).bg, merged: this.sheet.mergeAt(a.r, a.c) };
+          if (it.bg) { ctx.fillStyle = it.bg; ctx.fillRect(ar.x + 1, ar.y + 1, ar.w - 2, ar.h - 2); } this.drawContent(it, null);
+        });
+      }
+    }
+    // active cell with a heavier frame
+    pieces(ablock, rc => { ctx.strokeStyle = C.accent; ctx.lineWidth = 2.5; ctx.strokeRect(Math.round(rc.x) + 1, Math.round(rc.y) + 1, Math.max(0, Math.round(rc.w) - 2), Math.max(0, Math.round(rc.h) - 2)); });
+    // fill handle on the last cell of the last range
+    const g = sel.ranges[sel.ranges.length - 1];
+    if (g && !this.editing && !(g.r1 === 0 && g.r2 === MAXR - 1) && !(g.c1 === 0 && g.c2 === MAXC - 1)) {
+      pieces({ r1: g.r2, c1: g.c2, r2: g.r2, c2: g.c2 }, (rc, rr) => { const hx = this.rtl ? rr.x : rr.x + rr.w, hy = rr.y + rr.h; ctx.fillStyle = C.accent; ctx.fillRect(hx - 4, hy - 4, 8, 8); ctx.strokeStyle = C.bg; ctx.lineWidth = 1.5; ctx.strokeRect(hx - 4, hy - 4, 8, 8); });
+    }
     if (this.copyRange && !this._antTimer) { this._antTimer = setInterval(() => { if (this.copyRange) this.invalidate(); else { clearInterval(this._antTimer); this._antTimer = null; } }, 110); }
   }
 

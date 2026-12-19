@@ -33,9 +33,24 @@ function open() {
   panel.replaceChildren();
   for (const [id, path, en, name, role, roleAr, icon] of destinations) {
     const link = document.createElement(id === current ? 'span' : 'a');
-    const img = document.createElement('img');
-    img.src = new URL('icons/' + icon + '.svg', root);
-    img.alt = '';
+    let img;
+    if (icon === 'warraq') {
+      // The platform mark is plain ink, so draw it inline and let it follow the active theme.
+      const ns = 'http://www.w3.org/2000/svg';
+      img = document.createElementNS(ns, 'svg');
+      img.setAttribute('viewBox', '3 6 26 20');
+      img.setAttribute('aria-hidden', 'true');
+      const path = document.createElementNS(ns, 'path');
+      path.setAttribute('d', 'M6 22 L16 9 L26 22');
+      path.setAttribute('fill', 'none');
+      path.setAttribute('stroke', 'currentColor');
+      path.setAttribute('stroke-width', '4');
+      img.append(path);
+    } else {
+      img = document.createElement('img');
+      img.src = new URL('icons/' + icon + '.svg', root);
+      img.alt = '';
+    }
     const text = document.createElement('strong');
     text.textContent = ar ? name : en;
     const hint = document.createElement('small');

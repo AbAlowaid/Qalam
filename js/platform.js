@@ -1,5 +1,5 @@
 import { attachSwitcher } from './tool-switcher.js';
-import { followPreferences } from "./preferences.js";
+import { followPreferences, revealWhenFontsReady } from "./preferences.js";
 // Warraq home: language and theme (shared with every tool) and the list of tools.
 const get = k => { try { return localStorage.getItem(k); } catch { return null; } };
 const set = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
@@ -56,7 +56,7 @@ $('#themeBtn').addEventListener('click', () => { theme = theme === 'dark' ? 'lig
 $('#langBtn').addEventListener('click', () => { lang = lang === 'ar' ? 'en' : 'ar'; set('qalam.lang', lang); document.documentElement.lang = lang; document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr'; render(); });
 attachSwitcher($('.brandline'), 'home');
 render();
-document.documentElement.classList.remove("boot");
+revealWhenFontsReady();
 followPreferences(() => $("#langBtn").click(), () => $("#themeBtn").click());
 
 // The picker, drag & drop and OS file associations use the same local handoff.

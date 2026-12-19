@@ -5,6 +5,7 @@ import { compile } from './engine/parser.js';
 import { PALETTE, seriesColor } from './engine/xlsx-charts.js';
 import { esc } from './util.js';
 import { isAr } from './i18n.js';
+import { worldIfLoaded, loadWorld, matchCountry } from './geo/match.js';
 
 export function resolveRef(app, ref, homeSheet) {
   if (!ref) return null; const s = String(ref).replace(/^=/, ''); const m = /^(?:('(?:[^']|'')+'|[^!]+)!)?(.+)$/.exec(s); if (!m) return null;
@@ -35,6 +36,42 @@ export function buildChartData(app, ch, home) {
   return series;
 }
 
+// ---- Map chart: countries shaded by the first series, matched by name or ISO code ----
+let gradientCount = 0;
+const hexRgb = hex => { const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '')); const n = m ? parseInt(m[1], 16) : 0x1b7a53; return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+const mixHex = (a, b, t) => { const x = hexRgb(a), y = hexRgb(b); return '#' + x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, '0')).join(''); };
+function mapBody(ch, s, w, h, pad, C, dark) {
+  const world = worldIfLoaded();
+  const msg = text => `<text x="${w / 2}" y="${h / 2}" text-anchor="middle" font-size="13" fill="${C.muted}">${esc(text)}</text>`;
+  if (!world) { loadWorld(); return msg(isAr() ? 'جارٍ تحميل الخريطة…' : 'Loading map…'); }
+  const values = new Map(); const skipped = [];
+  s.cats.forEach((name, i) => {
+    const v = s.vals[i]; if (typeof v !== 'number' || !Number.isFinite(v)) return;
+    const rec = matchCountry(name);
+    if (rec) values.set(rec, (values.get(rec) || 0) + v); else if (String(name).trim()) skipped.push(String(name).trim());
+  });
+  if (!values.size) return msg(isAr() ? 'لا توجد أسماء دول معروفة في هذا النطاق' : 'No country names found in this range');
+  const nums = [...values.values()]; const lo = Math.min(...nums), hi = Math.max(...nums);
+  const base = s.color; const floor = mixHex(base, C.bg, dark ? 0.55 : 0.6); const empty = dark ? '#22343B' : '#ECE8DD';
+  const barH = 8, legendH = 34, noteH = skipped.length ? 16 : 0;
+  const availW = Math.max(40, w - pad.l - pad.r), availH = Math.max(40, h - pad.t - pad.b - legendH - noteH);
+  const k = Math.min(availW / world.w, availH / world.h); const ox = pad.l + (availW - world.w * k) / 2, oy = pad.t + (availH - world.h * k) / 2;
+  const ar = isAr();
+  let paths = '';
+  for (const rec of world.countries) {
+    const v = values.get(rec); const name = ar && rec[3] ? rec[3] : rec[2];
+    const fill = v === undefined ? empty : mixHex(floor, base, hi === lo ? 1 : (v - lo) / (hi - lo));
+    paths += `<path d="${rec[4]}" fill="${fill}" stroke="${C.bg}" stroke-width="0.6" vector-effect="non-scaling-stroke" fill-rule="evenodd">${v === undefined ? '' : `<title>${esc(name)}: ${fmtN(v, s.nf)}</title>`}</path>`;
+  }
+  const gid = 'cmap' + (++gradientCount); const lw = Math.min(220, availW * 0.7), lx = (w - lw) / 2, ly = h - pad.b - noteH - legendH + 14;
+  const legend = `<defs><linearGradient id="${gid}"><stop offset="0" stop-color="${floor}"/><stop offset="1" stop-color="${base}"/></linearGradient></defs>`
+    + `<rect x="${lx}" y="${ly}" width="${lw}" height="${barH}" rx="4" fill="url(#${gid})"/>`
+    + `<text x="${lx}" y="${ly + barH + 13}" font-size="11" fill="${C.muted}" direction="ltr">${esc(fmtN(lo, s.nf))}</text>`
+    + `<text x="${lx + lw}" y="${ly + barH + 13}" font-size="11" text-anchor="end" fill="${C.muted}" direction="ltr">${esc(fmtN(hi, s.nf))}</text>`;
+  const note = skipped.length ? `<text x="${w / 2}" y="${h - pad.b + 2}" text-anchor="middle" font-size="11" fill="${C.muted}">${esc(ar ? `أسماء غير ظاهرة على الخريطة: ${skipped.length}` : `${skipped.length} name${skipped.length === 1 ? '' : 's'} not shown on the map`)}</text>` : '';
+  return `<g transform="translate(${ox} ${oy}) scale(${k})" role="img">${paths}</g>${legend}${note}`;
+}
+
 export function renderChart(app, ch, w, h, home, { animate = false } = {}) {
   const dark = document.documentElement.getAttribute('data-theme') === 'dark';
   const C = { text: dark ? '#ECE7DA' : '#17262E', muted: dark ? '#9DB0B5' : '#5B6970', grid: dark ? '#2F4249' : '#E3DFD4', bg: dark ? '#142026' : '#FFFFFF' };
@@ -54,7 +91,7 @@ export function renderChart(app, ch, w, h, home, { animate = false } = {}) {
   const series = buildChartData(app, ch, home); const type = ch.type || 'column'; const rtl = home.rtl;
   const font = 'Warraq UI, system-ui, sans-serif';
   const pad = { t: ch.title ? 44 : 16, r: 16, b: 14, l: 12 };
-  const legendPos = ch.legend === undefined ? 'bottom' : ch.legend; const showLegend = legendPos !== 'none' && (series.length > 1 || type === 'pie' || type === 'donut');
+  const legendPos = ch.legend === undefined ? 'bottom' : ch.legend; const showLegend = type !== 'map' && legendPos !== 'none' && (series.length > 1 || type === 'pie' || type === 'donut');
   const cats = (series[0] && series[0].cats) || [];
   const legendItems = type === 'pie' || type === 'donut' ? cats.map((c, i) => ({ name: c, color: PALETTE[i % PALETTE.length] })) : series.map(s => ({ name: s.name, color: s.color }));
   let legendSvg = '';
@@ -75,6 +112,7 @@ export function renderChart(app, ch, w, h, home, { animate = false } = {}) {
   let body = '';
   const empty = !series.length || series.every(s => !s.vals.length);
   if (empty) body = `<text x="${w / 2}" y="${h / 2}" text-anchor="middle" font-size="13" fill="${C.muted}">${esc(isAr() ? 'لا توجد بيانات لعرضها' : 'No data to show')}</text>`;
+  else if (type === 'map') body = mapBody(ch, series[0], w, h, pad, C, dark);
   else if (type === 'pie' || type === 'donut') {
     const s = series[0]; const vals = s.vals.map(v => Math.max(0, v || 0)); const tot = vals.reduce((a, b) => a + b, 0) || 1;
     const cx = pad.l + (w - pad.l - pad.r) / 2, cy = pad.t + (h - pad.t - pad.b) / 2, R = Math.max(10, Math.min(w - pad.l - pad.r, h - pad.t - pad.b) / 2 - 6), r0 = type === 'donut' ? R * 0.58 : 0;

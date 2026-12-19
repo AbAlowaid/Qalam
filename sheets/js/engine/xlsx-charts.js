@@ -36,7 +36,7 @@ const refOf = (s, sh) => { if (!s) return null; s = String(s).replace(/^=/, '');
 function chartXml(ch, sh, esc) {
   const sol = c => `<a:solidFill><a:srgbClr val="${c.replace('#', '')}"/></a:solidFill>`;
   const txt = (t, sz = 1400, bold = 1) => `<c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="${sz}" b="${bold}"/></a:pPr><a:r><a:rPr lang="en-US" sz="${sz}" b="${bold}"/><a:t>${esc(t)}</a:t></a:r></a:p></c:rich></c:tx>`;
-  const type = ch.type || 'column';
+  const type = !ch.type || ch.type === 'map' ? 'column' : ch.type; // Excel has no equivalent of the map chart, so its data is kept as columns
   const ser = (s, i) => {
     const color = seriesColor(s.color, i);
     const tx = s.name ? (/^[A-Za-z_'$].*[!$]/.test(s.name) || /^\$?[A-Z]+\$?\d+$/.test(s.name) ? `<c:tx><c:strRef><c:f>${esc(refOf(s.name, sh))}</c:f></c:strRef></c:tx>` : `<c:tx><c:v>${esc(s.name)}</c:v></c:tx>`) : '';

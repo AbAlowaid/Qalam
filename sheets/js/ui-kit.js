@@ -48,7 +48,7 @@ export function showMenu(anchor, items, opts = {}) {
       el('span', { class: 'grow' }, it.label, it.sub ? el('small', { text: ' ' + it.sub }) : null),
       it.keys ? el('span', { class: 'kbd', text: it.keys }) : null, it.submenu ? el('span', { class: 'sub-arrow', html: icon(isAr() ? 'chevL' : 'chevR', '', 14) }) : null);
     if (it.submenu) {
-      const open = () => { closePops(level + 1); showMenu(b, typeof it.submenu === 'function' ? it.submenu() : it.submenu, { level: level + 1, side: 'beside', keep: true }); };
+      const open = () => { closePops(level + 1); showMenu(b, typeof it.submenu === 'function' ? it.submenu() : it.submenu, { level: level + 1, side: 'beside', keep: true, iconSpace: opts.iconSpace }); };
       b.addEventListener('click', open); b.addEventListener('mouseenter', () => { if (!it.disabled) { clearTimeout(b._t); b._t = setTimeout(open, 120); } }); b.addEventListener('mouseleave', () => clearTimeout(b._t));
     } else {
       b.addEventListener('mouseenter', () => { if (openPops.length > level + 1) closePops(level + 1); });
@@ -69,14 +69,14 @@ export function showMenu(anchor, items, opts = {}) {
 
 // ---- dialogs ------------------------------------------------------------------------------------------------------------------
 // dialog({ title, body (node), buttons: [{label, primary, run(close) -> false to keep open}], wide, onClose })
-export function dialog({ title, body, buttons = [], wide = false, onClose, cls = '' }) {
+export function dialog({ title, body, buttons = [], wide = false, onClose, cls = '', icon: glyph }) {
   closePops();
   const prevFocus = document.activeElement;
   const veil = el('div', { class: 'veil' });
   const close = (v) => { veil.remove(); document.removeEventListener('keydown', key, true); onClose && onClose(v); if (prevFocus && prevFocus.focus && document.contains(prevFocus)) { try { prevFocus.focus({ preventScroll: true }); } catch { /* gone */ } } };
   const foot = el('footer', {}, ...buttons.map(b => el('button', { class: 'btn' + (b.primary ? ' primary' : ''), type: 'button', onclick: () => { const r = b.run ? b.run(close) : undefined; if (r !== false) close(b.value); } }, b.label)));
   const dlg = el('div', { class: 'dialog ' + (wide ? 'wide ' : '') + cls, role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
-    el('header', {}, el('h2', { text: title }), el('button', { class: 'btn icon quiet', type: 'button', 'aria-label': t('Close', 'إغلاق'), onclick: () => close(null), html: icon('close') })),
+    el('header', {}, glyph ? el('span', { class: 'dlg-ic', html: icon(glyph, '', 20) }) : null, el('h2', { text: title }), el('button', { class: 'btn icon quiet', type: 'button', 'aria-label': t('Close', 'إغلاق'), onclick: () => close(null), html: icon('close') })),
     el('div', { class: 'body' }, body), buttons.length ? foot : null);
   veil.append(dlg); document.body.append(veil);
   veil.addEventListener('pointerdown', e => { if (e.target === veil) close(null); });

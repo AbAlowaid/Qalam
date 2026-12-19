@@ -110,7 +110,7 @@ export function formatCells(app, tab = 'number') {
   for (const [id, label] of tabs) head.append(el('button', { class: 'tab', type: 'button', role: 'tab', 'aria-selected': String(id === tab), dataset: { tab: id }, onclick: () => show(id) }, label));
   function show(id) { [...head.children].forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === id))); holder.replaceChildren(pages[id]); }
   show(tab); preview();
-  dialog({ title: t('Format cells', 'تنسيق الخلايا'), wide: true, body: el('div', { class: 'fc' }, head, holder, prev), buttons: [{ label: t('Cancel', 'إلغاء') }, { label: t('Apply', 'تطبيق'), primary: true, run: () => { const patch = {}; for (const k of changed) patch[k] = draft[k]; if (Object.keys(patch).length) app.format(patch); } }] });
+  dialog({ icon: 'sliders', title: t('Format cells', 'تنسيق الخلايا'), wide: true, body: el('div', { class: 'fc' }, head, holder, prev), buttons: [{ label: t('Cancel', 'إلغاء') }, { label: t('Apply', 'تطبيق'), primary: true, run: () => { const patch = {}; for (const k of changed) patch[k] = draft[k]; if (Object.keys(patch).length) app.format(patch); } }] });
 }
 
 // ---- conditional formatting --------------------------------------------------------------------------------------------------------------------------
@@ -169,7 +169,7 @@ export function conditionalFormatting(app) {
       } })));
     void g;
   }
-  list(); dialog({ title: t('Conditional formatting', 'التنسيق الشرطي'), body, wide: true, buttons: [{ label: t('Done', 'تم'), primary: true }], cls: 'cf-dialog' });
+  list(); dialog({ icon: 'spark', title: t('Conditional formatting', 'التنسيق الشرطي'), body, wide: true, buttons: [{ label: t('Done', 'تم'), primary: true }], cls: 'cf-dialog' });
 }
 
 export function alternatingColors(app) {
@@ -178,7 +178,7 @@ export function alternatingColors(app) {
   const row = el('div', { class: 'alt-list' });
   styles.forEach(([n, h, b], i) => row.append(el('button', { class: 'alt-card', type: 'button', 'aria-pressed': String(i === 0), onclick: ev => { choice = i; [...row.children].forEach(x => x.setAttribute('aria-pressed', 'false')); ev.currentTarget.setAttribute('aria-pressed', 'true'); } }, el('span', { class: 'alt-h', style: { background: h } }), el('span', { class: 'alt-b', style: { background: b } }), el('span', { class: 'alt-b' }), el('span', { class: 'alt-b', style: { background: b } }), el('b', { text: n }))));
   body.append(row, el('label', { class: 'check-row' }, el('input', { type: 'checkbox', checked: true, onchange: e => { header = e.target.checked; } }), t('First row is a header', 'الصف الأول ترويسة')));
-  dialog({ title: t('Alternating colours', 'ألوان متناوبة'), body, buttons: [{ label: t('Cancel', 'إلغاء') }, { label: t('Apply', 'تطبيق'), primary: true, run: () => {
+  dialog({ icon: 'table', title: t('Alternating colours', 'ألوان متناوبة'), body, buttons: [{ label: t('Cancel', 'إلغاء') }, { label: t('Apply', 'تطبيق'), primary: true, run: () => {
     const [, h, b] = styles[choice]; const g = normRange(app.sel.last); const rg = (g.r1 === g.r2 && g.c1 === g.c2) ? (app.sel.region() || g) : g; const sheet = app.sheet;
     const first = rg; app.doc.run('Alternating colours', () => {
       if (header) app.doc.styleRange(sheet, [{ ...rg, r2: rg.r1 }], { bg: h, c: '#FFFFFF', b: true }, 'Header');
@@ -196,9 +196,10 @@ export function chartPanel(app, ch) {
   const commit = (label, fn) => {
     if (app.sheet.charts.includes(ch)) app.doc.editObject(app.sheet, ch, label, fn);
   };
-  const types = [['column', 'chart', t('Column', 'أعمدة')], ['bar', 'barH', t('Bar', 'أشرطة')], ['line', 'chartLine', t('Line', 'خطي')], ['area', 'area', t('Area', 'مساحة')], ['pie', 'chartPie', t('Pie', 'دائري')], ['donut', 'donut', t('Donut', 'حلقي')], ['scatter', 'scatter', t('Scatter', 'نقطي')]];
+  const types = [['column', 'chart', t('Column', 'أعمدة')], ['bar', 'barH', t('Bar', 'أشرطة')], ['line', 'chartLine', t('Line', 'خطي')], ['area', 'area', t('Area', 'مساحة')], ['pie', 'chartPie', t('Pie', 'دائري')], ['donut', 'donut', t('Donut', 'حلقي')], ['scatter', 'scatter', t('Scatter', 'نقطي')], ['map', 'globe', t('Map', 'خريطة')]];
   const close = el('button', { class: 'btn icon quiet', type: 'button', 'aria-label': t('Close', 'إغلاق'), onclick: () => { host.hidden = true; host.chart = host.syncSize = null; host.replaceChildren(); app.dom.app.classList.remove('has-panel'); setTimeout(() => app.grid.resize(), 0); }, html: icon('close') });
-  const typeRow = el('div', { class: 'ch-types' }, ...types.map(([v, ic, l]) => el('button', { class: 'ch-type', type: 'button', 'aria-pressed': String(ch.type === v), title: l, onclick: ev => { commit('Chart type', () => { ch.type = v; if (v === 'pie' || v === 'donut') ch.legend = ch.legend === 'none' ? 'right' : ch.legend; }); [...typeRow.children].forEach(b => b.setAttribute('aria-pressed', 'false')); ev.currentTarget.setAttribute('aria-pressed', 'true'); } }, el('span', { html: icon(ic, '', 22) }), el('small', { text: l }))));
+  const typeRow = el('div', { class: 'ch-types' }, ...types.map(([v, ic, l]) => el('button', { class: 'ch-type', type: 'button', 'aria-pressed': String(ch.type === v), title: l, onclick: ev => { commit('Chart type', () => { ch.type = v; if (v === 'pie' || v === 'donut') ch.legend = ch.legend === 'none' ? 'right' : ch.legend; }); mapHint.hidden = v !== 'map'; [...typeRow.children].forEach(b => b.setAttribute('aria-pressed', 'false')); ev.currentTarget.setAttribute('aria-pressed', 'true'); } }, el('span', { html: icon(ic, '', 22) }), el('small', { text: l }))));
+  const mapHint = el('p', { class: 'ch-hint', hidden: ch.type !== 'map', text: t('Put country names or ISO codes in the category range. Excel has no map chart, so the data is saved there as columns.', 'ضع أسماء الدول أو رموزها الدولية في نطاق الفئات. لا يدعم Excel رسم الخرائط، فتُحفظ البيانات هناك كأعمدة.') });
   const field = (label, node) => el('label', { class: 'field' }, el('span', { text: label }), node);
   const title = el('input', { class: 'input', type: 'text', dir: 'auto', value: ch.title || '', placeholder: t('Chart title', 'عنوان الرسم') }); title.addEventListener('change', () => commit('Chart title', () => { ch.title = title.value; }));
   const dataSeries = el('div', { class: 'ch-series' });
@@ -252,7 +253,7 @@ export function chartPanel(app, ch) {
   host.chart = ch;
   host.syncSize = syncSize;
   const sections = [
-    [t('Design', 'التصميم'), [typeRow, field(t('Title', 'العنوان'), title), field(t('Legend', 'مفتاح الرسم'), legend)]],
+    [t('Design', 'التصميم'), [typeRow, mapHint, field(t('Title', 'العنوان'), title), field(t('Legend', 'مفتاح الرسم'), legend)]],
     [t('Size', 'الحجم'), [controls]],
     [t('Data', 'البيانات'), [dataSeries, addSer, field(t('Category labels', 'تسميات الفئات'), catsIn)]],
     [t('Axes', 'المحاور'), [chk(t('Stacked', 'متراكم'), 'stacked'), chk(t('Smooth lines', 'خطوط منحنية'), 'smooth'),

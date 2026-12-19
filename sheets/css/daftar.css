@@ -63,7 +63,8 @@ body { overscroll-behavior: none; }
 .menubar { display: flex; align-items: stretch; gap: 1px; padding: 0 8px; min-height: 32px; border-bottom: 1px solid var(--line); background: var(--paper); overflow-x: auto; scrollbar-width: none; }
 .menubar::-webkit-scrollbar { display: none; }
 .mb { padding: 0 11px; background: none; border: 0; border-radius: var(--radius); margin: 2px 0; font: 500 13px/1 var(--font); color: var(--ink); white-space: nowrap; }
-.mb:hover, .mb[aria-expanded="true"] { background: var(--paper-2); }
+.mb[aria-expanded="true"] { background: var(--paper-2); }
+@media (hover: hover) { .mb:hover { background: var(--paper-2); } }
 
 /* ---- toolbar ---- */
 .toolbar { display: flex; align-items: center; gap: 4px; min-height: var(--tb-h); padding: 3px 8px; border-bottom: 1px solid var(--line); background: var(--paper); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
@@ -71,7 +72,7 @@ body { overscroll-behavior: none; }
 .tb-group { display: flex; align-items: center; gap: 1px; flex: none; }
 .tb-sep { width: 1px; height: 22px; background: var(--line); margin: 0 4px; flex: none; }
 .tb { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 32px; height: 32px; padding: 0 6px; background: none; border: 0; border-radius: var(--radius); color: var(--ink); font: 500 13px/1 var(--font); white-space: nowrap; flex: none; }
-.tb:hover:not(:disabled) { background: var(--paper-2); }
+@media (hover: hover) { .tb:hover:not(:disabled) { background: var(--paper-2); } }
 .tb:active:not(:disabled) { background: var(--paper-3); }
 .tb:disabled { opacity: 0.35; cursor: not-allowed; }
 .tb[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
@@ -112,6 +113,7 @@ body { overscroll-behavior: none; }
 .grid-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .grid-layer > * { pointer-events: none; } .grid-layer > .objects, .grid-layer > .marks { position: absolute; inset: 0; }
 .catcher { position: absolute; left: 0; top: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; resize: none; pointer-events: none; outline: none; }
+.kbd { direction: ltr; unicode-bidi: isolate; }
 .mi .kbd { border: 0; background: none; padding: 0; color: var(--ink-2); font: 400 12px/1 var(--font); }
 .sbar { position: absolute; z-index: 6; background: transparent; }
 .sbar-v { top: 0; bottom: 12px; width: 12px; } .sbar-h { left: 0; right: 12px; height: 12px; bottom: 0; }
@@ -349,3 +351,14 @@ html { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; }
   .fm-search { font-size: 16px; }
   .fm-list { overscroll-behavior: contain; }
 }
+
+/* Dialog titles carry a quiet accent glyph, like Qalam's panels. */
+.dialog > header .dlg-ic { display: inline-grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: 8px; color: var(--accent); background: var(--accent-soft); }
+
+/* Start page: capability hints, recent-file glyphs and the empty state. */
+.w-features { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 22px 0 0; padding: 0; list-style: none; color: var(--ink-2); font-size: 13.5px; }
+.w-features li { display: inline-flex; align-items: center; gap: 7px; } .w-features li > span:first-child { display: inline-grid; color: var(--accent); }
+.w-recent .w-item { padding-inline-start: 44px; } .w-recent .template-icon { inset-inline-start: 8px; }
+.w-empty { display: flex; align-items: center; gap: 10px; } .w-empty-ic { display: inline-grid; color: var(--accent); flex: none; }
+@media (max-width: 760px) { .w-features { display: none; } }
+.ch-hint { margin: 0; color: var(--ink-2); font-size: 12.5px; line-height: 1.5; } .ch-hint[hidden] { display: none; }

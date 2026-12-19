@@ -1,6 +1,6 @@
 import { attachSwitcher } from '../../js/tool-switcher.js';
 import { lockPageZoom } from '../../js/pwa.js';
-import { followPreferences } from "../../js/preferences.js";
+import { followPreferences, revealWhenFontsReady } from "../../js/preferences.js";
 // Daftar: boot, interface chrome, menus, toolbar, shortcuts and routing.
 import { App } from './app.js';
 import { registerCommands, MOD, isMac } from './commands.js';
@@ -43,6 +43,7 @@ document.addEventListener('keydown', e => {
 }, true); window.daftar = app;
 registerCommands(app);
 app.objects = new ObjectsLayer(app); app.marks = new Marks(app);
+document.addEventListener('daftar:geo', () => app.objects.refreshData());
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------
 // App-level helpers that need the interface
@@ -176,6 +177,7 @@ function buildTop() {
 }
 const it = (id, extra = {}) => { const c = app.commands.get(id); return { label: app.cmdLabel(c), icon: c.icon, keys: c.keys, disabled: c.enabled ? !c.enabled(app) : false, run: () => app.run(id), ...extra }; };
 const sub = (label, items, extra = {}) => ({ label, submenu: items, ...extra });
+const subI = (name, label, items, extra = {}) => sub(label, items, { icon: name, ...extra });
 function updateSaveState() {
   const s = app.saveState || 'saved'; const n = dom.saveState; if (!n) return;
   const map = { saved: [t('Saved on this device', 'محفوظ على هذا الجهاز'), 'cloud'], saving: [t('Saving…', 'جارٍ الحفظ…'), 'clock'], dirty: [t('Unsaved changes', 'تغييرات غير محفوظة'), 'clock'], error: [t('Could not save here', 'تعذّر الحفظ هنا'), 'warn'] };
@@ -187,16 +189,16 @@ function menuDefs() {
   const c = id => it(id); const hasSel = true;
   return [
     [t('File', 'ملف'), () => [c('new'), c('open'), { sep: true }, sub(t('Download', 'تنزيل'), [c('downloadXlsx'), c('downloadCsv'), c('downloadTsv'), c('downloadJson')], { icon: 'download' }), c('print'), c('pdf'), { sep: true }, c('rename'), c('copyDoc'), c('docInfo'), { sep: true }, c('home'), c('deleteDoc')]],
-    [t('Edit', 'تحرير'), () => [c('undo'), c('redo'), { sep: true }, c('cut'), c('copy'), c('paste'), sub(t('Paste special', 'لصق خاص'), [c('pasteValues'), c('pasteFormulas'), c('pasteFormats'), c('pasteTranspose'), c('pasteWidths'), { sep: true }, c('pasteSpecial')]), { sep: true }, c('selectAll'), c('find'), c('replace'), c('goto'), { sep: true }, sub(t('Delete', 'حذف'), [c('clearValues'), c('clearFormats'), c('clearAll'), { sep: true }, c('deleteRows'), c('deleteCols')]), sub(t('Fill', 'تعبئة'), [c('fillDown'), c('fillRight'), c('fillSeries')])]],
-    [t('View', 'عرض'), () => [sub(t('Freeze', 'تجميد'), [c('freezeNone'), c('freezeRow1'), c('freezeRow2'), c('freezeCol1'), c('freezeCol2'), c('freezeHere')]), { sep: true }, { ...c('gridlines'), checked: app.commands.get('gridlines').active() }, { ...c('headers'), checked: app.commands.get('headers').active() }, { ...c('formulaBar'), checked: app.commands.get('formulaBar').active() }, { ...c('rtl'), checked: !!app.sheet.rtl }, { sep: true }, sub(t('Zoom', 'التكبير'), [c('zoomIn'), c('zoomOut'), c('zoom100'), c('zoomSelection'), { sep: true }, ...[50, 75, 90, 100, 125, 150, 200].map(z => ({ label: z + '%', checked: Math.round(app.sheet.zoom * 100) === z, run: () => app.setZoom(z / 100) }))]), c('density'), c('fullscreen')]],
-    [t('Insert', 'إدراج'), () => [c('insertRowAbove'), c('insertRowBelow'), c('insertColLeft'), c('insertColRight'), { sep: true }, sub(t('Chart', 'رسم بياني'), chartMenu()), c('picture'), c('link'), c('note'), { sep: true }, c('dropdown'), c('checkbox'), { sep: true }, c('insertFunction'), sub('Σ ' + t('Quick function', 'دالة سريعة'), ['sum', 'average', 'count', 'max', 'min'].map(c)), { sep: true }, c('today'), c('now'), c('addSheet')]],
-    [t('Format', 'تنسيق'), () => [sub(t('Number', 'الأرقام'), numberMenu()), sub(t('Text', 'النص'), [c('bold'), c('italic'), c('underline'), c('strike'), { sep: true }, c('fontSizeUp'), c('fontSizeDown')]), sub(t('Align', 'محاذاة'), [c('alignLeft'), c('alignCenter'), c('alignRight'), c('alignJustify'), c('alignAuto'), { sep: true }, c('vTop'), c('vMid'), c('vBottom'), { sep: true }, c('indentMore'), c('indentLess')]), c('wrap'), sub(t('Merge cells', 'دمج الخلايا'), [c('mergeAll'), c('mergeRows'), c('mergeCols'), c('unmerge')]), c('rotate'), { sep: true }, c('conditional'), c('altColors'), { sep: true }, c('formatCells'), c('clearFormats')]],
-    [t('Data', 'بيانات'), () => [c('sortAsc'), c('sortDesc'), c('sortRange'), { ...c('filter'), checked: !!app.sheet.filter, icon: undefined }, c('clearFilters'), { sep: true }, c('validation'), c('dedupe'), c('split'), c('trim'), { sep: true }, c('names'), { sep: true }, sub(t('Rows and columns', 'الصفوف والأعمدة'), [c('hideRows'), c('showRows'), c('hideCols'), c('showCols'), { sep: true }, c('resizeCols'), c('resizeRows'), c('fitCols'), c('fitRows')])]],
+    [t('Edit', 'تحرير'), () => [c('undo'), c('redo'), { sep: true }, c('cut'), c('copy'), c('paste'), subI('paste', t('Paste special', 'لصق خاص'), [c('pasteValues'), c('pasteFormulas'), c('pasteFormats'), c('pasteTranspose'), c('pasteWidths'), { sep: true }, c('pasteSpecial')]), { sep: true }, c('selectAll'), c('find'), c('replace'), c('goto'), { sep: true }, subI('trash', t('Delete', 'حذف'), [c('clearValues'), c('clearFormats'), c('clearAll'), { sep: true }, c('deleteRows'), c('deleteCols')]), subI('fillDown', t('Fill', 'تعبئة'), [c('fillDown'), c('fillRight'), c('fillSeries')])]],
+    [t('View', 'عرض'), () => [subI('freeze', t('Freeze', 'تجميد'), [c('freezeNone'), c('freezeRow1'), c('freezeRow2'), c('freezeCol1'), c('freezeCol2'), c('freezeHere')]), { sep: true }, { ...c('gridlines'), checked: app.commands.get('gridlines').active() }, { ...c('headers'), checked: app.commands.get('headers').active() }, { ...c('formulaBar'), checked: app.commands.get('formulaBar').active() }, { ...c('rtl'), checked: !!app.sheet.rtl }, { sep: true }, subI('zoom', t('Zoom', 'التكبير'), [c('zoomIn'), c('zoomOut'), c('zoom100'), c('zoomSelection'), { sep: true }, ...[50, 75, 90, 100, 125, 150, 200].map(z => ({ label: z + '%', checked: Math.round(app.sheet.zoom * 100) === z, run: () => app.setZoom(z / 100) }))]), c('density'), c('fullscreen')]],
+    [t('Insert', 'إدراج'), () => [c('insertRowAbove'), c('insertRowBelow'), c('insertColLeft'), c('insertColRight'), { sep: true }, subI('chart', t('Chart', 'رسم بياني'), chartMenu()), c('picture'), c('link'), c('note'), { sep: true }, c('dropdown'), c('checkbox'), { sep: true }, c('insertFunction'), subI('sigma', t('Quick function', 'دالة سريعة'), ['sum', 'average', 'count', 'max', 'min'].map(c)), { sep: true }, c('today'), c('now'), c('addSheet')]],
+    [t('Format', 'تنسيق'), () => [subI('hash', t('Number', 'الأرقام'), numberMenu()), subI('textColor', t('Text', 'النص'), [c('bold'), c('italic'), c('underline'), c('strike'), { sep: true }, c('fontSizeUp'), c('fontSizeDown')]), subI('alignLeft', t('Align', 'محاذاة'), [c('alignLeft'), c('alignCenter'), c('alignRight'), c('alignJustify'), c('alignAuto'), { sep: true }, c('vTop'), c('vMid'), c('vBottom'), { sep: true }, c('indentMore'), c('indentLess')]), c('wrap'), subI('merge', t('Merge cells', 'دمج الخلايا'), [c('mergeAll'), c('mergeRows'), c('mergeCols'), c('unmerge')]), c('rotate'), { sep: true }, c('conditional'), c('altColors'), { sep: true }, c('formatCells'), c('clearFormats')]],
+    [t('Data', 'بيانات'), () => [c('sortAsc'), c('sortDesc'), c('sortRange'), { ...c('filter'), checked: !!app.sheet.filter }, c('clearFilters'), { sep: true }, c('validation'), c('dedupe'), c('split'), c('trim'), { sep: true }, c('names'), { sep: true }, subI('insertRow', t('Rows and columns', 'الصفوف والأعمدة'), [c('hideRows'), c('showRows'), c('hideCols'), c('showCols'), { sep: true }, c('resizeCols'), c('resizeRows'), c('fitCols'), c('fitRows')])]],
     [t('Tools', 'أدوات'), () => [c('spellNumbers'), c('hijriTool'), { sep: true }, c('recalc'), c('settings'), c('palette')]],
     [t('Help', 'مساعدة'), () => [c('shortcuts'), c('functions'), c('about')]],
   ];
 }
-const chartTypes = () => [['column', 'chart', t('Column', 'أعمدة')], ['bar', 'barH', t('Bar', 'أشرطة')], ['line', 'chartLine', t('Line', 'خطي')], ['area', 'area', t('Area', 'مساحة')], ['pie', 'chartPie', t('Pie', 'دائري')], ['donut', 'donut', t('Donut', 'حلقي')], ['scatter', 'scatter', t('Scatter', 'نقطي')]].map(([ty, ic, l]) => ({ label: l, icon: ic, run: () => app.run('chart', ty) }));
+const chartTypes = () => [['column', 'chart', t('Column', 'أعمدة')], ['bar', 'barH', t('Bar', 'أشرطة')], ['line', 'chartLine', t('Line', 'خطي')], ['area', 'area', t('Area', 'مساحة')], ['pie', 'chartPie', t('Pie', 'دائري')], ['donut', 'donut', t('Donut', 'حلقي')], ['scatter', 'scatter', t('Scatter', 'نقطي')], ['map', 'globe', t('Map', 'خريطة')]].map(([ty, ic, l]) => ({ label: l, icon: ic, run: () => app.run('chart', ty) }));
 const chartMenu = () => {
   const items = chartTypes();
   if (app.sheet.charts.length) items.push({ sep: true }, sub(t('Edit existing chart', 'تعديل رسم موجود'),
@@ -213,8 +215,7 @@ function buildMenubar() {
   defs.forEach(([label, items], i) => {
     const b = el('button', { class: 'mb', type: 'button', role: 'menuitem', 'aria-haspopup': 'menu', onclick: () => open(b, i), onmouseenter: () => { if (openIdx >= 0 && openIdx !== i) open(b, i); } }, label); bar.append(b);
   });
-  const plain = items => items.map(x => (x.sep || x.header || x.node ? x : { ...x, icon: undefined, submenu: Array.isArray(x.submenu) ? plain(x.submenu) : x.submenu }));
-  function open(b, i) { openIdx = i; showMenu(b, plain(menuDefs()[i][1]()), { focus: true, onClose: () => { if (openIdx === i) openIdx = -1; } }); [...bar.children].forEach((x, j) => x.setAttribute('aria-expanded', String(j === i))); }
+  function open(b, i) { openIdx = i; showMenu(b, menuDefs()[i][1](), { focus: true, iconSpace: true, onClose: () => { b.setAttribute('aria-expanded', 'false'); if (openIdx === i) openIdx = -1; } }); [...bar.children].forEach((x, j) => x.setAttribute('aria-expanded', String(j === i))); }
   bar.onkeydown = e => { const bs = [...bar.children]; const i = bs.indexOf(document.activeElement); if (i < 0) return; if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); const d = (e.key === 'ArrowRight') === !isAr() ? 1 : -1; bs[(i + d + bs.length) % bs.length].focus(); } };
   document.addEventListener('pointerdown', () => { setTimeout(() => { if (!document.querySelector('.pop.menu')) openIdx = -1; }, 0); }, { capture: true, signal: chromeEvents.signal });
 }
@@ -259,7 +260,7 @@ function buildToolbar() {
   const groups = [
     [cmdBtn('print'), cmdBtn('paintFormat')],
     [zoom],
-    [cmdBtn('numCurrency'), cmdBtn('numPercent'), cmdBtn('decDown', { text: '.0←' }), cmdBtn('decUp', { text: '.00→' }), numfmt],
+    [cmdBtn('numCurrency'), cmdBtn('numPercent'), cmdBtn('decDown'), cmdBtn('decUp'), numfmt],
     [font, size],
     [cmdBtn('bold'), cmdBtn('italic'), cmdBtn('underline'), cmdBtn('strike'), colorBtn('textColor', 'c', '#C0392B'), colorBtn('fillColor', 'bg', '#FFE08A')],
     [cmdBtn('borders'), merge, align, valign, cmdBtn('wrap')],
@@ -384,12 +385,11 @@ function debounceFn(fn, ms) { let tt; return () => { clearTimeout(tt); tt = setT
 // Context menus
 app.openContextMenu = (x, y, hit) => {
   const c = id => it(id); const type = hit ? hit.type : 'cell'; const anchor = { x, y }; let items;
-  const clip = [c('cut'), c('copy'), c('paste'), sub(t('Paste special', 'لصق خاص'), [c('pasteValues'), c('pasteFormats'), c('pasteFormulas'), c('pasteTranspose'), c('pasteSpecial')])];
+  const clip = [c('cut'), c('copy'), c('paste'), subI('paste', t('Paste special', 'لصق خاص'), [c('pasteValues'), c('pasteFormats'), c('pasteFormulas'), c('pasteTranspose'), c('pasteSpecial')])];
   if (type === 'colHeader') items = [...clip, { sep: true }, c('insertColLeft'), c('insertColRight'), c('deleteCols'), c('clearValues'), { sep: true }, c('hideCols'), c('showCols'), c('resizeCols'), c('fitCols'), { sep: true }, c('sortAsc'), c('sortDesc')];
   else if (type === 'rowHeader') items = [...clip, { sep: true }, c('insertRowAbove'), c('insertRowBelow'), c('deleteRows'), c('clearValues'), { sep: true }, c('hideRows'), c('showRows'), c('resizeRows'), c('fitRows')];
-  else items = [...clip, { sep: true }, sub(t('Insert', 'إدراج'), [c('insertRowAbove'), c('insertRowBelow'), c('insertColLeft'), c('insertColRight')]), sub(t('Delete', 'حذف'), [c('deleteRows'), c('deleteCols'), c('clearValues'), c('clearFormats')]), { sep: true }, c('sortAsc'), c('sortDesc'), { ...c('filter'), checked: !!app.sheet.filter, icon: undefined }, { sep: true }, c('link'), c('note'), c('validation'), c('chart'), { sep: true }, c('formatCells')];
-  const plain = list => list.map(x => (x.sep || x.header || x.node ? x : { ...x, icon: undefined, submenu: Array.isArray(x.submenu) ? plain(x.submenu) : x.submenu }));
-  showMenu(anchor, plain(items.filter(Boolean)), { focus: true });
+  else items = [...clip, { sep: true }, subI('plus', t('Insert', 'إدراج'), [c('insertRowAbove'), c('insertRowBelow'), c('insertColLeft'), c('insertColRight')]), subI('trash', t('Delete', 'حذف'), [c('deleteRows'), c('deleteCols'), c('clearValues'), c('clearFormats')]), { sep: true }, c('sortAsc'), c('sortDesc'), { ...c('filter'), checked: !!app.sheet.filter, icon: undefined }, { sep: true }, c('link'), c('note'), c('validation'), c('chart'), { sep: true }, c('formatCells')];
+  showMenu(anchor, items.filter(Boolean), { focus: true, iconSpace: true });
 };
 app.openObjectMenu = (x, y, ob) => showMenu({ x, y }, [ob.kind === 'chart' ? { label: t('Edit chart', 'تعديل الرسم'), icon: 'chart', run: () => app.run('chartEdit', ob.o) } : null, { label: t('Delete', 'حذف'), icon: 'trash', danger: true, run: () => app.objects.remove(ob) }].filter(Boolean));
 
@@ -464,5 +464,5 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) { cons
 buildChrome(); hydrate();
 followPreferences(toggleLang, toggleTheme);
 dom.app.dataset.view = 'home';
-route().finally(() => document.documentElement.classList.remove('boot'));
+route().finally(() => revealWhenFontsReady());
 void isMac; void getLang; void download; void fromJSON; void toJSON; void Doc; void rangeName; void parseRange; void colName; void clamp; void closePops; void dialog; void saveDoc; void loadDoc; void listDocs; void fontStack;

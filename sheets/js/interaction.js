@@ -24,9 +24,18 @@ export function bindInteraction(app) {
   });
   cv.addEventListener('pointerleave', () => app.showNote(null));
 
+  // Pointer events report detail 0, so repeated presses are counted here: same place, same device, within 500 ms.
+  let lastPress = { t: -1e9, x: 0, y: 0, type: '', n: 0 };
+  const pressCount = e => {
+    const near = e.pointerType === lastPress.type && e.timeStamp - lastPress.t < 500 && Math.hypot(e.clientX - lastPress.x, e.clientY - lastPress.y) < 6;
+    const n = near ? lastPress.n + 1 : 1;
+    lastPress = { t: e.timeStamp, x: e.clientX, y: e.clientY, type: e.pointerType, n: n >= 2 ? 0 : n };
+    return n;
+  };
   cv.addEventListener('pointerdown', e => {
     if (e.button === 2) { const p = pos(e); const h = g.hit(p.x, p.y); app.pendingContext = h; if (h && h.type === 'cell' && !inSelection(h.r, h.c)) sel.click(h.r, h.c); else if (h && h.type === 'colHeader' && !colSelected(h.c)) sel.cols(h.c, h.c); else if (h && h.type === 'rowHeader' && !rowSelected(h.r)) sel.rows(h.r, h.r); return; }
     if (e.button !== 0) return; app.showNote(null);
+    const presses = pressCount(e);
     const p = pos(e); const h = g.hit(p.x, p.y); if (!h) return;
     if (e.pointerType === 'touch') { touchStart(e, p, h); return; }
     cv.setPointerCapture(e.pointerId);
@@ -40,12 +49,12 @@ export function bindInteraction(app) {
     g.focus({ preventScroll: true }); e.preventDefault();
     if (h.type === 'corner') { sel.all(); return; }
     if (h.type === 'colResize') {
-      if (e.detail >= 2) { app.autofitCols(sel.ranges.some(x => h.c >= x.c1 && h.c <= x.c2 && x.r1 === 0 && x.r2 === MAXR - 1) ? colsOfSelection() : [h.c]); return; }
+      if (presses >= 2) { app.autofitCols(sel.ranges.some(x => h.c >= x.c1 && h.c <= x.c2 && x.r1 === 0 && x.r2 === MAXR - 1) ? colsOfSelection() : [h.c]); return; }
       const cols = sel.ranges.some(x => h.c >= x.c1 && h.c <= x.c2 && x.r1 === 0 && x.r2 === MAXR - 1) ? colsOfSelection() : [h.c];
       drag = { kind: 'colResize', cols, start: p.x, sizes: cols.map(c => g.sheet.colSize.get(c)), c: h.c, base: g.sheet.colSize.get(h.c) }; return;
     }
     if (h.type === 'rowResize') {
-      if (e.detail >= 2) { app.autofitRows(sel.ranges.some(x => h.r >= x.r1 && h.r <= x.r2 && x.c1 === 0 && x.c2 === MAXC - 1) ? rowsOfSelection() : [h.r]); return; }
+      if (presses >= 2) { app.autofitRows(sel.ranges.some(x => h.r >= x.r1 && h.r <= x.r2 && x.c1 === 0 && x.c2 === MAXC - 1) ? rowsOfSelection() : [h.r]); return; }
       const rows = sel.ranges.some(x => h.r >= x.r1 && h.r <= x.r2 && x.c1 === 0 && x.c2 === MAXC - 1) ? rowsOfSelection() : [h.r];
       drag = { kind: 'rowResize', rows, start: p.y, sizes: rows.map(r => g.sheet.rowSize.get(r)), r: h.r, base: g.sheet.rowSize.get(h.r) }; return;
     }
@@ -58,7 +67,7 @@ export function bindInteraction(app) {
     }
     // cell area
     if (g.onFillHandle(p.x, p.y)) { const rg = sel.last; drag = { kind: 'fill', src: { ...rg }, dir: null }; return; }
-    if (e.detail === 2 && !e.shiftKey) { // double click: edit, or follow edge to data
+    if (presses === 2 && !e.shiftKey) { // double click: edit, or follow edge to data
       if (g.onSelEdge(p.x, p.y) && sel.last.r1 === sel.last.r2 && sel.last.c1 === sel.last.c2) { const j = sel.jump(h.r, h.c, 1, 0); sel.cell(j.r, j.c); return; }
       app.startEdit(h.r, h.c, { mode: 'edit' }); return;
     }

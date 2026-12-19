@@ -187,6 +187,9 @@ export function registerCommands(app) {
   app.commands = cmds;
   app.run = (id, ...args) => { const c = cmds.get(id); if (!c) return; if (c.enabled && !c.enabled(app)) return; closePops(); return c.run(...args.length ? args : [undefined], args[0] && args[0].nodeType ? args[0] : undefined); };
   app.cmdLabel = c => (isAr() ? c.ar : c.en);
+  // Icons for commands that do not name one above, so every menu row has a glyph.
+  const ICONS_BY_ID = {"pasteValues": "hash", "pasteFormulas": "fx", "pasteFormats": "paint", "pasteTranspose": "swap", "pasteWidths": "ruler", "pasteSpecial": "paste", "selectAll": "grid", "clearValues": "eraser", "goto": "goto", "fillDown": "fillDown", "fillRight": "fillRight", "fillSeries": "series", "today": "calendar", "now": "clock", "resizeCols": "resizeW", "resizeRows": "resizeH", "fitCols": "fitW", "fitRows": "fitH", "freezeNone": "freeze", "freezeRow2": "freeze", "freezeCol2": "freeze", "gridlines": "grid", "headers": "headers", "formulaBar": "fx", "zoom100": "zoom", "fullscreen": "expand", "density": "density", "alignAuto": "alignAuto", "indentMore": "indentMore", "indentLess": "indentLess", "fontSizeUp": "sizeUp", "fontSizeDown": "sizeDown", "unmerge": "unmerge", "numGeneral": "hash", "numInteger": "hash", "numAccounting": "currency", "numScientific": "sci", "numDate": "calendar", "numDateLong": "calendar", "numHijri": "calendar", "numHijriLong": "calendar", "numTime": "clock", "numDateTime": "calendar", "numText": "textT", "numFraction": "fraction", "numArabicDigits": "lang", "decUp": "decUp", "decDown": "decDown", "clearFilters": "filterClear", "dedupe": "dedupe", "split": "splitCols", "trim": "trim", "recalc": "refresh"};
+  for (const [id, name] of Object.entries(ICONS_BY_ID)) { const c = cmds.get(id); if (c && !c.icon) c.icon = name; }
   return cmds;
 }
 void colName; void cellName; void rangeName; void parseRange; void chartFromRange;

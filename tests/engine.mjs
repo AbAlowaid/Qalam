@@ -51,6 +51,24 @@ assert.equal(s2.getCell(0, 3).f, 'SUM(A1:A5)'); assert.equal(s2.getCell(0, 3).v,
   n += 3;
 }
 
+// map chart: countries match by English or Arabic name, ISO code and alias; Excel gets a column chart
+{
+  const { loadWorld, matchCountry, normalizeName } = await import('../sheets/js/geo/match.js');
+  const world = await loadWorld(); assert.ok(world.countries.length > 150);
+  const code = v => (matchCountry(v) || [])[0];
+  assert.deepEqual(['Saudi Arabia', 'السعودية', 'المملكة العربية السعودية', 'SA', 'KSA', 'sau'].map(code), ['SA', 'SA', 'SA', 'SA', 'SA', 'SA']);
+  assert.deepEqual(['United States', 'USA', 'US', 'الولايات المتحدة'].map(code), ['US', 'US', 'US', 'US']);
+  assert.deepEqual(['UK', 'United Kingdom', 'Great Britain', 'UAE', 'Dominican Republic', 'Democratic Republic of the Congo', 'Congo (Kinshasa)', 'Côte d’Ivoire', 'Czech Republic', 'south sudan', 'مصر', 'اليابان'].map(code), ['GB', 'GB', 'GB', 'AE', 'DO', 'CD', 'CD', 'CI', 'CZ', 'SS', 'EG', 'JP']);
+  assert.equal(matchCountry('Narnia'), null); assert.equal(matchCountry(''), null); assert.equal(matchCountry(null), null);
+  assert.equal(normalizeName('  Côte d’Ivoire. '), normalizeName("cote d'ivoire")); assert.equal(normalizeName('المملكة'), normalizeName('المملكه'));
+  const md = new Doc(); const ms = md.wb.sheets[0]; md.setInput(ms, 0, 0, 'France'); md.setInput(ms, 0, 1, '5');
+  ms.charts.push({ id: 'm1', type: 'map', title: 'Users', series: [{ name: 'Users', cats: 'A1:A1', vals: 'B1:B1' }], anchor: { r: 2, c: 2 }, w: 360, h: 240 });
+  const mz = await JSZip.loadAsync(await writeXlsx(md, JSZip));
+  const chartXml = await mz.file('xl/charts/chart1.xml').async('string');
+  assert.match(chartXml, /<c:barChart>/); assert.doesNotMatch(chartXml, /scatterChart/);
+  n += 3;
+}
+
 // csv
 const csv = parseCsv('a;b;c\r\n1;"x;y";3\r\n'); assert.deepEqual(csv.rows, [['a', 'b', 'c'], ['1', 'x;y', '3']]); n++;
 assert.equal(decodeBytes(new Uint8Array([0xC7, 0xE1, 0xDA, 0xD1, 0xC8, 0xED, 0xC9, 0xC7, 0xC7, 0xC7, 0xC7, 0xC7, 0xC7, 0xC7, 0xC7, 0xC7, 0xC7, 0xC7])).startsWith('العربية'), true); n++;
