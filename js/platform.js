@@ -76,7 +76,7 @@ function render() {
     const art = t.id === 'qalam'
       ? '<strong>AlUla</strong><img width="320" height="149" decoding="async" src="assets/alula-card.webp" alt=""><span>بين جبال الحجر الرملي</span>'
       : t.id === 'midad'
-        ? '<strong lang="ar" dir="rtl">مداد</strong><div class="lines"><i></i><i></i><i></i><i></i></div><span lang="ar" dir="rtl">بسم الله</span>'
+        ? '<strong lang="ar" dir="rtl">مداد</strong><em class="orn"></em><div class="lines"><i></i><i class="mk"></i><i></i><i></i><i class="cur"></i></div><div class="sig"><i></i><i></i></div><span lang="ar" dir="rtl">حبرٌ على ورق</span>'
         : '<strong>∑</strong><div class="bars"><i></i><i></i><i></i><i></i><i></i></div><span>=SUM(B2:B6)</span>';
     card.innerHTML = t.href
       ? `<div class="description">${title}<div class="role">${t.role[i]}</div><p>${t.desc[i]}</p><span class="go">${i ? 'فتح' : 'Open'} ${svg('<path d="M3 10h14m-6-6 6 6-6 6"/>',17)}</span></div><div class="mini ${t.id}" dir="ltr" aria-hidden="true">${art}</div>`
