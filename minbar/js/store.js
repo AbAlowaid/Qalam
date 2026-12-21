@@ -29,7 +29,7 @@ export const saveDeck = async rec => { try { await run('readwrite', s => s.put(r
 export const loadDeck = async id => { try { return await run('readonly', s => s.get(id)); } catch { return null; } };
 export const deleteDeck = async id => { try { await run('readwrite', s => s.delete(id)); return true; } catch { return false; } };
 // The list never reads the slides or their pictures, only the summary fields.
-export async function listDecks() {
+export async function listDecks({ strict = false } = {}) {
   try {
     const db = await open();
     return await new Promise((res, rej) => {
@@ -42,5 +42,5 @@ export async function listDecks() {
       };
       c.onerror = () => rej(c.error);
     });
-  } catch { return []; }
+  } catch (error) { if (strict) throw error; return []; }
 }

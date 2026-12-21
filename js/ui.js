@@ -1005,10 +1005,12 @@ function initMoreMenu(actions) {
       item('fitWidth', t('fitWidth'), () => fitWidth({ smooth: true }), { disabled: !has }),
       item(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon', $('themeBtn').getAttribute('aria-label') || t('theme'), () => $('themeBtn').click()),
       item('lang', t('langName'), () => $('langBtn').click()),
+      item('keys', t('keys.title'), () => { btn.focus(); $('keysBtn').click(); }),
       ...(canInstall() ? [item('download', t('install'), async () => { const r = await install(); if (r === 'manual') showMessage(t(isIOS() ? 'installIosTitle' : 'installManualTitle'), t(isIOS() ? 'installIosBody' : 'installManualBody')); else if (r === 'accepted') toast(t('installed')); })] : []),
     );
     const r = btn.getBoundingClientRect();
     box.style.top = `${r.bottom + 4}px`;
+    box.style.maxHeight = Math.max(0, innerHeight - r.bottom - 12) + 'px';
     box.hidden = false; btn.setAttribute('aria-expanded', 'true');
     document.addEventListener('pointerdown', outside, true);
     const first = box.querySelector('button:not(:disabled)');
@@ -1017,9 +1019,13 @@ function initMoreMenu(actions) {
   btn.addEventListener('click', () => (box.hidden ? open() : close()));
   box.addEventListener('keydown', e => {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); return; }
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    if (e.key === 'Tab') { close(); return; }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
     e.preventDefault();
+    e.stopPropagation();
     const list = [...box.querySelectorAll('button:not(:disabled)')];
+    if (e.key === 'Home') return list[0].focus();
+    if (e.key === 'End') return list.at(-1).focus();
     const i = list.indexOf(document.activeElement);
     list[(i + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length].focus();
   });
@@ -1064,14 +1070,35 @@ function keyGroups() {
 
 function initShortcuts() {
   const dlg = $('keysDialog'), grid = $('keysGrid');
+  const search = $('keysSearch'), empty = $('keysEmpty');
+  const fold = text => text.toLowerCase().normalize('NFD').replace(/[\p{M}ـ\s]/gu, '');
+  search.addEventListener('input', () => {
+    const q = fold(search.value);
+    let count = 0;
+    for (const group of grid.children) {
+      const all = fold(group.querySelector('h3').textContent).includes(q);
+      let matches = 0;
+      for (const row of group.querySelectorAll('.keys-row')) {
+        row.hidden = !all && !fold(row.textContent).includes(q);
+        if (!row.hidden) matches++;
+      }
+      group.hidden = !matches;
+      count += matches;
+    }
+    empty.hidden = count > 0;
+  });
   const open = () => {
     grid.replaceChildren();
-    let i = 0;
+    search.value = '';
+    search.placeholder = t('keys.search');
+    search.setAttribute('aria-label', search.placeholder);
+    empty.hidden = true;
+    empty.textContent = t('keys.empty');
     for (const g of keyGroups()) {
       const box = el('section', 'keys-group');
       const h = el('h3'); h.textContent = t(g.h); box.appendChild(h);
       for (const [label, alts] of g.rows) {
-        const row = el('div', 'keys-row'); row.style.setProperty('--i', String(i++));
+        const row = el('div', 'keys-row');
         const name = el('span'); name.textContent = t(label);
         const combo = el('span', 'keys-combo');
         alts.forEach((alt, ai) => {

@@ -132,12 +132,13 @@ textarea.input { padding: 8px 10px; line-height: 1.45; min-height: 72px; resize:
 .toast-host { position: fixed; inset-inline: 0; bottom: calc(18px + var(--sab)); z-index: 700; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
 .toast { pointer-events: auto; display: flex; align-items: center; gap: 12px; max-width: min(92vw, 520px); padding: 10px 14px; background: var(--ink); color: var(--paper); border-radius: 10px; box-shadow: var(--shadow-2); font: 500 13.5px/1.35 var(--font); animation: toast-in var(--t3) var(--ease); }
 .toast button { background: none; border: 0; color: var(--accent); font-weight: 700; padding: 4px 6px; }
-[data-theme="dark"] .toast button { color: var(--accent); }
+.tip { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+.tip-keys { flex: none; font: 500 11px/1.4 var(--mono); opacity: .85; }
 .toast.bad { background: var(--bad); color: #fff; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 .tip { position: fixed; z-index: 800; pointer-events: none; padding: 5px 9px; background: var(--ink); color: var(--paper); border-radius: 6px; font: 500 12px/1.3 var(--font); max-width: 260px; box-shadow: var(--shadow-1); }
 
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition: none !important; } }
 
 /* ---- shared by every Warraq page: the brand line and the headline ---- */
 .brandline { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); text-decoration: none; border-radius: var(--radius); padding: 4px 6px; }
@@ -156,3 +157,81 @@ textarea.input { padding: 8px 10px; line-height: 1.45; min-height: 72px; resize:
 /* Dialog bodies built from plain wrappers: stack their fields with even spacing. */
 .dialog > .body > div:not([class]), .dialog > .body > .stack { display: flex; flex-direction: column; gap: 14px; }
 .stack > .field, .stack > .input, .stack > .select, .stack > textarea { width: 100%; }
+
+/* Editor chrome only. Keep control measurements and canvas positions stable. */
+.app[data-view="editor"] .toolbar {
+  background: var(--raised);
+  border-bottom-color: color-mix(in srgb, var(--line) 80%, var(--accent));
+}
+.app[data-view="editor"] .toolbar .tb[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+.app[data-view="editor"] :is(.toolbar,.menubar) button:focus-visible {
+  outline: 2px solid var(--focus); outline-offset: -2px;
+}
+.app[data-view="editor"] .menubar .mb[aria-expanded="true"] {
+  color: var(--accent); background: var(--accent-soft);
+}
+.app[data-view="editor"] :is(.sheetbar,.statusbar) { font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: no-preference) {
+  .app[data-view="editor"] :is(.toolbar .tb,.menubar .mb) {
+    transition: background-color 100ms, color 100ms;
+  }
+}
+
+/* Floating surfaces use the same control spacing in all three editors. */
+.pop, .dialog { overscroll-behavior: contain; border-color: var(--line); }
+.pop { background: var(--raised); scroll-padding-block: 6px; }
+.pop .mi { min-height: 36px; padding-block: 6px; line-height: 1.45; }
+.mi .grow { overflow-wrap: anywhere; }
+.mi :is(.mi-ic,.check,.sub-arrow) { display: grid; place-items: center; flex: none; width: 18px; }
+.mi .kbd { direction: ltr; unicode-bidi: isolate; }
+.pop .mi:is(:focus-visible,:hover,[aria-expanded="true"]):enabled { background: var(--accent-soft); }
+.pop .mi:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.pop .mi.checked .check, .mi:enabled:hover .mi-ic { color: var(--accent); }
+.veil { background: rgb(10 16 18 / 48%); grid-template-columns: minmax(0,1fr); }
+.dialog > header { background: var(--raised); padding-block: 12px; }
+.dialog > header h2 { font: 600 18px/1.45 var(--font); text-wrap: balance; overflow-wrap: anywhere; }
+.dialog .dlg-ic { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; background: var(--accent-soft); color: var(--accent); flex: none; }
+.dialog > .body { overscroll-behavior: contain; scroll-padding-block: 16px; }
+.dialog > footer { flex-wrap: wrap; background: var(--raised); }
+.dialog > footer .btn { min-height: 38px; max-width: 100%; white-space: normal; }
+.toast span { overflow-wrap: anywhere; }
+.toast button { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.toast button:focus-visible { outline-color: currentColor; }
+.app[data-view="editor"] .save-state:is(.saved,.error) {
+  border-radius: 6px; background: color-mix(in srgb,currentColor 8%,transparent);
+  min-height: 26px;
+}
+
+/* Keep the query and result selection in place as the list changes. */
+.palette .pal-body { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.palette .pal-input { width: 100%; min-height: 44px; font-size: 16px; }
+.pal-list { overflow: auto; overscroll-behavior: contain; height: min(48dvh, 398px); scroll-padding: 4px; }
+.pal-list:empty, .pal-body .muted:empty { display: none; }
+.pal-body .muted { height: min(48dvh, 398px); text-align: center; padding: 20px 4px; }
+.pal-item {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 42px;
+  padding: 8px 10px; background: none; color: var(--ink); border: 0; border-radius: 8px;
+  text-align: start; font: 500 14px/1.45 var(--font);
+}
+.pal-item .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pal-icon { display: grid; place-items: center; color: var(--ink-2); width: 20px; flex: none; }
+.pal-item:hover { background: var(--paper-2); }
+.pal-item[aria-selected="true"] { background: var(--accent-soft); }
+.pal-item[aria-selected="true"] .pal-icon { color: var(--accent); }
+@media (pointer: coarse) {
+  .pop .mi, .pal-item, .dialog > footer .btn, .dialog > header .btn { min-height: 44px; }
+}
+@media (max-width: 640px) {
+  .app[data-view="editor"] .top:has(.compact-menu) .cmd-btn { display: none; }
+  .veil { padding: 10px; }
+  .dialog > header, .dialog > .body, .dialog > footer { padding: 10px 12px; }
+  .dialog > header h2 { font-size: 16px; }
+  .dialog > .body :is(.input,.select) { font-size: 16px; }
+  .pal-item { gap: 8px; padding-inline: 6px; }
+  .pal-item .kbd { display: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pop .mi, .pal-item { transition: background-color 90ms; }
+}

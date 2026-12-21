@@ -29,7 +29,7 @@ export const saveDoc = async rec => { try { await run('readwrite', s => s.put(re
 export const loadDoc = async id => { try { return await run('readonly', s => s.get(id)); } catch { return null; } };
 export const deleteDoc = async id => { try { await run('readwrite', s => s.delete(id)); return true; } catch { return false; } };
 // The list never reads the document body or its pictures, only the summary fields.
-export async function listDocs() {
+export async function listDocs({ strict = false } = {}) {
   try {
     const db = await open();
     return await new Promise((res, rej) => {
@@ -42,5 +42,5 @@ export async function listDocs() {
       };
       c.onerror = () => rej(c.error);
     });
-  } catch { return []; }
+  } catch (error) { if (strict) throw error; return []; }
 }

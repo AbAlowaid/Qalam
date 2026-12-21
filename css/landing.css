@@ -1,4 +1,4 @@
-/* One set of measurements for all three start pages, independent of the editor chrome. */
+/* One set of measurements for all start pages, independent of the editor chrome. */
 html.boot body { visibility: hidden; }
 :root[lang="ar"] :is(.page,[data-view="home"],[data-state="empty"]) :is(a.brandline,a.brand) :is(.wordmark,.wm) {
   font-size: 29px; letter-spacing: normal; line-height: 1.35;
@@ -6,7 +6,7 @@ html.boot body { visibility: hidden; }
 :root {
   --gutter: max(6vw, (100% - 1080px) / 2);
   --mast: calc(80px + var(--sat));
-  --lead-space: clamp(50px, 9vh, 104px);
+  --lead-space: clamp(32px, 5vh, 72px);
 }
 .page { padding-inline: 0; }
 .page > :is(main, footer) { width: calc(100% - 2 * var(--gutter)); }
@@ -55,17 +55,13 @@ html.boot body { visibility: hidden; }
 }
 :is(.empty-actions,.w-actions,#dropArea) .btn.big svg { display: block; width: 20px; height: 20px; }
 @media (max-width: 860px) {
-  html.boot body { visibility: hidden; }
-:root[lang="ar"] :is(.page,[data-view="home"],[data-state="empty"]) :is(a.brandline,a.brand) :is(.wordmark,.wm) {
-  font-size: 29px; letter-spacing: normal; line-height: 1.35;
-}
-:root { --mast: calc(68px + var(--sat)); --lead-space: clamp(28px,5vh,52px); }
+  :root { --mast: calc(68px + var(--sat)); --lead-space: clamp(28px,5vh,52px); }
   .app .welcome, .w-top { grid-template-columns: minmax(0,1fr); gap: 42px; text-align: center; }
   .app .sample { width: min(56vw,260px); }
   .intro { text-align: center; }
   .intro .hero-h, .app .hero-h, .app .empty h2 { font-size: clamp(30px,10.5vw,56px); }
   :root[lang="ar"] :is(.hero-h,.app .empty h2) { font-size: clamp(30px,9.4vw,48px); line-height: 1.4; }
-  .intro > p, .w-card .w-lede, .app .empty-card > p { margin: 15px auto 0; max-width: 33ch; font-size: 16px; }
+  .intro p, .w-card .w-lede, .app .empty-card > p { margin: 15px auto 0; max-width: 33ch; font-size: 16px; }
   #dropArea, .app .w-actions, .app .empty-actions { justify-content: center; gap: 8px; margin-top: 22px; }
   :is(.empty-actions,.w-actions,#dropArea) .btn.big { min-height: 48px; padding-inline: clamp(9px,3vw,20px); font-size: 14px; gap: 6px; }
   .w-formats, .empty-card .formats { display: none; }
@@ -115,3 +111,48 @@ html.boot body { visibility: hidden; }
 
 /* The install button keeps its words on wide screens and shrinks to its icon on phones. */
 @media (max-width: 560px) { #installBtn .label { display: none; } #installBtn { min-width: 44px; padding-inline: 10px; } }
+
+/* Shared start screens */
+:is(.page > .top, .app[data-view="home"] .top, .app[data-state="empty"] .topbar) {
+  box-shadow: inset 0 -1px var(--line);
+}
+.app :is(.w-lede,.empty-card > p) { text-wrap: pretty; }
+.app .w-side h2, .app .w-recent h2, .page .tools h2 {
+  color: var(--ink); font: 600 17px/1.5 var(--font);
+}
+.app .w-side .w-list { box-shadow: 0 2px 5px #101a2008; }
+.app .w-side .template { padding-inline-start: 60px; }
+.app .template .template-icon {
+  inset-inline-start: 12px; margin-block: auto; width: 36px; height: 36px;
+  background: var(--accent-soft); border-radius: 10px;
+}
+.app .w-item:is(:hover,:focus-visible) { background: var(--accent-soft); }
+.app .w-item:is(:hover,:focus-visible) .w-go { color: var(--accent); }
+.app .w-side .w-item:focus-visible { outline-offset: -3px; }
+:is(.w-actions,.empty-actions) .btn.big:not(.primary):not(:hover) {
+  background: color-mix(in srgb, var(--paper) 90%, var(--ink) 3%);
+  border-color: var(--line-strong);
+}
+#toolLinks [aria-current], .tool-switch[aria-expanded=true] {
+  color: var(--accent); background: var(--accent-soft);
+}
+#toolLinks { overscroll-behavior: contain; }
+#toolLinks a:focus-visible, .tool-switch:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+@media (prefers-reduced-motion: no-preference) {
+  .tool-switch, #toolLinks a, .app .w-item { transition: background-color 120ms, color 120ms; }
+  .tool-switch svg { transition: transform 160ms var(--ease); }
+  .tool-switch[aria-expanded=true] svg { transform: rotate(90deg); }
+  :is(.w-actions,.empty-actions,#dropArea) .btn.big {
+    transition: scale 120ms var(--ease), background-color 120ms, box-shadow 120ms;
+  }
+  :is(.w-actions,.empty-actions,#dropArea) .btn.big:active { scale: .97; }
+  @media (hover: hover) {
+    :is(.w-actions,.empty-actions,#dropArea) .btn.big:hover { box-shadow: 0 3px 9px #101a201c; }
+  }
+}
+@media (max-width: 360px) {
+  .app[data-state="empty"] .topbar, .app[data-state="empty"] .topbar .preferences { gap: 0; }
+  .app[data-state="empty"] .topbar .preferences .btn { min-width: 36px; padding-inline: 0; }
+  .app[data-state="empty"] .topbar a.brand { gap: 4px; }
+  .app[data-state="empty"] .topbar .tool-label { margin-inline: 2px; padding-inline: 5px 0; }
+}

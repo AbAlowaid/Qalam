@@ -3,7 +3,7 @@ Usage: check-pptx.py <file.pptx> <expected.json>. Prints OK or the problems and 
 import sys, json, zipfile, re
 from lxml import etree
 
-path, expect = sys.argv[1], json.load(open(sys.argv[2]))
+path, expect = sys.argv[1], json.load(open(sys.argv[2], encoding='utf-8'))
 problems = []
 def bad(msg): problems.append(msg)
 

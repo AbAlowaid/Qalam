@@ -14,6 +14,8 @@ const val = el => attr(el, 'val');
 const flag = el => (el ? !['0', 'false', 'off', 'none'].includes((val(el) || '').toLowerCase()) : undefined);
 const num = (v, d = 0) => { const n = parseFloat(v); return Number.isFinite(n) ? n : d; };
 const parse = text => {
+  // Office XML parts do not use a DTD. Reject declarations before parsing entities.
+  if (/<!DOCTYPE\b/i.test(text)) throw new Error('XML');
   const d = new DOMParser().parseFromString(text, 'application/xml');
   if (d.getElementsByTagName('parsererror').length) throw new Error('XML');
   return d.documentElement;

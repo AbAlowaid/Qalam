@@ -16,11 +16,11 @@ export const newId = () => Date.now().toString(36) + Math.random().toString(36).
 export async function saveDoc(rec) { try { await tx(STORE, 'readwrite', s => s.put(rec)); return true; } catch { return false; } }
 export async function loadDoc(id) { try { return await tx(STORE, 'readonly', s => s.get(id)); } catch { return null; } }
 export async function deleteDoc(id) { try { await tx(STORE, 'readwrite', s => s.delete(id)); return true; } catch { return false; } }
-export async function listDocs() {
+export async function listDocs({ strict = false } = {}) {
   try {
     const db = await open();
     return await new Promise((res, rej) => { const out = []; const c = db.transaction(STORE).objectStore(STORE).openCursor(); c.onsuccess = () => { const cur = c.result; if (cur) { const { id, name, updated, sheets, cells, preview } = cur.value; out.push({ id, name, updated, sheets, cells, preview }); cur.continue(); } else res(out.sort((a, b) => b.updated - a.updated)); }; c.onerror = () => rej(c.error); });
-  } catch { return []; }
+  } catch (error) { if (strict) throw error; return []; }
 }
 // A file handed over from another Warraq page or the installed app's "open with".
 export async function handoff(file) {

@@ -95,6 +95,12 @@ try {
   await page.goto(pbase + '/sheets/' + q); await page.waitForSelector('html:not(.boot)');
   await page.evaluate(() => daftar.newDocument('blank')); await page.waitForFunction(() => document.querySelector('#app').dataset.view === 'editor');
   await page.evaluate(() => { daftar.doc.setInput(daftar.sheet, 0, 0, '=1+2'); daftar.sel.set([{ r1: 0, c1: 0, r2: 0, c2: 0 }], { r: 0, c: 0 }); });
+  assert(await page.evaluate(() => daftar.persist()));
+  await page.goto(pbase + '/' + q);
+  await page.click('#recentBtn');
+  await page.locator('#recentFiles a[href^="sheets/"]').first().click();
+  await page.waitForSelector('#app[data-view=editor]');
+  assert.equal(await page.evaluate(() => daftar.sheet.getCell(0, 0).v), 3, 'offline recent files reopen saved work');
   await page.goto(pbase + '/pdf' + q); await page.waitForSelector('html:not(.boot)'); // no trailing slash still opens the page
   console.log('PASS all five pages reload offline with their fonts, and a route without a slash opens');
   await ctx.setOffline(false);

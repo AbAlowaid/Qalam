@@ -1,6 +1,6 @@
 // Dialogs: find and replace, sorting, validation, names, functions, tools, settings, help and the command palette.
 import { el, esc, clamp, debounce, safeUrl } from './util.js';
-import { dialog, popover, closePops, showMenu, toast, confirmDialog, pickColor } from './ui-kit.js';
+import { commandSearch, dialog, popover, closePops, showMenu, toast, confirmDialog, pickColor } from './ui-kit.js';
 import { icon } from './icons.js';
 import { t, isAr, setLang, setTheme, getLang, getTheme, getSheetMode, setSheetMode, num, ago, dateStr } from './i18n.js';
 import { normRange, rangeContains } from './engine/model.js';
@@ -284,19 +284,16 @@ export function aboutDialog() {
 
 // ---- command palette --------------------------------------------------------------------------------------------------------------------------------------------------------------
 export function palette(app) {
-  const input = el('input', { class: 'input pal-input', type: 'search', placeholder: t('Type a command or a function…', 'اكتب أمراً أو اسم دالة…'), autofocus: true, 'aria-label': t('Search commands', 'ابحث عن أمر') });
-  const list = el('div', { class: 'pal-list', role: 'listbox' }); let items = [], idx = 0; const d = { close: null };
-  const entries = () => [...app.commands.values()].filter(c => c.id !== 'palette').map(c => ({ label: app.cmdLabel(c), keys: c.keys, icon: c.icon, run: () => app.run(c.id), disabled: c.enabled && !c.enabled(app) }));
-  const draw = () => {
-    const q = input.value.trim().toLowerCase(); let es = entries().filter(e => !e.disabled && (!q || e.label.toLowerCase().includes(q)));
-    if (q.length > 1) for (const f of FN_DOCS.values()) if (f.name.toLowerCase().startsWith(q)) es.push({ label: f.name + ' — ' + (isAr() ? f.ar : f.en), icon: 'fx', run: () => { const a = app.sel.active; app.startEdit(a.r, a.c, { text: '=' + f.name + '(', mode: 'edit' }); } });
-    items = es.slice(0, 40); idx = Math.min(idx, Math.max(0, items.length - 1));
-    list.replaceChildren(...items.map((e, i) => el('button', { class: 'pal-item', type: 'button', role: 'option', 'aria-selected': String(i === idx), onclick: () => { d.close(); setTimeout(e.run, 20); }, onmousemove: () => { idx = i; [...list.children].forEach((x, j) => x.setAttribute('aria-selected', String(j === i))); } }, e.icon ? el('span', { html: icon(e.icon, '', 18) }) : el('span', { style: { width: '18px' } }), el('span', { class: 'grow', text: e.label }), e.keys ? el('span', { class: 'kbd', text: e.keys }) : null)));
-    if (!items.length) list.append(el('p', { class: 'muted', style: { padding: '14px' }, text: t('Nothing matches.', 'لا شيء يطابق.') }));
-  };
-  input.addEventListener('input', () => { idx = 0; draw(); });
-  input.addEventListener('keydown', e => { if (e.key === 'ArrowDown') { e.preventDefault(); idx = Math.min(items.length - 1, idx + 1); draw(); list.children[idx] && list.children[idx].scrollIntoView({ block: 'nearest' }); } else if (e.key === 'ArrowUp') { e.preventDefault(); idx = Math.max(0, idx - 1); draw(); list.children[idx] && list.children[idx].scrollIntoView({ block: 'nearest' }); } else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); const it = items[idx]; if (it) { d.close(); setTimeout(it.run, 20); } } });
-  Object.assign(d, dialog({ icon: 'search', title: t('Search commands', 'ابحث عن أمر'), cls: 'palette no-enter', body: el('div', {}, input, list) })); draw();
+  const commands = [...app.commands.values()].filter(c => c.id !== 'palette' && (!c.enabled || c.enabled(app)));
+  commandSearch(commands, id => app.run(id), q => [...FN_DOCS.values()]
+    .filter(f => f.name.toLowerCase().startsWith(q))
+    .map(f => ({
+      label: f.name + ' — ' + t(f.en, f.ar), icon: 'fx',
+      run: () => {
+        const a = app.sel.active;
+        app.startEdit(a.r, a.c, { text: '=' + f.name + '(', mode: 'edit' });
+      },
+    })));
 }
 
 // ---- printing ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------

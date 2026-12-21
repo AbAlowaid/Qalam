@@ -185,11 +185,11 @@ button:focus:not(:focus-visible) { outline: none; }
 }
 .tool:hover { background: var(--paper-2); border-color: var(--line); }
 .tool:active { background: var(--paper-3); }
-.tool[aria-pressed="true"] { background: transparent; color: var(--paper); border-color: transparent; }
+.tool[aria-pressed="true"] { background: transparent; color: var(--accent-ink); border-color: transparent; }
 .tool[aria-pressed="true"]:hover { background: transparent; border-color: transparent; }
 /* One dark tile slides to the active tool, so the eye follows the change. */
 .rail { position: relative; }
-.rail-ind { position: absolute; left: 0; top: 0; width: var(--w, 0); height: var(--h, 0); transform: translate(var(--x, 0), var(--y, 0)); background: var(--ink); border-radius: var(--radius); pointer-events: none; z-index: 0; opacity: 0; }
+.rail-ind { position: absolute; left: 0; top: 0; width: var(--w, 0); height: var(--h, 0); transform: translate(var(--x, 0), var(--y, 0)); background: var(--accent); border-radius: var(--radius); pointer-events: none; z-index: 0; opacity: 0; }
 .rail-ind.on { opacity: 1; }
 .rail-ind.glide { transition: transform var(--t3) var(--ease), width var(--t3) var(--ease), height var(--t3) var(--ease); }
 
@@ -710,7 +710,7 @@ html.boot .app { opacity: 0; }
 .keys-grid { columns: 2; column-gap: 38px; }
 .keys-group { min-width: 0; break-inside: avoid; margin-bottom: 20px; }
 .keys-group h3 { margin-bottom: 4px; padding-bottom: 6px; border-bottom: 2px solid var(--ink); font-size: 12.5px; letter-spacing: 0.04em; color: var(--ink); font-weight: 600; }
-.keys-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; animation: rise var(--t3) var(--ease) both; animation-delay: calc(var(--i, 0) * 16ms + 80ms); }
+.keys-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; }
 .keys-combo { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px; direction: ltr; flex: none; max-width: 62%; white-space: nowrap; }
 .keys-combo .sep { color: var(--ink-2); font-size: 12px; padding-inline: 2px; }
 .keys-combo .word { color: var(--ink-2); font-size: 12px; padding-inline: 4px; }
@@ -997,3 +997,44 @@ a.brand:hover { background: var(--paper-2); }
 .tool-label b { font: 600 19px/1 var(--font); } .tool-label span { font: 500 14px/1 var(--font); color: var(--ink-2); }
 .app[data-state="empty"] .tool-label { display: none; }
 @media (max-width: 760px) { .tool-label { display: none; } }
+
+.app[data-state="ready"] .contextbar {
+  background: color-mix(in srgb, var(--paper) 56%, white);
+  border-bottom-color: color-mix(in srgb, var(--line) 80%, var(--accent));
+}
+[data-theme="dark"] .app[data-state="ready"] .contextbar { background: var(--paper-2); }
+.app[data-state="ready"] :is(.contextbar,.rail) button:focus-visible {
+  outline: 2px solid var(--focus); outline-offset: -2px;
+}
+.app[data-state="ready"] .tool[aria-pressed="true"]:focus-visible { outline-color: var(--accent-ink); }
+
+/* Keep long menus scrollable independently from the page being edited. */
+.menu { max-height: calc(100dvh - 16px); max-width: calc(100vw - 16px); overflow: auto; overscroll-behavior: contain; }
+.menu.pop.tlink-pop { min-width: min(320px, 100vw - 16px); }
+.menu.cm > * { flex-shrink: 0; }
+.menu.cm .cm-label { white-space: normal; line-height: 1.4; overflow-wrap: anywhere; }
+.menu.cm .cm-item { padding-block: 6px; }
+.menu :is(.cm-item,.menu-item):enabled:is(:hover,:focus-visible) { background: var(--accent-soft); }
+.menu .menu-item:focus-visible { outline-offset: -2px; }
+.dialog { overscroll-behavior: contain; box-shadow: 0 16px 48px #101a2033; }
+.dialog h2 { line-height: 1.45; text-wrap: balance; }
+.dialog-actions { padding-block-start: 12px; border-block-start: 1px solid var(--line); }
+.thumbs-head h2 { font: 600 14px/1.45 var(--font); color: var(--ink); }
+.thumb-list { overscroll-behavior: contain; scroll-padding: 8px; }
+.thumb[aria-current="true"] .thumb-num { font-weight: 600; color: var(--accent); }
+.thumb-num, .find-count, .statusbar { font-variant-numeric: tabular-nums; }
+#keysSearch { width: 100%; min-height: 44px; padding-inline: 12px; border: 1px solid var(--line-strong); background: var(--paper); color: var(--ink); border-radius: 8px; font: 400 16px/1.4 var(--font); }
+.keys-dialog .dialog-inner { max-height: calc(100dvh - 28px); }
+.keys-dialog .keys-grid { overflow: auto; overscroll-behavior: contain; columns: auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 26px; align-content: start; height: min(58dvh, 570px); }
+.keys-dialog .keys-group { margin: 0; }
+.keys-dialog #keysEmpty:not([hidden]) { height: min(58dvh, 570px); text-align: center; }
+#keysEmpty:not([hidden]) + .keys-grid { display: none; }
+@media (max-width: 700px) { .keys-dialog .keys-grid { grid-template-columns: minmax(0,1fr); } }
+.keys-dialog [hidden] { display: none; }
+.keys-group h3 { color: var(--accent); border-bottom: 1px solid var(--line); letter-spacing: normal; }
+@media (max-width: 480px) {
+  .dialog .dialog-inner { padding: 14px; }
+  .dialog-actions .btn { min-height: 42px; }
+  .keys-row { gap: 6px; }
+  .cm-hint { padding-inline-start: 4px; }
+}

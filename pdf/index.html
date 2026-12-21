@@ -16,10 +16,11 @@
       setTimeout(function () { h.classList.remove('boot'); }, 3000); // never leave the page hidden if a script fails
       document.querySelector('meta[name=theme-color]').setAttribute('content', theme === 'dark' ? '#172226' : '#FBF8F1');
       // Start fetching the heading face for the saved language now, so the first screen is not drawn twice.
-      ['plexar-400', 'plexar-500', lang === 'ar' ? 'amiri-400' : 'tinos-400'].forEach(function (n) { var l = document.createElement('link'); l.rel = 'preload'; l.as = 'font'; l.type = 'font/ttf'; l.crossOrigin = ''; l.href = '../fonts/' + n + '.ttf'; document.head.appendChild(l); });
+      ['plexar-400', 'plexar-500', ...(lang === 'ar' ? ['amiri-400'] : ['tinos-400', 'tinos-400i'])].forEach(function (n) { var l = document.createElement('link'); l.rel = 'preload'; l.as = 'font'; l.type = 'font/ttf'; l.crossOrigin = ''; l.href = '../fonts/' + n + '.ttf'; document.head.appendChild(l); });
     })();
   </script>
   <link rel="preload" as="font" href="../fonts/plexar-600.ttf" type="font/ttf" crossorigin>
+  <link rel="modulepreload" href="../js/main.js">
   <link rel="manifest" href="../manifest.webmanifest">
   <meta name="format-detection" content="telephone=no">
   <link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
@@ -349,6 +350,8 @@
       <div><h2 id="keysTitle" data-i18n="keys.title">Keyboard shortcuts</h2><p class="muted" data-i18n="keys.sub">Press ? at any time to open this window.</p></div>
       <button type="button" class="btn icon-btn" id="keysClose" data-icon="close" data-i18n-aria="close" data-i18n-title="close"></button>
     </div>
+    <input type="search" id="keysSearch" dir="auto" aria-controls="keysGrid" autofocus>
+    <p id="keysEmpty" class="muted" role="status" hidden></p>
     <div class="keys-grid" id="keysGrid"></div>
     <p class="keys-egg" data-i18n="keys.egg">You found the shortcuts.</p>
   </div>

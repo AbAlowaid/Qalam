@@ -13,7 +13,7 @@ import { icon, warraqMark } from './icons.js';
 import { hydrate } from '../../sheets/js/icons.js';
 import { t, isAr, getTheme, onChange as onI18n, num, toggleLang, toggleTheme, apply as applyI18n } from '../../sheets/js/i18n.js';
 import { el, clamp } from '../../sheets/js/util.js';
-import { showMenu, popover, closePops, bindTip, toast, dialog, confirmDialog } from '../../sheets/js/ui-kit.js';
+import { commandSearch, showMenu, renderMenubar, popover, closePops, bindTip, toast, dialog, confirmDialog } from '../../sheets/js/ui-kit.js';
 import { visibleHeight } from '../../sheets/js/viewport.js';
 import { takeHandoff } from './store.js';
 import { colorPop, swatchOf } from './colors.js';
@@ -107,6 +107,10 @@ function safeUrl(raw) {
 }
 
 function registerCommands() {
+  C('palette', 'Search commands', 'ابحث عن أمر', () => {
+    const available = [...cmds.values()].filter(c => c.id !== 'palette' && (!c.enabled || c.enabled()));
+    commandSearch(available, id => go(id, dom.toolbar));
+  }, { icon: 'search', keys: MOD + 'Shift+P' });
   C('new', 'New presentation', 'عرض جديد', () => app.create('blank'), { icon: 'plus', keys: 'Alt+Shift+N' });
   C('open', 'Open file…', 'فتح ملف…', () => F.pickAndOpen(app), { icon: 'open', keys: MOD + 'O' });
   C('home', 'All presentations', 'كل العروض', () => app.goHome(), { icon: 'home' });
@@ -457,9 +461,12 @@ function buildTop() {
     e.preventDefault();
     if (await app.prepareSwitch()) location.assign(brand.href);
   });
+  const search = el('button', { class: 'btn quiet icon cmd-btn', type: 'button', 'aria-label': cmdLabel(cmds.get('palette')),
+    onclick: () => go('palette'), html: icon('search') });
+  bindTip(search, cmdLabel(cmds.get('palette')), MOD + 'Shift+P');
   const more = el('button', { class: 'btn icon quiet compact-menu', type: 'button', 'aria-label': t('More options', 'خيارات إضافية'), 'aria-haspopup': 'menu', html: icon('more'),
-    onclick: e => showMenu(e.currentTarget, [it('downloadPptx'), it('print'), it('docInfo'), { sep: true }, it('toggleNotes'), it('toggleFilm'), it('toggleInsp'), { sep: true }, { label: t('Light or dark', 'فاتح أو داكن'), icon: getTheme() === 'dark' ? 'sun' : 'moon', run: toggleTheme }, { label: isAr() ? 'English' : 'العربية', icon: 'lang', run: toggleLang }, { sep: true }, it('home')], { align: 'end' }) });
-  top.append(brand, toolLabel, docNameInput, saveStateEl, el('span', { class: 'grow' }), themeBtn, langBtn, more, dl, el('span', { class: 'split present-split' }, presentBtn, presentCaret));
+    onclick: e => showMenu(e.currentTarget, [it('palette'), it('downloadPptx'), it('print'), it('docInfo'), { sep: true }, it('toggleNotes'), it('toggleFilm'), it('toggleInsp'), { sep: true }, { label: t('Light or dark', 'فاتح أو داكن'), icon: getTheme() === 'dark' ? 'sun' : 'moon', run: toggleTheme }, { label: isAr() ? 'English' : 'العربية', icon: 'lang', run: toggleLang }, { sep: true }, it('home')], { align: 'end' }) });
+  top.append(brand, toolLabel, docNameInput, saveStateEl, el('span', { class: 'grow' }), search, themeBtn, langBtn, more, dl, el('span', { class: 'split present-split' }, presentBtn, presentCaret));
   attachSwitcher(toolLabel, 'minbar');
   updateSaveState();
 }
@@ -489,28 +496,8 @@ function menuDefs() {
     ]],
     [t('Arrange', 'ترتيب'), () => [...orderMenu(), { sep: true }, ...alignMenu(), { sep: true }, c('rotate90'), c('flipH'), c('flipV'), { sep: true }, c('lock')]],
     [t('Tools', 'أدوات'), () => [c('stats')]],
-    [t('Help', 'مساعدة'), () => [c('shortcuts'), c('about')]],
+    [t('Help', 'مساعدة'), () => [c('palette'), c('shortcuts'), c('about')]],
   ];
-}
-let chromeEvents = new AbortController();
-function buildMenubar() {
-  const bar = dom.menubar; bar.replaceChildren(); bar.setAttribute('role', 'menubar');
-  const defs = menuDefs(); let openIdx = -1;
-  defs.forEach(([label], i) => {
-    const b = el('button', { class: 'mb', type: 'button', role: 'menuitem', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: () => open(b, i), onmouseenter: () => { if (openIdx >= 0 && openIdx !== i) open(b, i); } }, label);
-    bar.append(b);
-  });
-  function open(b, i) {
-    openIdx = i;
-    showMenu(b, menuDefs()[i][1](), { focus: true, iconSpace: true, onClose: () => { b.setAttribute('aria-expanded', 'false'); if (openIdx === i) openIdx = -1; } });
-    [...bar.children].forEach((x, j) => x.setAttribute('aria-expanded', String(j === i)));
-  }
-  bar.onkeydown = e => {
-    const bs = [...bar.children], i = bs.indexOf(document.activeElement);
-    if (i < 0) return;
-    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); bs[(i + ((e.key === 'ArrowRight') === !isAr() ? 1 : -1) + bs.length) % bs.length].focus(); }
-  };
-  document.addEventListener('pointerdown', () => { setTimeout(() => { if (!document.querySelector('.pop.menu')) openIdx = -1; }, 0); }, { capture: true, signal: chromeEvents.signal });
 }
 const synced = [];
 function cmdBtn(id, { label, cls = '', text } = {}) {
@@ -523,7 +510,7 @@ function cmdBtn(id, { label, cls = '', text } = {}) {
   return b;
 }
 function dropBtn(labelFn, build, { cls = '', icn, width, tip } = {}) {
-  const b = el('button', { class: 'tb tb-drop ' + cls, type: 'button', 'aria-haspopup': 'menu', onclick: () => showMenu(b, build(), { focus: false, align: 'start' }) });
+  const b = el('button', { class: 'tb tb-drop ' + cls, type: 'button', 'aria-haspopup': 'menu', onclick: e => showMenu(b, build(), { focus: e.detail === 0, align: 'start' }) });
   if (width) b.style.minWidth = width + 'px';
   const txt = el('span', { class: 'tb-label' });
   if (icn) b.append(el('span', { html: icon(icn) }));
@@ -767,6 +754,13 @@ const KEYS = [
   ['s', 'downloadPptx'], ['p', 'print'], ['o', 'open'], ['d', 'duplicate'], ['m', 'newSlide'], ['\\', 'clearFormat'], ['/', 'shortcuts'],
 ];
 document.addEventListener('keydown', e => {
+  if (document.querySelector('.veil')) return;
+  if (!e.isComposing && !e.defaultPrevented && (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.code === 'KeyP'
+      && inEditor() && !presenter.on && !e.target.closest('input,textarea,select')) {
+    e.preventDefault();
+    go('palette');
+    return;
+  }
   if (e.isComposing || presenter.on) return;
   const view = inEditor();
   if (e.key === 'F5' && view) { e.preventDefault(); go(e.shiftKey ? 'presentHere' : 'present'); return; }
@@ -774,7 +768,7 @@ document.addEventListener('keydown', e => {
   const mod = e.ctrlKey || e.metaKey;
   if (!mod) {
     if (e.altKey && e.shiftKey && e.code === 'KeyN') { e.preventDefault(); go('new'); return; }
-    if (!view || inField || document.querySelector('.veil')) return;
+    if (!view || inField) return;
     if (typing()) return;
     if (document.querySelector('.pop.menu')) return;
     // keys on the slide itself
@@ -796,7 +790,6 @@ document.addEventListener('keydown', e => {
     if (ed.sel.length === 1 && k.length === 1 && !e.altKey) { const o = ed.selected[0]; if ((o.k === 'text' || o.k === 'shape') && o.ph !== 'pic' && !o.lock) { e.preventDefault(); stage.startEdit(o.id, { at: 'end' }); document.execCommand('insertText', false, k); stage.input(); } }
     return;
   }
-  if (document.querySelector('.veil')) return;
   const k = e.key.toLowerCase();
   // zoom belongs to the slide, not the whole app
   const z = { Equal: 'zoomIn', NumpadAdd: 'zoomIn', Minus: 'zoomOut', NumpadSubtract: 'zoomOut', Digit0: 'zoom100', Numpad0: 'zoom100' }[e.code];
@@ -822,14 +815,13 @@ document.addEventListener('keydown', e => {
 // ---------------------------------------------------------------------------------------------------------------------------------------------
 // Language, theme, and the first screen
 function buildChrome() {
-  chromeEvents.abort(); chromeEvents = new AbortController();
   document.querySelector('.skip-link').textContent = t('Skip to the slide', 'انتقل إلى الشريحة');
   document.querySelector('.drop-veil b').textContent = t('Drop a file to open it', 'أفلت ملفاً لفتحه');
   dom.canvas.setAttribute('aria-label', t('Slide', 'الشريحة'));
   dom.film.setAttribute('aria-label', t('Slides', 'الشرائح'));
   dom.insp.setAttribute('aria-label', t('Format panel', 'لوحة التنسيق'));
   film.list.setAttribute('aria-label', t('Slides', 'الشرائح'));
-  buildTop(); buildMenubar(); buildToolbar(); buildObjBar(); buildNotes(); buildStatus();
+  buildTop(); renderMenubar(dom.menubar, menuDefs); buildToolbar(); buildObjBar(); buildNotes(); buildStatus();
   setTitle(); hydrate();
 }
 onI18n(kind => {

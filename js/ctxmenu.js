@@ -19,13 +19,14 @@ export function closeContextMenu() {
   if (!menu) return;
   menu.remove(); menu = null;
   window.removeEventListener('pointerdown', outside, true);
-  window.removeEventListener('wheel', closeContextMenu, true);
+  window.removeEventListener('wheel', wheelOutside, true);
   window.removeEventListener('resize', closeContextMenu);
   window.removeEventListener('blur', closeContextMenu);
   window.removeEventListener('keydown', onKey, true);
   if (returnFocus && document.contains(returnFocus) && document.activeElement === document.body) { try { returnFocus.focus({ preventScroll: true }); } catch { /* gone */ } }
   returnFocus = null;
 }
+const wheelOutside = e => { if (!menu?.contains(e.target)) closeContextMenu(); };
 const outside = e => { if (menu && !menu.contains(e.target)) closeContextMenu(); };
 function onKey(e) {
   if (!menu) return;
@@ -64,17 +65,18 @@ export function openMenu(x, y, entries, anchor = null) {
   document.body.appendChild(el);
   menu = el;
   const rtl = document.documentElement.dir === 'rtl';
-  const r = el.getBoundingClientRect(), vw = window.innerWidth, vh = window.innerHeight, pad = 8;
+  const r = { width: el.offsetWidth, height: el.offsetHeight }, vw = window.innerWidth, vh = window.innerHeight, pad = 8;
   if (anchor) { const a = anchor.getBoundingClientRect(); y = a.bottom + 6; x = rtl ? a.left : a.right - r.width; }
   let left = !anchor && rtl && x - r.width >= pad ? x - r.width : x;      // in right-to-left layouts the menu grows leftwards from the pointer
   if (left + r.width > vw - pad) left = Math.max(pad, x - r.width);
   if (left < pad) left = pad;
   let top = y;
   if (top + r.height > vh - pad) top = Math.max(pad, y - r.height);
+  left = Math.max(pad, Math.min(left, vw - r.width - pad));
   el.style.left = left + 'px'; el.style.top = top + 'px';
   el.style.transformOrigin = `${left < x ? '100%' : '0'} ${top < y ? '100%' : '0'}`;
   window.addEventListener('pointerdown', outside, true);
-  window.addEventListener('wheel', closeContextMenu, { capture: true, passive: true });
+  window.addEventListener('wheel', wheelOutside, { capture: true, passive: true });
   window.addEventListener('resize', closeContextMenu);
   window.addEventListener('blur', closeContextMenu);
   window.addEventListener('keydown', onKey, true);

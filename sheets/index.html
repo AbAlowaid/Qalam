@@ -14,7 +14,7 @@
       h.setAttribute('data-theme', theme); h.lang = lang; h.dir = lang === 'ar' ? 'rtl' : 'ltr';
       document.querySelector('meta[name=theme-color]').setAttribute('content', theme === 'dark' ? '#172226' : '#FBF8F1');
       // Start fetching the heading face for the saved language now, so the first screen is not drawn twice.
-      ['plexar-400', 'plexar-500', lang === 'ar' ? 'amiri-400' : 'tinos-400'].forEach(function (n) { var l = document.createElement('link'); l.rel = 'preload'; l.as = 'font'; l.type = 'font/ttf'; l.crossOrigin = ''; l.href = '../fonts/' + n + '.ttf'; document.head.appendChild(l); });
+      ['plexar-400', 'plexar-500', ...(lang === 'ar' ? ['amiri-400'] : ['tinos-400', 'tinos-400i'])].forEach(function (n) { var l = document.createElement('link'); l.rel = 'preload'; l.as = 'font'; l.type = 'font/ttf'; l.crossOrigin = ''; l.href = '../fonts/' + n + '.ttf'; document.head.appendChild(l); });
       setTimeout(function () { h.classList.remove('boot'); }, 2500);
     })();
   </script>

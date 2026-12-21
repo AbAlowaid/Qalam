@@ -11,7 +11,7 @@ import { TEMPLATES } from './templates.js';
 import { icon, warraqMark, hydrate } from './icons.js';
 import { t, isAr, getLang, getTheme, getSheetMode, onChange as onI18n, num, toggleLang, toggleTheme, apply as applyI18n } from './i18n.js';
 import { el, FONT_CHOICES, fontStack, clamp, download } from './util.js';
-import { showMenu, popover, closePops, bindTip, toast, dialog, pickColor, confirmDialog } from './ui-kit.js';
+import { showMenu, renderMenubar, popover, closePops, bindTip, toast, dialog, pickColor, confirmDialog } from './ui-kit.js';
 import { fromJSON, toJSON } from './engine/serialize.js';
 import { Doc } from './engine/doc.js';
 import { MAXR, MAXC, colName, cellName, rangeName, parseRange } from './engine/values.js';
@@ -207,19 +207,8 @@ const chartMenu = () => {
   return items;
 };
 const numberMenu = () => { const nf = app.activeStyle().nf || 'General'; const c = id => it(id); return [c('numGeneral'), c('numNumber'), c('numInteger'), c('numPercent'), c('numCurrency'), c('numAccounting'), c('numScientific'), c('numFraction'), { sep: true }, c('numDate'), c('numDateLong'), c('numTime'), c('numDateTime'), { sep: true }, c('numHijri'), c('numHijriLong'), c('numArabicDigits'), { sep: true }, c('numText'), c('formatCells')].map(x => (x.label ? x : x)).map(x => ({ ...x, icon: undefined })); void nf; };
-let chromeEvents;
 const subscriptions = [];
 function listen(event, handler) { subscriptions.push(app.on(event, handler)); }
-function buildMenubar() {
-  const bar = dom.menubar; bar.replaceChildren(); bar.setAttribute('role', 'menubar');
-  const defs = menuDefs(); let openIdx = -1;
-  defs.forEach(([label, items], i) => {
-    const b = el('button', { class: 'mb', type: 'button', role: 'menuitem', 'aria-haspopup': 'menu', onclick: () => open(b, i), onmouseenter: () => { if (openIdx >= 0 && openIdx !== i) open(b, i); } }, label); bar.append(b);
-  });
-  function open(b, i) { openIdx = i; showMenu(b, menuDefs()[i][1](), { focus: true, iconSpace: true, onClose: () => { b.setAttribute('aria-expanded', 'false'); if (openIdx === i) openIdx = -1; } }); [...bar.children].forEach((x, j) => x.setAttribute('aria-expanded', String(j === i))); }
-  bar.onkeydown = e => { const bs = [...bar.children]; const i = bs.indexOf(document.activeElement); if (i < 0) return; if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); const d = (e.key === 'ArrowRight') === !isAr() ? 1 : -1; bs[(i + d + bs.length) % bs.length].focus(); } };
-  document.addEventListener('pointerdown', () => { setTimeout(() => { if (!document.querySelector('.pop.menu')) openIdx = -1; }, 0); }, { capture: true, signal: chromeEvents.signal });
-}
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------
 // Toolbar
@@ -240,7 +229,7 @@ function colorBtn(id, key, fallback) {
   return wrap;
 }
 function dropBtn(labelFn, build, { cls = '', icn, width } = {}) {
-  const b = el('button', { class: 'tb tb-drop ' + cls, type: 'button', 'aria-haspopup': 'menu', onclick: () => showMenu(b, build(), { focus: false, align: 'start' }) }); if (width) b.style.minWidth = width + 'px';
+  const b = el('button', { class: 'tb tb-drop ' + cls, type: 'button', 'aria-haspopup': 'menu', onclick: e => showMenu(b, build(), { focus: e.detail === 0, align: 'start' }) }); if (width) b.style.minWidth = width + 'px';
   const txt = el('span', { class: 'tb-label' }); if (icn) b.append(el('span', { html: icon(icn) })); b.append(txt, el('span', { class: 'tb-caret', html: icon('down', '', 12) })); synced.push(() => { const l = labelFn(); if (typeof l === 'string') txt.textContent = l; });
   return b;
 }
@@ -418,14 +407,12 @@ if ('launchQueue' in window) window.launchQueue.setConsumer(async p => { if (p.f
 
 // Rebuild text-bearing chrome when the language changes
 function buildChrome() {
-  chromeEvents?.abort();
-  chromeEvents = new AbortController();
   subscriptions.splice(0).forEach(off => off());
   applyI18n();
   document.title = dom.app.dataset.view === 'editor'
     ? (app.meta.name || t('Untitled spreadsheet', 'جدول بلا عنوان')) + ' · ' + t('Daftar', 'دفتر')
     : t('Daftar · Warraq', 'دفتر · وَرَّاق');
-  buildTop(); buildMenubar(); buildToolbar(); buildFormulaBar(); buildSheetBar();
+  buildTop(); renderMenubar(dom.menubar, menuDefs); buildToolbar(); buildFormulaBar(); buildSheetBar();
   app.grid.readTheme(); app.refreshBar();
   if (dom.app.dataset.view === 'home' && !document.documentElement.classList.contains('boot')) renderHome(app, dom.home);
 }

@@ -339,3 +339,9 @@ table.info { border-collapse: collapse; width: 100%; } table.info th { text-alig
 .ctx-row { display: flex; flex-wrap: wrap; gap: 2px; padding: 4px; max-width: 262px; direction: ltr; } .ctx-row .tb { flex: none; }
 
 .sheet.painting { cursor: copy; }
+
+.find-bar:focus-within { border-bottom-color: var(--accent); }
+.find-bar .fb-count { font-variant-numeric: tabular-nums; }
+.pop.outline-menu .mi { padding-inline-start: calc(10px + var(--depth, 0) * 16px); }
+.pop.outline-menu .mi.current { background: var(--accent-soft); color: var(--accent); }
+.pop.outline-menu .mi .grow { text-align: start; }

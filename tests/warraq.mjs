@@ -18,6 +18,19 @@ try {
   const midad = await context.newPage();
   const minbar = await context.newPage();
   await Promise.all([pdf.goto(base + '/pdf/'), sheet.goto(base + '/sheets/'), midad.goto(base + '/midad/'), minbar.goto(base + '/minbar/')]);
+  const reduced = await browser.newPage({ reducedMotion: 'reduce', locale: 'ar', colorScheme: 'dark', hasTouch: true,
+    viewport: { width: 320, height: 740 }, serviceWorkers: 'block' });
+  await reduced.goto(base + '/');
+  await reduced.waitForSelector('.tool-switch');
+  // A tiny nonzero duration on every element also transitions inherited visibility during boot.
+  assert.equal(await reduced.locator('.hero-h').evaluate(el => getComputedStyle(el).transitionDuration), '0s');
+  await reduced.close();
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.locator('#dropArea').click({ position: { x: 12, y: 12 } }),
+  ]);
+  assert.equal(await chooser.element().getAttribute('id'), 'picker');
+  await chooser.setFiles([]);
   for (const lang of ['en', 'ar']) {
     if (lang === 'ar') {
       await page.click('#langBtn');
@@ -37,6 +50,18 @@ try {
         });
         assert.deepEqual(info, origin || [lang === 'ar' ? 'وَرَّاق' : 'Warraq', lang === 'ar' ? 'dark' : 'light', Math.round(Math.max(width * .06, (width - 1080)/2)), width > 860 ? 20 : 14, 0]);
         origin = info;
+        // Let the viewport resize event (which dismisses menus) run before opening one.
+        await p.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
+        assert(await p.locator('.top,.topbar').first().evaluate(el => el.scrollWidth <= el.clientWidth));
+        const toggle = p.locator('.tool-switch');
+        await toggle.press('ArrowUp');
+        assert(await p.locator('#toolLinks a').last().evaluate(el => el === document.activeElement));
+        await p.keyboard.press('Home');
+        assert(await p.locator('#toolLinks a').first().evaluate(el => el === document.activeElement));
+        await p.keyboard.press('End');
+        assert(await p.locator('#toolLinks a').last().evaluate(el => el === document.activeElement));
+        await p.keyboard.press('Escape');
+        assert(await toggle.evaluate(el => el === document.activeElement && el.getAttribute('aria-expanded') === 'false'));
       }
     }
   }

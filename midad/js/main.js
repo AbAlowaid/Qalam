@@ -9,7 +9,7 @@ import { icon, warraqMark } from './icons.js';
 import { hydrate } from '../../sheets/js/icons.js';
 import { t, isAr, getTheme, onChange as onI18n, num, toggleLang, toggleTheme, apply as applyI18n } from '../../sheets/js/i18n.js';
 import { el, clamp, download } from '../../sheets/js/util.js';
-import { showMenu, popover, closePops, bindTip, toast, dialog, pickColor, confirmDialog } from '../../sheets/js/ui-kit.js';
+import { commandSearch, showMenu, renderMenubar, popover, closePops, bindTip, toast, dialog, pickColor, confirmDialog } from '../../sheets/js/ui-kit.js';
 import { visibleHeight } from '../../sheets/js/viewport.js';
 import { takeHandoff } from './store.js';
 import { PAGE_SIZES, MARGIN_PRESETS, safeHref, plainText, countWords } from './model.js';
@@ -53,6 +53,10 @@ const inEditor = () => dom.app.dataset.view === 'editor';
 const hasDoc = () => app.open && inEditor();
 
 function registerCommands() {
+  C('palette', 'Search commands', 'ابحث عن أمر', () => {
+    const available = [...cmds.values()].filter(c => c.id !== 'palette' && (!c.enabled || c.enabled()));
+    commandSearch(available, id => go(id, dom.toolbar));
+  }, { icon: 'search', keys: MOD + 'Shift+P' });
   const A = a => () => ed[a]();
   C('new', 'New document', 'مستند جديد', () => app.create('blank'), { icon: 'plus', keys: 'Alt+Shift+N' });
   C('open', 'Open file…', 'فتح ملف…', () => F.pickAndOpen(app), { icon: 'open', keys: MOD + 'O' });
@@ -454,9 +458,12 @@ function buildTop() {
     e.preventDefault();
     if (await app.prepareSwitch()) location.assign(brand.href);
   });
+  const search = el('button', { class: 'btn quiet icon cmd-btn', type: 'button', 'aria-label': cmdLabel(cmds.get('palette')),
+    onclick: () => go('palette'), html: icon('search') });
+  bindTip(search, cmdLabel(cmds.get('palette')), MOD + 'Shift+P');
   const more = el('button', { class: 'btn icon quiet compact-menu', type: 'button', 'aria-label': t('More options', 'خيارات إضافية'), 'aria-haspopup': 'menu', html: icon('more'),
-    onclick: e => showMenu(e.currentTarget, [it('find'), it('pageSetup'), it('docInfo'), { sep: true }, { label: t('Light or dark', 'فاتح أو داكن'), icon: getTheme() === 'dark' ? 'sun' : 'moon', run: toggleTheme }, { label: isAr() ? 'English' : 'العربية', icon: 'lang', run: toggleLang }, { sep: true }, it('home')], { align: 'end' }) });
-  top.append(brand, toolLabel, docNameInput, saveStateEl, el('span', { class: 'grow' }), themeBtn, langBtn, more, dl);
+    onclick: e => showMenu(e.currentTarget, [it('palette'), it('find'), it('pageSetup'), it('docInfo'), { sep: true }, { label: t('Light or dark', 'فاتح أو داكن'), icon: getTheme() === 'dark' ? 'sun' : 'moon', run: toggleTheme }, { label: isAr() ? 'English' : 'العربية', icon: 'lang', run: toggleLang }, { sep: true }, it('home')], { align: 'end' }) });
+  top.append(brand, toolLabel, docNameInput, saveStateEl, el('span', { class: 'grow' }), search, themeBtn, langBtn, more, dl);
   attachSwitcher(toolLabel, 'midad');
   updateSaveState();
 }
@@ -488,27 +495,8 @@ function menuDefs() {
     ]],
     [t('Table', 'جدول'), () => [c('table'), { sep: true }, c('t-rowAbove'), c('t-rowBelow'), c('t-colBefore'), c('t-colAfter'), { sep: true }, c('t-delRow'), c('t-delCol'), c('t-delTable'), { sep: true }, c('t-merge'), c('t-split'), subI('vMid', t('Cell alignment', 'محاذاة الخلية'), ['t-vtop', 't-vmiddle', 't-vbottom'].map(id => ({ ...it(id), icon: undefined, checked: !!cmds.get(id).active() }))), { sep: true }, c('t-header'), c('t-borders'), c('t-equalize'), c('t-shade'), c('t-rtl'), c('t-ltr')]],
     [t('Tools', 'أدوات'), () => [c('stats'), c('digitsAr'), c('digitsWest')]],
-    [t('Help', 'مساعدة'), () => [c('shortcuts'), c('about')]],
+    [t('Help', 'مساعدة'), () => [c('palette'), c('shortcuts'), c('about')]],
   ];
-}
-function buildMenubar() {
-  const bar = dom.menubar; bar.replaceChildren(); bar.setAttribute('role', 'menubar');
-  const defs = menuDefs(); let openIdx = -1;
-  defs.forEach(([label, items], i) => {
-    const b = el('button', { class: 'mb', type: 'button', role: 'menuitem', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: () => open(b, i), onmouseenter: () => { if (openIdx >= 0 && openIdx !== i) open(b, i); } }, label);
-    bar.append(b);
-  });
-  function open(b, i) {
-    openIdx = i;
-    showMenu(b, menuDefs()[i][1](), { focus: true, iconSpace: true, onClose: () => { b.setAttribute('aria-expanded', 'false'); if (openIdx === i) openIdx = -1; } });
-    [...bar.children].forEach((x, j) => x.setAttribute('aria-expanded', String(j === i)));
-  }
-  bar.onkeydown = e => {
-    const bs = [...bar.children], i = bs.indexOf(document.activeElement);
-    if (i < 0) return;
-    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); bs[(i + ((e.key === 'ArrowRight') === !isAr() ? 1 : -1) + bs.length) % bs.length].focus(); }
-  };
-  document.addEventListener('pointerdown', () => { setTimeout(() => { if (!document.querySelector('.pop.menu')) openIdx = -1; }, 0); }, { capture: true, signal: chromeEvents.signal });
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------
@@ -617,10 +605,21 @@ function outlineMenu() {
   const items = heads.length ? heads.map(h => {
     const lvl = h.tagName === 'H2' ? 1 : h.tagName === 'H3' ? 2 : 0;
     const text = h.textContent.replace(/\s+/g, ' ').trim() || t('(empty heading)', '(عنوان فارغ)');
-    return { label: ' '.repeat(0) + text.slice(0, 60), node: undefined, indent: lvl, run: () => { h.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); ed.focus(); const r = document.createRange(); r.selectNodeContents(h); r.collapse(true); const s = getSelection(); s.removeAllRanges(); s.addRange(r); } };
+    return { label: text, indent: lvl, run: () => { h.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); ed.focus(); const r = document.createRange(); r.selectNodeContents(h); r.collapse(true); const s = getSelection(); s.removeAllRanges(); s.addRange(r); } };
   }) : [{ label: t('No headings yet. Use Paragraph style to add some.', 'لا عناوين بعد. استخدم نمط الفقرة لإضافتها.'), disabled: true }];
   const anchor = dom.menubar.children[2] || dom.menubar;
-  showMenu(anchor, items.map(i => i.indent ? { ...i, label: '\u2003'.repeat(i.indent) + i.label } : i), { focus: true });
+  const menu = showMenu(anchor, items, { focus: true, class: 'outline-menu' });
+  const top = dom.canvas.getBoundingClientRect().top + 24;
+  const current = heads.findLastIndex(h => h.getBoundingClientRect().top <= top);
+  menu.el.querySelectorAll('.mi').forEach((row, i) => {
+    row.style.setProperty('--depth', items[i].indent || 0);
+    row.querySelector('.grow').dir = 'auto';
+    if (i === current) {
+      row.classList.add('current');
+      row.setAttribute('aria-current', 'location');
+      row.focus();
+    }
+  });
 }
 // The strip that replaces the toolbar while a header or footer is open.
 function buildHfBar() {
@@ -665,7 +664,7 @@ function buildPicBar() {
   ed.pics.last = ''; ed.pics.update();
 }
 function dropBtn(labelFn, build, { cls = '', icn, width, tip } = {}) {
-  const b = el('button', { class: 'tb tb-drop ' + cls, type: 'button', 'aria-haspopup': 'menu', onclick: () => showMenu(b, build(), { focus: false, align: 'start' }) });
+  const b = el('button', { class: 'tb tb-drop ' + cls, type: 'button', 'aria-haspopup': 'menu', onclick: e => showMenu(b, build(), { focus: e.detail === 0, align: 'start' }) });
   if (width) b.style.minWidth = width + 'px';
   const txt = el('span', { class: 'tb-label' });
   if (icn) b.append(el('span', { html: icon(icn) }));
@@ -884,6 +883,13 @@ const KEYS = [
   ['f', 'find'], ['h', 'replace'], ['s', 'downloadDocx'], ['p', 'print'], ['o', 'open'], ['\\', 'clearFormat'], ['/', 'shortcuts'],
 ];
 document.addEventListener('keydown', e => {
+  if (document.querySelector('.veil')) return;
+  if (!e.isComposing && !e.defaultPrevented && (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.code === 'KeyP'
+      && inEditor() && !ed.hf.active && !e.target.closest('input,textarea,select')) {
+    e.preventDefault();
+    go('palette');
+    return;
+  }
   if (e.isComposing || e.defaultPrevented && e.key !== 'Escape') return;
   const mod = e.ctrlKey || e.metaKey;
   const text = e.target.closest && e.target.closest('input, textarea, select');
@@ -891,7 +897,6 @@ document.addEventListener('keydown', e => {
     if (e.altKey && e.shiftKey && e.code === 'KeyN') { e.preventDefault(); go('new'); }
     return;
   }
-  if (document.querySelector('.veil')) return;
   const view = inEditor();
   const k = e.key.toLowerCase();
   // zoom belongs to the page, not the whole app
@@ -916,14 +921,12 @@ document.addEventListener('keydown', e => {
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------
 // Language, theme, and the first screen
-let chromeEvents = new AbortController();
 function buildChrome() {
-  chromeEvents.abort(); chromeEvents = new AbortController();
   document.querySelector('.skip-link').textContent = t('Skip to the page', 'انتقل إلى الصفحة');
   document.querySelector('.drop-veil b').textContent = t('Drop a file to open it', 'أفلت ملفاً لفتحه');
   ed.page.setAttribute('aria-label', t('Document', 'المستند'));
   dom.canvas.setAttribute('aria-label', t('Document', 'المستند'));
-  buildTop(); buildMenubar(); buildToolbar(); buildPicBar(); buildHfBar(); buildStatus();
+  buildTop(); renderMenubar(dom.menubar, menuDefs); buildToolbar(); buildPicBar(); buildHfBar(); buildStatus();
   if (!dom.find.hidden || dom.find.firstChild) { const was = !dom.find.hidden; findState.q = $('findQ')?.value || ''; dom.find.replaceChildren(); buildFind(); dom.find.hidden = !was; if (was) dom.find._run(false); }
   setTitle(); hydrate();
 }

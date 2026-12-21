@@ -20,9 +20,18 @@ const STR = {
   brand: ['Warraq', 'وَرَّاق'],
   skip: ['Skip to the tools', 'انتقل إلى الأدوات'],
   h1a: ['Office tools for', 'أدوات مكتبية'], h1b: ['Arabic & English.', 'للعربية والإنجليزية.'],
-  lede: ['Edit PDFs, spreadsheets and documents on your device. No account required.', 'حرّر ملفات PDF وجداول البيانات والمستندات على جهازك دون إنشاء حساب.'],
+  lede: ['Edit PDFs, documents, spreadsheets and slides on your device. No account required.', 'حرّر ملفات PDF والمستندات وجداول البيانات والعروض على جهازك دون إنشاء حساب.'],
   open: ['Open a file', 'فتح ملف'], drop: ['or drop it here', 'أو أفلت الملف هنا'],
   toolsH: ['Tools', 'الأدوات'],
+  recent: ['Recent files', 'الملفات الأخيرة'],
+  localFiles: ['Spreadsheets, documents and presentations saved in this browser.', 'جداول البيانات والمستندات والعروض المحفوظة في هذا المتصفح.'],
+  search: ['Search by file name or tool', 'ابحث باسم الملف أو الأداة'],
+  close: ['Close', 'إغلاق'],
+  loading: ['Looking for files…', 'جارٍ البحث عن الملفات…'],
+  empty: ['No files saved here yet.', 'لا توجد ملفات محفوظة هنا بعد.'],
+  noMatch: ['No matching files.', 'لا توجد ملفات مطابقة.'],
+  unavailable: ['Some local files may be unavailable. Check browser storage settings.', 'قد تتعذر قراءة بعض الملفات المحلية. تحقّق من إعدادات التخزين في المتصفح.'],
+  untitled: ['Untitled', 'بلا عنوان'],
 };
 const TOOLS = [
   { id: 'qalam', ar: 'قلم', en: 'Qalam', role: ['PDF editor', 'محرر PDF'], color: ['#BF3B24', '#F07456'], href: 'pdf/', desc: ['Edit text, fill forms, sign and rearrange pages.', 'حرّر النصوص، واملأ النماذج، ووقّع ورتّب الصفحات.'] },
@@ -66,6 +75,10 @@ function render() {
   $('#topMark').innerHTML = MARK;
   $('#themeBtn').innerHTML = svg(dark ? ICON.sun : ICON.moon); $('#themeBtn').setAttribute('aria-label', i ? 'فاتح أو داكن' : 'Light or dark');
   syncInstall();
+  $('#recentClose').setAttribute('aria-label', STR.close[i]);
+  $('#recentSearch').placeholder = STR.search[i];
+  $('#recentSearch').setAttribute('aria-label', STR.search[i]);
+  if ($('#recentDialog').open) renderRecent();
   const lb = $('#langBtn'); lb.textContent = i ? 'English' : 'العربية'; lb.lang = i ? 'en' : 'ar';
   $('#footNote').innerHTML = svg(ICON.lock, 16) + `<span>${i ? 'ملفاتك تبقى على هذا الجهاز.' : 'Your files stay on this device.'}</span>`;
   const row = $('#toolRow'); row.replaceChildren();
@@ -88,6 +101,73 @@ function render() {
 }
 $('#themeBtn').addEventListener('click', () => { theme = theme === 'dark' ? 'light' : 'dark'; set('qalam.theme', theme); document.documentElement.setAttribute('data-theme', theme); document.querySelector('meta[name=theme-color]').setAttribute('content', theme === 'dark' ? '#172226' : '#FBF8F1'); render(); });
 $('#langBtn').addEventListener('click', () => { lang = lang === 'ar' ? 'en' : 'ar'; set('qalam.lang', lang); document.documentElement.lang = lang; document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr'; render(); });
+// Read local summaries on demand. A closed or superseded dialog must not receive stale results.
+const recentDialog = $('#recentDialog'), recentSearch = $('#recentSearch');
+let recentFiles = null, partial = false, requestId = 0;
+const fold = value => value.normalize('NFD').replace(/[\p{M}ـ]/gu, '').toLowerCase();
+function filterRecent() {
+  const query = fold(recentSearch.value.trim());
+  const list = $('#recentFiles');
+  let matches = 0;
+  for (const row of list.children) {
+    row.hidden = !row.dataset.search.includes(query);
+    if (!row.hidden) matches++;
+  }
+  list.scrollTop = 0;
+  const state = !recentFiles ? 'loading' : partial ? 'unavailable' : !recentFiles.length ? 'empty' : !matches ? 'noMatch' : null;
+  $('#recentStatus').textContent = state ? STR[state][lang === 'ar' ? 1 : 0] : '';
+}
+function renderRecent() {
+  const i = lang === 'ar' ? 1 : 0;
+  const format = new Intl.DateTimeFormat(lang, { dateStyle: 'medium', timeStyle: 'short' });
+  const rows = [];
+  for (const { tool, name, updated, href } of recentFiles || []) {
+    const label = name || STR.untitled[i];
+    const row = document.createElement('li'), link = document.createElement('a');
+    row.dataset.search = fold(label + ' ' + tool.en + ' ' + tool.ar);
+    const img = document.createElement('img'), title = document.createElement('bdi'), meta = document.createElement('small');
+    img.src = 'icons/' + tool.id + '.svg';
+    img.alt = '';
+    title.textContent = label;
+    meta.textContent = tool[lang] + (updated ? ' · ' + format.format(updated) : '');
+    link.href = href;
+    link.append(img, title, meta);
+    row.append(link);
+    rows.push(row);
+  }
+  $('#recentFiles').replaceChildren(...rows);
+  $('#recentFiles').style.setProperty('--rows', Math.max(1, Math.min(rows.length, 6)));
+  filterRecent();
+}
+$('#recentBtn').onclick = async () => {
+  const id = ++requestId;
+  recentSearch.value = '';
+  recentFiles = null;
+  renderRecent();
+  recentDialog.showModal();
+  const results = await Promise.allSettled(TOOLS.filter(tool => tool.id !== 'qalam').map(async tool => {
+    const store = await import('../' + tool.href + 'js/store.js');
+    const deck = tool.id === 'minbar';
+    const files = await (deck ? store.listDecks : store.listDocs)({ strict: true });
+    return files.filter(f => typeof f.id === 'string' && /^[\w-]+$/.test(f.id)).map(f => ({
+      tool, name: typeof f.name === 'string' ? f.name : '',
+      updated: Number.isFinite(f.updated) && f.updated > 0 && f.updated <= 8.64e15 ? f.updated : 0,
+      href: tool.href + (deck ? '#/deck/' : '#/doc/') + f.id,
+    }));
+  }));
+  if (id !== requestId || !recentDialog.open) return;
+  partial = results.some(r => r.status === 'rejected');
+  recentFiles = results.flatMap(r => r.value || []).sort((a, b) => b.updated - a.updated);
+  renderRecent();
+};
+recentSearch.oninput = filterRecent;
+$('#recentClose').onclick = () => recentDialog.close();
+recentDialog.onclose = () => {
+  if (recentDialog.open) return;
+  recentFiles = null;
+  $('#recentFiles').replaceChildren();
+};
+addEventListener('pagehide', () => { if (recentDialog.open) recentDialog.close(); });
 attachSwitcher($('.brandline'), 'home');
 render();
 revealWhenFontsReady();
@@ -114,7 +194,9 @@ async function openFile(file) {
     $('#openError').textContent = lang === 'ar' ? 'افتح الملف من داخل الأداة مباشرة.' : 'Open the file directly from the editor.';
   }
 }
-$('#openFile').onclick = () => $('#picker').click();
+$('#dropArea').onclick = e => {
+  if (!$('#openFile').disabled && !e.target.closest('#picker, #openError')) $('#picker').click();
+};
 $('#picker').onchange = e => { openFile(e.target.files[0]); e.target.value = ''; };
 addEventListener('pageshow', () => { $('#openFile').disabled = false; });
 addEventListener('dragover', e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); $('#dropArea').classList.add('over'); } });

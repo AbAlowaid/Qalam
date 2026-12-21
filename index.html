@@ -16,13 +16,14 @@
       h.setAttribute('data-theme', theme); h.lang = lang; h.dir = lang === 'ar' ? 'rtl' : 'ltr';
       document.querySelector('meta[name=theme-color]').setAttribute('content', theme === 'dark' ? '#172226' : '#FBF8F1');
       // Start fetching the heading face for the saved language now, so the first screen is not drawn twice.
-      ['plexar-400', 'plexar-500', lang === 'ar' ? 'amiri-400' : 'tinos-400'].forEach(function (n) { var l = document.createElement('link'); l.rel = 'preload'; l.as = 'font'; l.type = 'font/ttf'; l.crossOrigin = ''; l.href = 'fonts/' + n + '.ttf'; document.head.appendChild(l); });
+      ['plexar-400', 'plexar-500', ...(lang === 'ar' ? ['amiri-400'] : ['tinos-400', 'tinos-400i'])].forEach(function (n) { var l = document.createElement('link'); l.rel = 'preload'; l.as = 'font'; l.type = 'font/ttf'; l.crossOrigin = ''; l.href = 'fonts/' + n + '.ttf'; document.head.appendChild(l); });
     })();
   </script>
   <meta name="description" content="Warraq (وَرَّاق) is a set of editors for PDF files, spreadsheets and office files, built for Arabic and English. Files stay on your device.">
   <meta name="color-scheme" content="light dark">
   <link rel="preload" as="font" href="fonts/plexar-600.ttf" type="font/ttf" crossorigin>
   <link rel="preload" as="image" href="assets/alula-card.webp">
+  <link rel="modulepreload" href="js/platform.js">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/warraq.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -50,7 +51,7 @@
   <main>
     <section class="intro">
       <div><h1 class="hero-h"><span data-i="h1a">Office tools for</span> <em data-i="h1b">Arabic &amp; English.</em></h1>
-      <p data-i="lede">Edit PDFs, spreadsheets and documents on your device.</p></div>
+      <p data-i="lede">Edit PDFs, documents, spreadsheets and slides on your device. No account required.</p></div>
       <div id="dropArea"><button class="btn primary big" id="openFile" type="button"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M10 13V2m-4 4 4-4 4 4M3 12v5h14v-5"/></svg><span data-i="open">Open a file</span></button>
         <span data-i="drop"></span><small dir="ltr">PDF · DOCX · PPTX · XLSX · CSV · TSV</small>
         <input hidden type="file" id="picker" accept=".pdf,.docx,.pptx,.ppsx,.potx,.xlsx,.xlsm,.ods,.csv,.tsv,.daftar.json,.txt,.png,.jpg,.jpeg,.webp">
@@ -59,7 +60,13 @@
     </section>
 
     <section class="tools" id="tools" aria-labelledby="toolsH">
-      <h2 id="toolsH" data-i="toolsH">Tools</h2>
+      <div class="tools-heading">
+        <h2 id="toolsH" data-i="toolsH">Tools</h2>
+        <button type="button" class="btn quiet" id="recentBtn" aria-haspopup="dialog" aria-controls="recentDialog">
+          <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4v5h5M2.5 8a7.5 7.5 0 1 1 1 6M10 6v4l3 2"/></svg>
+          <span data-i="recent">Recent files</span>
+        </button>
+      </div>
       <ul class="cards" id="toolRow"></ul>
     </section>
 
@@ -69,5 +76,17 @@
     <p class="note-line" id="footNote"></p>
   </footer>
 </div>
+<dialog id="recentDialog" aria-labelledby="recentTitle">
+  <header>
+    <h2 id="recentTitle" data-i="recent">Recent files</h2>
+    <button type="button" class="btn quiet icon" id="recentClose">
+      <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l12 12M16 4 4 16"/></svg>
+    </button>
+  </header>
+  <p data-i="localFiles"></p>
+  <input class="input" id="recentSearch" type="search" dir="auto" autocomplete="off" aria-controls="recentFiles" autofocus>
+  <p id="recentStatus" role="status"></p>
+  <ul id="recentFiles"></ul>
+</dialog>
 </body>
 </html>

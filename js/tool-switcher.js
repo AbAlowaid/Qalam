@@ -29,7 +29,7 @@ function label() {
   button.setAttribute('aria-label', button.title);
   panel.setAttribute('aria-label', button.title);
 }
-function open() {
+function open(last = false) {
   const ar = arabic();
   const editing = !!document.querySelector('#app[data-state="ready"], #app[data-view="editor"]');
   panel.replaceChildren();
@@ -76,15 +76,25 @@ function open() {
   const rect = button.getBoundingClientRect();
   panel.style.top = rect.bottom + 5 + 'px';
   panel.style.left = Math.max(8, Math.min(innerWidth - panel.offsetWidth - 8, ar ? rect.right - panel.offsetWidth : rect.left)) + 'px';
-  panel.querySelector('a').focus({ preventScroll: true });
+  panel.scrollTop = 0;
+  const links = panel.querySelectorAll('a');
+  links[last ? links.length - 1 : 0].focus();
 }
 button.onclick = () => panel.hidden ? open() : close();
+button.onkeydown = e => {
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  e.preventDefault();
+  e.stopPropagation();
+  open(e.key === 'ArrowUp');
+};
 panel.onkeydown = e => {
-  if (['ArrowDown', 'ArrowUp', 'Escape'].includes(e.key)) {
+  if (['ArrowDown', 'ArrowUp', 'Home', 'End', 'Escape'].includes(e.key)) {
     e.stopPropagation();
     e.preventDefault();
     if (e.key === 'Escape') { close(); button.focus(); return; }
     const links = [...panel.querySelectorAll('a')];
+    if (e.key === 'Home') return links[0].focus();
+    if (e.key === 'End') return links.at(-1).focus();
     links[(links.indexOf(document.activeElement) + (e.key === 'ArrowDown' ? 1 : -1) + links.length) % links.length].focus();
   }
 };

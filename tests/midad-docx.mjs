@@ -170,7 +170,8 @@ d.save(sys.argv[1])`, gen]);
   assert.equal((await importBytes('bad.docx', badXml)).ok, false);
   const entity = await page.evaluate(async () => { const z = new JSZip(); z.file('word/document.xml', '<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;">]><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>&b;&b;&b;</w:t></w:r></w:p></w:body></w:document>'); return Array.from(await z.generateAsync({ type: 'uint8array' })); });
   const ent = await importBytes('entity.docx', entity);
-  assert(!ent.ok || !/&[ab];/.test(ent.html || ''), 'entity tricks are not expanded');
+  assert.equal(ent.ok, false, 'XML with a DTD is refused before parsing');
+  assert.equal(await page.evaluate(() => midad.meta.id), before, 'refusing XML preserves the active document');
   // a package that claims to hold far more than it should is refused before it is inflated
   const bomb = await page.evaluate(async () => {
     const z = new JSZip(); z.file('word/document.xml', '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' + '<w:p><w:r><w:t>x</w:t></w:r></w:p>'.repeat(10) + '</w:body></w:document>');
