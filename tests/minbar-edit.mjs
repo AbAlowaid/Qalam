@@ -204,6 +204,29 @@ try {
     await ctx.close();
   }
 
+  // A shape's SVG path can receive the pointer inside the nested slide preview.
+  for (const touch of [false, true]) {
+    const { ctx, page } = await open(touch ? { touch, lang: 'ar', theme: 'dark' } : {});
+    const id = await page.evaluate(() => {
+      const ed = minbar.ed;
+      ed.addSlide('blank');
+      const shape = ed.insertShape('rect');
+      const [w, h] = ed.deck.size;
+      ed.patch([shape.id], o => Object.assign(o, { x: 0, y: 0, w, h }));
+      ed.goSlide(0);
+      return shape.id;
+    });
+    const frame = page.locator('.film-list > li:nth-child(2) .tframe');
+    await frame.locator('svg path').first().waitFor();
+    if (touch) await frame.tap();
+    else await frame.click();
+    assert.equal(await page.evaluate(() => minbar.ed.cur), 1, 'one press selects a shape-covered slide');
+    assert(await page.evaluate(id => !!minbar.stage.elOf(id), id), 'the canvas updates on the first press');
+    assert.equal(await page.locator('.film-list > li.current').getAttribute('data-i'), '1');
+    await ctx.close();
+  }
+  console.log('PASS shape-covered slide selection with mouse and touch');
+
   // ---- slide panel: reorder, duplicate, delete, layouts, notes ----------------------------------------------------------------
   {
     const { ctx, page } = await open();

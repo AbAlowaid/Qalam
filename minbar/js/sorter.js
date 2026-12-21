@@ -59,7 +59,10 @@ export class Filmstrip {
       c.li.dataset.id = s.id; c.li.dataset.i = String(i);
       return c;
     });
-    this.list.replaceChildren(...items.map(c => c.li));
+    // Keep focus and pointer targets intact when a pending thumbnail refresh runs.
+    if (this.list.children.length !== items.length || items.some((c, i) => this.list.children[i] !== c.li)) {
+      this.list.replaceChildren(...items.map(c => c.li));
+    }
     this.measure();
     for (const c of items) if (c.fit) { c.fit(); c.fit = null; }
     this.sync();
@@ -75,7 +78,15 @@ export class Filmstrip {
     const cur = this.list.children[ed.cur];
     if (cur) { const r = cur.getBoundingClientRect(), h = this.host.getBoundingClientRect(); if (r.top < h.top || r.bottom > h.bottom) cur.scrollIntoView({ block: 'nearest', behavior: reduced() ? 'instant' : 'smooth' }); }
   }
-  indexOf(target) { const li = target.closest && target.closest('.thumb'); return li ? +li.dataset.i : -1; }
+  indexOf(target) {
+    // The slide inside the list item also has class "thumb", but only the item owns the index.
+    const li = target.closest?.('li.thumb[data-i]');
+    if (li?.parentElement !== this.list) return -1;
+    const i = Number(li.dataset.i);
+    if (this.ed.deck.slides[i]?.id === li.dataset.id) return i;
+    // The deck may already have changed order during the deferred refresh.
+    return this.ed.deck.slides.findIndex(slide => slide.id === li.dataset.id);
+  }
   bind() {
     const L = this.list, ed = this.ed;
     L.addEventListener('pointerdown', e => {
@@ -85,7 +96,6 @@ export class Filmstrip {
       if (e.shiftKey) { const a = Math.min(this.anchor, i), b = Math.max(this.anchor, i); ed.selectSlides(Array.from({ length: b - a + 1 }, (_, n) => a + n), i); }
       else if (mod) { const s = new Set(ed.slides); if (s.has(i) && s.size > 1) s.delete(i); else s.add(i); this.anchor = i; ed.selectSlides([...s], i); }
       else { if (!ed.slides.includes(i)) ed.goSlide(i); else if (i !== ed.cur) ed.selectSlides(ed.slides, i); this.anchor = i; }
-      this.sync();
       if (e.pointerType === 'touch') { this.drag = { i, x: e.clientX, y: e.clientY, id: e.pointerId, pending: true, touch: true, timer: setTimeout(() => this.beginDrag(), 380) }; }
       else this.drag = { i, x: e.clientX, y: e.clientY, id: e.pointerId, pending: true };
     });
