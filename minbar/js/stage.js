@@ -102,7 +102,7 @@ export class Stage {
     const objs = this.ed.selected;
     // a selected object takes the finger for dragging; the others leave it to scrolling
     if (this.slideEl) { const ids = new Set(objs.map(o => o.id)); for (const n of this.slideEl.querySelectorAll('.ob')) n.classList.toggle('picked', ids.has(n.dataset.id)); }
-    if (!objs.length || this.g && this.g.kind === 'marquee' && false) { this.placeBar(); return; }
+    if (!objs.length || this.g?.kind === 'marquee') { this.placeBar(); return; }
     const editing = !!this.edit;
     const single = objs.length === 1 ? objs[0] : null;
     if (single && single.k === 'line') {
@@ -376,8 +376,16 @@ export class Stage {
     const h = this.host;
     h.addEventListener('pointerdown', e => this.down(e));
     h.addEventListener('pointermove', e => this.move(e));
-    h.addEventListener('pointerup', e => this.up(e));
-    h.addEventListener('pointercancel', e => this.up(e, true));
+    // Native text selection can finish outside the canvas without pointer capture.
+    window.addEventListener('pointerup', e => this.up(e), true);
+    window.addEventListener('pointercancel', e => this.up(e, true), true);
+    h.addEventListener('lostpointercapture', e => {
+      if (e.target === h && this.g?.id === e.pointerId) this.up(e, true);
+    });
+    window.addEventListener('blur', () => {
+      this.pointers.clear();
+      this.cancelGesture();
+    });
     h.addEventListener('dblclick', e => this.dbl(e));
     h.addEventListener('contextmenu', e => this.context(e));
     h.addEventListener('wheel', e => {
@@ -394,12 +402,12 @@ export class Stage {
   }
   objAt(e) { const t = e.target.closest && e.target.closest('.ob'); return t ? this.ed.obj(t.dataset.id) : null; }
   down(e) {
-    if (e.button > 0) return;
+    if (e.button !== 0 || e.target.closest?.('.obj-bar')) return;
+    if (this.g?.id === e.pointerId) this.cancelGesture();
     this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (e.pointerType === 'touch' && this.pointers.size === 2) { this.startPinch(); return; }
     if (this.pointers.size > 1) return;
     const t = e.target;
-    if (t.closest && t.closest('.obj-bar')) return;
     const ed = this.ed;
     // a click outside the text being typed ends editing
     if (this.edit) {
@@ -416,6 +424,11 @@ export class Stage {
     const additive = e.shiftKey || e.ctrlKey || e.metaKey;
     const was = ed.sel.includes(o.id);
     if (o.lock) { if (!additive) ed.select([]); return; }
+    if (e.pointerType === 'touch' && !was && !additive) {
+      // Leave an unselected object available for scrolling and pinch zoom.
+      this.g = { kind: 'tap', id: e.pointerId, x0: e.clientX, y0: e.clientY, objId: o.id };
+      return;
+    }
     // tables resize by their inner borders when they are already selected
     if (o.k === 'table' && was && ed.sel.length === 1 && this.startTableDrag(e, o)) return;
     if (additive) { ed.select(was ? ed.sel.filter(id => id !== o.id) : [...ed.sel, o.id]); if (was) return; }
@@ -465,7 +478,6 @@ export class Stage {
     const additive = e.shiftKey || e.ctrlKey || e.metaKey;
     const [x, y] = this.toSlide(e.clientX, e.clientY);
     this.g = { kind: 'marquee', id: e.pointerId, x0: x, y0: y, cx0: e.clientX, cy0: e.clientY, base: additive ? [...this.ed.sel] : [], moved: false, box: null };
-    if (!additive && this.ed.sel.length) this.ed.select([]);
   }
   startHandle(e, key) {
     this.capture(e);
@@ -488,6 +500,10 @@ export class Stage {
     return false;
   }
   move(e) {
+    if (e.pointerType !== 'touch' && !(e.buttons & 1) && this.pointers.has(e.pointerId)) {
+      this.up(e, true);
+      return;
+    }
     if (this.pointers.has(e.pointerId)) this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const g = this.g;
     if (!g) { this.hover(e); return; }
@@ -496,6 +512,10 @@ export class Stage {
       return;
     }
     if (g.id !== e.pointerId) return;
+    if (g.kind === 'tap') {
+      if (Math.hypot(e.clientX - g.x0, e.clientY - g.y0) > 10) g.moved = true;
+      return;
+    }
     g.last = e;
     if (!g.pending) { g.pending = true; requestAnimationFrame(() => { g.pending = false; if (this.g === g && g.last) this.apply2(g, g.last); }); }
   }
@@ -628,14 +648,12 @@ export class Stage {
   }
   doMarquee(g, e) {
     if (!g.moved && Math.hypot(e.clientX - g.cx0, e.clientY - g.cy0) < 4) return;
-    g.moved = true;
+    if (!g.moved) { g.moved = true; this.drawSelection(); }
     const [x, y] = this.toSlide(e.clientX, e.clientY);
     const x1 = Math.min(g.x0, x), y1 = Math.min(g.y0, y), x2 = Math.max(g.x0, x), y2 = Math.max(g.y0, y);
-    if (!g.box) g.box = div('marq', this.overlay);
+    if (!g.box?.isConnected) g.box = div('marq', this.overlay);
     Object.assign(g.box.style, { left: x1 + 'px', top: y1 + 'px', width: x2 - x1 + 'px', height: y2 - y1 + 'px' });
-    const hit = this.ed.slide.objs.filter(o => { if (o.lock) return false; const b = this.ed.boxOf(o); return b.x < x2 && b.x + b.w > x1 && b.y < y2 && b.y + b.h > y1; }).map(o => o.id);
-    const next = [...new Set([...g.base, ...hit])];
-    if (next.join() !== this.ed.sel.join()) { const box = g.box; this.ed.sel = next; this.ed.emit('selection'); g.box = box; if (!box.isConnected) this.overlay.append(box); }
+    g.rect = { x1, y1, x2, y2 };
   }
   doTable(g, e) {
     const o = this.ed.obj(g.oid); if (!o) return;
@@ -652,19 +670,37 @@ export class Stage {
     if (!g) return;
     if (g.kind === 'pinch') { if (this.pointers.size < 2) this.g = null; return; }
     if (g.id !== e.pointerId) return;
-    if (g.last && !cancelled) { this.apply2(g, g.last); }
+    if (cancelled) { this.cancelGesture(); return; }
+    if (g.kind === 'tap') {
+      this.g = null;
+      if (g.moved || !this.ed.obj(g.objId) || Math.hypot(e.clientX - g.x0, e.clientY - g.y0) > 10) return;
+      this.ed.select([g.objId]);
+    }
+    if (g.kind === 'marquee') this.doMarquee(g, e);
+    else if (g.last) this.apply2(g, g.last);
     this.g = null;
     try { this.host.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
     this.clearGuides();
     const ed = this.ed;
-    if (cancelled) { this.revert(g); return; }
-    if (g.kind === 'marquee') { if (g.box) g.box.remove(); this.drawSelection(); return; }
+    if (g.kind === 'marquee') {
+      const ids = [...g.base];
+      if (g.rect) {
+        const { x1, y1, x2, y2 } = g.rect;
+        for (const o of ed.slide.objs) {
+          if (o.lock) continue;
+          const b = ed.boxOf(o);
+          if (b.x >= x1 && b.x + b.w <= x2 && b.y >= y1 && b.y + b.h <= y2) ids.push(o.id);
+        }
+      }
+      ed.select(ids, { keep: true });
+      return;
+    }
     if (g.moved) {
       ed.touch(true);
       ed.emit('render');
       return;
     }
-    if (g.kind === 'move') {
+    if (g.kind === 'move' || g.kind === 'tap') {
       // a plain click on one of several selected objects narrows to it; a click on an empty placeholder starts typing
       const o = ed.obj(g.objId);
       if (g.click) ed.select([g.objId]);
@@ -681,6 +717,15 @@ export class Stage {
     else if (g.kind === 'row') { const o = ed.obj(g.oid); if (o) { o.rh = g.h0; o.h = o.rh.reduce((a, b) => a + b, 0); } }
     this.ed.emit('render');
   }
-  cancelGesture() { const g = this.g; if (!g) return false; this.g = null; this.clearGuides(); if (g.box) g.box.remove(); if (g.moved) this.revert(g); else this.drawSelection(); return true; }
+  cancelGesture() {
+    const g = this.g;
+    if (!g) return false;
+    this.g = null;
+    if (g.id != null && this.host.hasPointerCapture(g.id)) this.host.releasePointerCapture(g.id);
+    this.clearGuides();
+    if (g.moved && g.kind !== 'marquee' && g.kind !== 'tap') this.revert(g);
+    else this.drawSelection();
+    return true;
+  }
   get busy() { return !!this.g || !!this.edit; }
 }

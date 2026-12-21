@@ -29,6 +29,48 @@ const addBox = (page, x, y, w, h, text = '') => page.evaluate(([x, y, w, h, text
 const drag = async (page, from, to, steps = 8) => { await page.mouse.move(from.x, from.y); await page.mouse.down(); await page.mouse.move(to.x, to.y, { steps }); await page.mouse.up(); };
 
 try {
+  // A selection rectangle is a preview until release. A lost pointer must never follow the mouse.
+  {
+    const { ctx, page } = await open();
+    await page.evaluate(() => minbar.ed.addSlide('blank'));
+    const a = await addBox(page, 130, 130, 150, 80, 'First');
+    const b = await addBox(page, 360, 130, 150, 80, 'Second');
+    const one = await rectOf(page, a), two = await rectOf(page, b);
+    const selection = () => page.evaluate(() => minbar.ed.sel);
+    const start = async () => {
+      await page.mouse.move(one.x - 20, one.y - 20);
+      await page.mouse.down();
+      await page.mouse.move(two.cx, two.y + two.h + 20, { steps: 5 });
+    };
+    await start();
+    assert.deepEqual(await selection(), [], 'dragging across objects does not select them');
+    await page.mouse.up();
+    assert.deepEqual(await selection(), [a], 'only fully enclosed objects are selected');
+    await start();
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    assert.deepEqual(await selection(), [a], 'Escape preserves the previous selection');
+    await start();
+    await page.evaluate(() => {
+      const s = minbar.stage;
+      s.host.releasePointerCapture(s.g.id);
+    });
+    await page.mouse.move(two.cx, two.cy);
+    await page.mouse.up();
+    await page.mouse.move(one.cx, one.cy);
+    assert.deepEqual(await selection(), [a]);
+    assert(await page.evaluate(() => !minbar.stage.g && !document.querySelector('.marq')));
+    await page.mouse.move(one.cx, one.cy);
+    await page.mouse.down();
+    await page.mouse.move(one.cx + 40, one.cy + 30, { steps: 5 });
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await page.mouse.up();
+    assert.equal((await rectOf(page, a)).x, one.x, 'losing focus rolls back a drag');
+    await page.mouse.click(two.cx, two.cy);
+    assert.deepEqual(await selection(), [b], 'the next click works immediately');
+    await ctx.close();
+    console.log('PASS selection preview, interrupted drags and passive hover');
+  }
   // ---- select, move, resize, rotate: each a single undo step ----------------------------------------------------------
   {
     const { ctx, page } = await open();
@@ -218,7 +260,17 @@ try {
     });
     const frame = page.locator('.film-list > li:nth-child(2) .tframe');
     await frame.locator('svg path').first().waitFor();
-    if (touch) await frame.tap();
+    if (touch) {
+      const cdp = await ctx.newCDPSession(page);
+      const r = await frame.boundingBox();
+      const swipe = (type, dy) => cdp.send('Input.dispatchTouchEvent', { type,
+        touchPoints: dy == null ? [] : [{ x: r.x + r.width / 2, y: r.y + r.height / 2 + dy }] });
+      await swipe('touchStart', 0);
+      await swipe('touchMove', -45);
+      await swipe('touchEnd');
+      assert.equal(await page.evaluate(() => minbar.ed.cur), 0, 'a swipe does not switch slides');
+      await frame.tap();
+    }
     else await frame.click();
     assert.equal(await page.evaluate(() => minbar.ed.cur), 1, 'one press selects a shape-covered slide');
     assert(await page.evaluate(id => !!minbar.stage.elOf(id), id), 'the canvas updates on the first press');
@@ -235,6 +287,11 @@ try {
     const order = () => page.evaluate(async () => { const M = await import('/minbar/js/model.js'); return minbar.ed.deck.slides.map(s => M.textOf(s.objs[0].tx)); });
     // drag the third thumbnail above the first
     const [t1, , t3] = await page.$$eval('.film-list > .thumb', n => n.map(x => { const r = x.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, top: r.y }; }));
+    await page.mouse.move(t3.x, t3.y); await page.mouse.down();
+    await page.mouse.move(t1.x, t1.top + 4, { steps: 6 });
+    await page.keyboard.press('Escape'); await page.mouse.up();
+    assert.deepEqual(await order(), ['One', 'Two', 'Three'], 'Escape cancels a thumbnail drag');
+    assert.equal(await page.locator('.film-ghost,.film-drop').count(), 0);
     await page.mouse.move(t3.x, t3.y); await page.mouse.down(); await page.mouse.move(t3.x, t3.y - 30, { steps: 4 }); await page.mouse.move(t1.x, t1.top + 4, { steps: 8 }); await page.mouse.up();
     assert.deepEqual(await order(), ['Three', 'One', 'Two'], 'dragging a thumbnail reorders the slides');
     await page.evaluate(() => minbar.ed.undo());
@@ -391,6 +448,12 @@ try {
     // a finger drags the selected object, one undo step; two fingers zoom the slide and not the page
     const cdp = await ctx.newCDPSession(page);
     const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map((p, i) => ({ x: p.x, y: p.y, id: i + 1 })) });
+    await page.evaluate(() => minbar.ed.select([]));
+    await touch('touchStart', [{ x: c.cx, y: c.cy }]);
+    await touch('touchMove', [{ x: c.cx, y: c.cy + 60 }]);
+    await touch('touchEnd', []);
+    assert.deepEqual(await page.evaluate(() => minbar.ed.sel), [], 'a swipe over text does not select it');
+    await page.touchscreen.tap(c.cx, c.cy);
     const o0 = (await objs(page)).find(x => x.id === id);
     const c2 = await rectOf(page, id), z = await page.evaluate(() => minbar.stage.zoom);
     await touch('touchStart', [{ x: c2.cx, y: c2.cy }]);

@@ -89,26 +89,58 @@ export class Filmstrip {
   }
   bind() {
     const L = this.list, ed = this.ed;
+    const finish = cancelled => {
+      const d = this.drag;
+      if (!d) return;
+      clearTimeout(d.timer);
+      this.drag = null;
+      if (!d.pending) this.endDrag(d, cancelled);
+      else if (!cancelled && d.touch) {
+        const i = this.indexOf(d.item);
+        if (i >= 0) { this.anchor = i; ed.goSlide(i); }
+      }
+    };
     L.addEventListener('pointerdown', e => {
-      if (e.button > 0) return;
+      finish(true);
+      if (e.button !== 0 || !e.isPrimary) return;
       const i = this.indexOf(e.target); if (i < 0) return;
+      const d = this.drag = { i, item: e.target.closest('li.thumb'), x: e.clientX, y: e.clientY, id: e.pointerId, pending: true };
+      if (e.pointerType === 'touch') {
+        // A swipe scrolls the list without changing the current slide.
+        d.touch = true;
+        d.timer = setTimeout(() => {
+          if (this.indexOf(d.item) !== i) { finish(true); return; }
+          if (!ed.slides.includes(i)) ed.goSlide(i);
+          this.beginDrag();
+        }, 380);
+        return;
+      }
       const mod = e.ctrlKey || e.metaKey;
       if (e.shiftKey) { const a = Math.min(this.anchor, i), b = Math.max(this.anchor, i); ed.selectSlides(Array.from({ length: b - a + 1 }, (_, n) => a + n), i); }
       else if (mod) { const s = new Set(ed.slides); if (s.has(i) && s.size > 1) s.delete(i); else s.add(i); this.anchor = i; ed.selectSlides([...s], i); }
       else { if (!ed.slides.includes(i)) ed.goSlide(i); else if (i !== ed.cur) ed.selectSlides(ed.slides, i); this.anchor = i; }
-      if (e.pointerType === 'touch') { this.drag = { i, x: e.clientX, y: e.clientY, id: e.pointerId, pending: true, touch: true, timer: setTimeout(() => this.beginDrag(), 380) }; }
-      else this.drag = { i, x: e.clientX, y: e.clientY, id: e.pointerId, pending: true };
     });
     addEventListener('pointermove', e => {
       const d = this.drag; if (!d || d.id !== e.pointerId) return;
+      if (!d.touch && !(e.buttons & 1)) { finish(true); return; }
       if (d.pending) {
-        if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > (d.touch ? 12 : 5)) { if (d.touch) { clearTimeout(d.timer); this.drag = null; } else this.beginDrag(); }
+        if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > (d.touch ? 12 : 5)) {
+          if (d.touch) finish(true);
+          else this.beginDrag();
+        }
         return;
       }
       this.dragMove(e);
     });
-    const up = e => { const d = this.drag; if (!d || d.id !== e.pointerId) return; clearTimeout(d.timer); this.drag = null; if (!d.pending) this.endDrag(d, e.type === 'pointercancel'); };
+    const up = e => { if (this.drag?.id === e.pointerId) finish(e.type === 'pointercancel'); };
     addEventListener('pointerup', up); addEventListener('pointercancel', up);
+    addEventListener('blur', () => finish(true));
+    addEventListener('keydown', e => {
+      if (e.key !== 'Escape' || !this.drag) return;
+      e.preventDefault();
+      e.stopPropagation();
+      finish(true);
+    }, true);
     L.addEventListener('contextmenu', e => { const i = this.indexOf(e.target); if (i < 0) return; e.preventDefault(); if (!ed.slides.includes(i)) ed.goSlide(i); this.sync(); this.onMenu && this.onMenu(e, i); });
     L.addEventListener('keydown', e => this.key(e));
     L.addEventListener('dblclick', () => ed.emit('focusstage'));
@@ -117,7 +149,7 @@ export class Filmstrip {
   beginDrag() {
     const d = this.drag; if (!d) return;
     d.pending = false;
-    const li = this.list.children[d.i];
+    const li = d.item;
     d.ghost = el('div', { class: 'film-ghost', 'aria-hidden': 'true', text: String(this.ed.slides.length > 1 ? this.ed.slides.length : d.i + 1) });
     d.line = el('div', { class: 'film-drop', 'aria-hidden': 'true' });
     document.body.append(d.ghost); this.host.append(d.line);
@@ -141,8 +173,8 @@ export class Filmstrip {
   endDrag(d, cancelled) {
     d.ghost && d.ghost.remove(); d.line && d.line.remove();
     this.host.classList.remove('dragging');
-    const li = this.list.children[d.i]; if (li) li.classList.remove('dragging');
-    if (cancelled || d.to == null) return;
+    d.item.classList.remove('dragging');
+    if (cancelled || d.to == null || this.indexOf(d.item) !== d.i) return;
     const ed = this.ed, moving = ed.slides.includes(d.i) ? [...ed.slides] : [d.i];
     // the drop position counts slides that stay in place before it
     const before = moving.filter(i => i < d.to).length;
