@@ -1,7 +1,8 @@
 // Drawing a slide as DOM. The same function makes the editing stage, the thumbnails, the presentation and the print pages,
 // so what you edit is what you present. A slide is always laid out left to right in physical coordinates; the text inside
 // it carries its own direction.
-import { resolveColor, fontStack, SHAPES, shapePath, paraDir, hasText, PH_HINT, phHintKind, isText } from './model.js';
+import { resolveColor, fontStack, SHAPES, shapePath, paraDir, hasText, PH_HINT, phHintKind, isText, tableCellFill, tableCellStyle, TABLE_INSETS } from './model.js';
+import { renderChartData } from '../../sheets/js/chart-render.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 let seq = 0;
@@ -121,6 +122,22 @@ function shapeSvg(o, deck) {
   const path = svgEl('path', { d: shapePath(id, o.w, o.h, o.adj) });
   if (SHAPES[id] && SHAPES[id].evenodd) path.setAttribute('fill-rule', 'evenodd');
   path.setAttribute('fill', o.fill ? colorOf(deck, o.fill) : 'none');
+  if (o.gradient) {
+    const { angle, stops } = o.gradient;
+    const radians = angle * Math.PI / 180;
+    const dx = Math.cos(radians), dy = Math.sin(radians);
+    const reach = (Math.abs(o.w * dx) + Math.abs(o.h * dy)) / 2;
+    const id = 'grad' + (seq++);
+    const gradient = svgEl('linearGradient', {
+      id, gradientUnits: 'userSpaceOnUse',
+      x1: o.w / 2 - dx * reach, y1: o.h / 2 - dy * reach,
+      x2: o.w / 2 + dx * reach, y2: o.h / 2 + dy * reach,
+    });
+    for (const stop of stops) gradient.append(svgEl('stop', { offset: stop.p, 'stop-color': colorOf(deck, stop.c), 'stop-opacity': stop.a }));
+    const defs = svgEl('defs'); defs.append(gradient); svg.append(defs);
+    path.setAttribute('fill', 'url(#' + id + ')');
+  } else if (o.fa != null) path.setAttribute('fill-opacity', o.fa);
+  if (o.fx || o.fy) path.setAttribute('transform', `translate(${o.fx ? o.w : 0} ${o.fy ? o.h : 0}) scale(${o.fx ? -1 : 1} ${o.fy ? -1 : 1})`);
   if (o.ln) {
     path.setAttribute('stroke', colorOf(deck, o.ln.c));
     path.setAttribute('stroke-width', String(o.ln.w));
@@ -191,8 +208,15 @@ function drawImage(o, deck, ctx) {
     const kw = 1 - c.l - c.r, kh = 1 - c.t - c.b;
     Object.assign(img.style, { position: 'absolute', width: 100 / kw + '%', height: 100 / kh + '%', left: -c.l / kw * 100 + '%', top: -c.t / kh * 100 + '%', maxWidth: 'none' });
   }
-  const flip = (o.fx ? -1 : 1) + ',' + (o.fy ? -1 : 1);
-  if (o.fx || o.fy) img.style.transform = `scale(${flip})`;
+  if (o.fx || o.fy) {
+    // Reflect the cropped region about the frame, not the full image's centre.
+    if (c) {
+      const kw = 1 - c.l - c.r, kh = 1 - c.t - c.b;
+      if (o.fx) img.style.left = -c.r / kw * 100 + '%';
+      if (o.fy) img.style.top = -c.b / kh * 100 + '%';
+    }
+    img.style.transform = `scale(${o.fx ? -1 : 1},${o.fy ? -1 : 1})`;
+  }
   d.append(img);
   return d;
 }
@@ -236,13 +260,14 @@ function drawTable(o, deck, ctx) {
       td.dataset.r = ri; td.dataset.c = ci;
       if (cell.cs > 1) td.colSpan = cell.cs;
       if (cell.rs > 1) td.rowSpan = cell.rs;
-      const head = o.hdr && ri === 0;
-      let bg = cell.fill ? colorOf(deck, cell.fill) : head ? colorOf(deck, '@accent') : (o.band && ri % 2 === (o.hdr ? 0 : 1)) ? colorOf(deck, '@card') : '';
+      const fill = tableCellFill(o, cell, ri);
+      const bg = fill && colorOf(deck, fill);
       if (bg) td.style.background = bg;
       td.style.borderColor = line;
       td.style.verticalAlign = cell.va === 'm' ? 'middle' : cell.va === 'b' ? 'bottom' : 'top';
-      const txc = { ...o.tx, b: head ? true : o.tx.b, c: head && !cell.fill ? '@white' : o.tx.c };
-      const block = textBlock({ p: cell.p, z: txc.z, c: txc.c, f: txc.f, b: txc.b, i: false }, deck);
+      const block = textBlock({ ...tableCellStyle(o, cell, ri), p: cell.p }, deck);
+      const [l, t, r, b] = cell.ins || TABLE_INSETS;
+      block.style.padding = `${t}px ${r}px ${b}px ${l}px`;
       if (cell.al) for (const p of block.children) if (!p.style.textAlign || p.style.textAlign === 'start') p.style.textAlign = cell.al === 'just' ? 'justify' : cell.al;
       td.append(block);
       tr.append(td);
@@ -253,6 +278,22 @@ function drawTable(o, deck, ctx) {
   void ctx;
   return d;
 }
+function drawChart(o, deck) {
+  const d = frame(o, deck), chart = o.chart;
+  const series = chart.series.map(s => ({
+    name: s.name, vals: s.values, cats: chart.categories, color: colorOf(deck, s.color),
+  }));
+  const w = Math.max(280, o.w), h = Math.max(200, o.h);
+  const rendering = { ...chart, pointColors: chart.pointColors?.map(c => colorOf(deck, c)) };
+  d.innerHTML = renderChartData(rendering, series, w, h, {
+    C: { text: '#20242A', muted: '#58616D', grid: '#E1E5EA', bg: '#FFFFFF' },
+    forceLegend: true,
+  });
+  const svg = d.firstElementChild;
+  svg.style.width = '100%'; svg.style.height = '100%';
+  if (!chart.title) svg.setAttribute('aria-label', document.documentElement.lang === 'ar' ? 'مخطط' : 'Chart');
+  return d;
+}
 export function objEl(o, deck, ctx) {
   switch (o.k) {
     case 'text': return drawText(o, deck, ctx);
@@ -260,6 +301,7 @@ export function objEl(o, deck, ctx) {
     case 'image': return drawImage(o, deck, ctx);
     case 'line': return drawLine(o, deck);
     case 'table': return drawTable(o, deck, ctx);
+    case 'chart': return drawChart(o, deck);
     default: return document.createElement('div');
   }
 }
@@ -368,6 +410,6 @@ export function readParas(container, tx, deck, readStyle) {
 function pushRun(runs, t, st) {
   if (!t) return;
   const prev = runs[runs.length - 1];
-  const same = prev && ['b', 'i', 'u', 's', 'c', 'h', 'z', 'f', 'a'].every(k => (prev[k] || null) === (st[k] || null));
+  const same = prev && ['b', 'i', 'u', 's', 'c', 'h', 'z', 'f', 'a'].every(k => (prev[k] ?? null) === (st[k] ?? null));
   if (same) prev.t += t; else runs.push({ t, ...st });
 }

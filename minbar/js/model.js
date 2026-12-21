@@ -150,10 +150,61 @@ export const tableObj = (rows, cols, x, y, w, h, o = {}) => {
   const cell = () => ({ p: [para('')], fill: null, cs: 1, rs: 1 });
   return base('table', x, y, w, h, { rows: Array.from({ length: rows }, () => Array.from({ length: cols }, cell)), cw, rh, hdr: true, band: true, tx: { z: 18, c: '@ink', f: '', b: false }, ...o });
 };
+export const CHART_TYPES = {
+  column: ['Columns', 'أعمدة'], bar: ['Bars', 'أشرطة'], line: ['Line', 'خطي'],
+  pie: ['Pie', 'دائري'], donut: ['Doughnut', 'حلقي'],
+};
+export const CHART_LIMITS = { categories: 200, series: 12 };
+const CHART_COLORS = ['@accent', '@accent2', '@accent3', '#7A5CA8', '#2E9CA6', '#C2A02E'];
+export function cleanChart(chart) {
+  if (!chart || !Object.hasOwn(CHART_TYPES, chart.type) || !Array.isArray(chart.categories) || !Array.isArray(chart.series)) return null;
+  const categories = chart.categories.slice(0, CHART_LIMITS.categories).map(c => str(c, 200));
+  if (!categories.length) return null;
+  const series = chart.series.slice(0, CHART_LIMITS.series).filter(s => s && Array.isArray(s.values)).map(s => ({
+    name: str(s.name, 200),
+    values: categories.map((_, i) => {
+      const v = s.values[i];
+      return typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 1e100 ? v : null;
+    }),
+    color: cleanColor(s.color) || '@accent',
+  }));
+  if (!series.length) return null;
+  const circular = chart.type === 'pie' || chart.type === 'donut';
+  if (circular && series.length !== 1) return null;
+  const result = {
+    type: chart.type, title: str(chart.title, 300), categories, series,
+    legend: ['none', 'top', 'bottom', 'right', 'left'].includes(chart.legend) ? chart.legend : 'bottom',
+    grid: !circular && chart.grid !== false, stacked: !circular && chart.type !== 'line' && !!chart.stacked,
+    xTitle: circular ? '' : str(chart.xTitle, 200), yTitle: circular ? '' : str(chart.yTitle, 200),
+  };
+  if (circular) result.pointColors = categories.map((_, i) => cleanColor(chart.pointColors?.[i]) || CHART_COLORS[i % CHART_COLORS.length]);
+  return result;
+}
+export const chartObj = (chart, x, y, w, h, o = {}) => base('chart', x, y, w, h, { chart: cleanChart(chart), ...o });
+export const TABLE_INSETS = [7.2, 3.6, 7.2, 3.6];
+export function tableCellFill(table, cell, row) {
+  if (cell.noFill) return null;
+  return cell.fill || (table.hdr && row === 0 ? '@accent' : table.band && row % 2 === (table.hdr ? 0 : 1) ? '@card' : null);
+}
+export function tableCellStyle(table, cell, row) {
+  const head = table.hdr && row === 0;
+  return {
+    ...table.tx, b: head || table.tx.b, i: false,
+    c: head && !cell.fill && !cell.noFill ? '@white' : table.tx.c,
+    ...cell.style,
+  };
+}
+export function linePoints(o) {
+  const cx = o.x + o.w / 2, cy = o.y + o.h / 2;
+  const a = o.rot * Math.PI / 180, cos = Math.cos(a), sin = Math.sin(a);
+  const x = o.w / 2 * (o.fx ? 1 : -1), y = o.h / 2 * (o.fy ? 1 : -1);
+  const dx = x * cos - y * sin, dy = x * sin + y * cos;
+  return [[cx + dx, cy + dy], [cx - dx, cy - dy]];
+}
 function strip(o, ...keys) { const r = { ...o }; for (const k of keys) delete r[k]; return r; }
 export const cellCount = t => t.rows.reduce((n, r) => n + r.length, 0);
 export const isText = o => o.k === 'text' || o.k === 'shape';
-export const kindLabel = o => ({ text: ['Text box', 'مربع نص'], shape: ['Shape', 'شكل'], image: ['Picture', 'صورة'], line: ['Line', 'خط'], table: ['Table', 'جدول'] }[o.k] || ['Object', 'عنصر']);
+export const kindLabel = o => ({ text: ['Text box', 'مربع نص'], shape: ['Shape', 'شكل'], image: ['Picture', 'صورة'], line: ['Line', 'خط'], table: ['Table', 'جدول'], chart: ['Chart', 'مخطط'] }[o.k] || ['Object', 'عنصر']);
 
 // ---- layouts -------------------------------------------------------------------------------------------------------------------
 // Placeholders keep their role (title, subtitle, body) when the layout changes. Columns swap sides in a right-to-left deck.
@@ -233,6 +284,14 @@ export const TRANSITIONS = { none: ['None', 'بلا'], fade: ['Fade', 'تلاش�
 
 // ---- cleaning ------------------------------------------------------------------------------------------------------------------
 const NUM = (v, d = 0, lo = -20000, hi = 20000) => num(v, lo, hi, d);
+function cleanGradient(value) {
+  if (!value || !Array.isArray(value.stops)) return null;
+  const stops = value.stops.slice(0, 64).flatMap(s => {
+    const c = s && cleanColor(s.c);
+    return c ? [{ c, p: num(s.p, 0, 1, 0), a: num(s.a ?? 1, 0, 1, 1) }] : [];
+  }).sort((a, b) => a.p - b.p);
+  return stops.length >= 2 ? { angle: num(value.angle, 0, 360, 0), stops } : null;
+}
 const LN = l => {
   if (!l || typeof l !== 'object') return null;
   const c = cleanColor(l.c);
@@ -282,7 +341,7 @@ export function cleanText(tx, d = {}) {
 }
 export function cleanObj(o, imageIds) {
   if (!o || typeof o !== 'object') return null;
-  const k = ['text', 'shape', 'image', 'line', 'table'].includes(o.k) ? o.k : null;
+  const k = ['text', 'shape', 'image', 'line', 'table', 'chart'].includes(o.k) ? o.k : null;
   if (!k) return null;
   const out = { id: typeof o.id === 'string' && /^[\w-]{1,40}$/.test(o.id) ? o.id : uid(), k, x: NUM(o.x), y: NUM(o.y), w: NUM(o.w, 10, -20000, 20000), h: NUM(o.h, 10, -20000, 20000), rot: ((NUM(o.rot, 0, -3600, 3600) % 360) + 360) % 360 };
   if (k !== 'line') { out.w = Math.max(1, out.w); out.h = Math.max(1, out.h); } else { out.w = Math.abs(out.w); out.h = Math.abs(out.h); }
@@ -294,6 +353,11 @@ export function cleanObj(o, imageIds) {
   if (o.shd) out.shd = true;
   if (k === 'text' || k === 'shape') {
     out.fill = cleanColor(o.fill); out.ln = LN(o.ln); out.tx = cleanText(o.tx);
+    const gradient = cleanGradient(o.gradient);
+    if (gradient) { out.gradient = gradient; out.fill = gradient.stops[0].c; }
+    if (o.fa != null && o.fa < 1) out.fa = num(o.fa, 0, 1, 1);
+    if (o.fx) out.fx = true;
+    if (o.fy) out.fy = true;
     if (k === 'shape') { out.shape = SHAPES[o.shape] ? o.shape : 'rect'; if (o.adj != null) out.adj = num(o.adj, 0, 0.5, 0.1667); }
   } else if (k === 'image') {
     if (typeof o.img !== 'string' || !/^[\w-]{1,60}$/.test(o.img)) return null;
@@ -306,6 +370,9 @@ export function cleanObj(o, imageIds) {
     out.ln = LN(o.ln) || { c: '@ink', w: 3, d: 'solid' };
     const ends = ['none', 'arrow', 'dot'];
     out.hd = ends.includes(o.hd) ? o.hd : 'none'; out.tl = ends.includes(o.tl) ? o.tl : 'none'; out.fx = !!o.fx; out.fy = !!o.fy;
+  } else if (k === 'chart') {
+    out.chart = cleanChart(o.chart);
+    if (!out.chart) return null;
   } else if (k === 'table') {
     const rows = (Array.isArray(o.rows) ? o.rows : []).slice(0, 60).map(r => (Array.isArray(r) ? r : []).slice(0, 30));
     const cols = Math.max(1, ...rows.map(r => r.length));
@@ -313,6 +380,16 @@ export function cleanObj(o, imageIds) {
     out.rows = rows.map(r => Array.from({ length: cols }, (_, i) => {
       const c = r[i] && typeof r[i] === 'object' ? r[i] : {};
       const cell = { p: (Array.isArray(c.p) ? c.p : [{ r: [] }]).slice(0, 80).map(cleanPara), fill: cleanColor(c.fill), cs: Math.round(num(c.cs, 1, cols, 1)), rs: Math.round(num(c.rs, 1, rows.length, 1)) };
+      if (c.noFill) cell.noFill = true;
+      if (Array.isArray(c.ins) && c.ins.length === 4) cell.ins = c.ins.map((v, i) => num(v, 0, 200, TABLE_INSETS[i]));
+      if (c.style && typeof c.style === 'object') {
+        const style = {};
+        if (c.style.z != null) style.z = num(c.style.z, 1, 400, 18);
+        if (cleanColor(c.style.c)) style.c = cleanColor(c.style.c);
+        if (typeof c.style.f === 'string') style.f = FONTREF(c.style.f) || '';
+        for (const k of ['b', 'i']) if (typeof c.style[k] === 'boolean') style[k] = c.style[k];
+        if (Object.keys(style).length) cell.style = style;
+      }
       if (c.merged) cell.merged = true;
       if (ALIGNS.includes(c.al)) cell.al = c.al;
       if (['t', 'm', 'b'].includes(c.va)) cell.va = c.va;

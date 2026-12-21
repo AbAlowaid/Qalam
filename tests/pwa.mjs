@@ -51,7 +51,7 @@ try {
   // the shell lists exactly what the worker precaches
   const sw = fs.readFileSync('sw.js', 'utf8'); const list = [...sw.match(/const PRECACHE = \[([\s\S]*?)\n\];/)[1].matchAll(/"([^"]+)"/g)].map(x => x[1]).filter(x => x !== './');
   for (const f of list) assert(fs.existsSync(f), 'precached file exists: ' + f);
-  for (const must of ['icons/icon-mono-512.png', 'icons/qalam-192.png', 'icons/daftar-192.png', 'icons/midad-192.png', 'icons/minbar-192.png', 'icons/minbar.svg', 'midad/index.html', 'midad/js/main.js', 'minbar/index.html', 'minbar/js/main.js', 'minbar/css/minbar.css', 'sheets/js/consent.js', 'js/pwa.js']) assert(list.includes(must), must + ' is precached');
+  for (const must of ['icons/icon-mono-512.png', 'icons/qalam-192.png', 'icons/daftar-192.png', 'icons/midad-192.png', 'icons/minbar-192.png', 'icons/minbar.svg', 'midad/index.html', 'midad/js/main.js', 'minbar/index.html', 'minbar/js/main.js', 'minbar/js/chart.js', 'minbar/js/chart-dialog.js', 'minbar/css/minbar.css', 'sheets/js/consent.js', 'js/pwa.js']) assert(list.includes(must), must + ' is precached');
   console.log('PASS the precache list matches the files on disk');
 
   // ---- pages: head tags that make installed windows and home-screen icons right ----
@@ -79,6 +79,18 @@ try {
     const title = await page.title(); assert(title.includes(name) || /وَرَّاق|قلم|دفتر|مداد|منبر/.test(title), `${path} offline title: ${title}`);
     assert.equal(await page.evaluate(() => document.fonts.status), 'loaded', path + ' fonts load offline');
   }
+  await page.evaluate(() => minbar.create('blank'));
+  await page.waitForSelector('#app[data-view=editor]');
+  const offlineChart = await page.evaluate(async () => {
+    minbar.ed.insertChart({ type: 'column', categories: ['A', 'B'], series: [{ name: 'Series', values: [1, 2], color: '@accent' }] });
+    const { writePptx } = await import('/minbar/js/pptx-write.js');
+    const { readPptx } = await import('/minbar/js/pptx-read.js');
+    const M = await import('/minbar/js/model.js');
+    const file = await writePptx(minbar.ed.deck, minbar.ed.images, window.JSZip);
+    const { deck } = await readPptx(file, window.JSZip, new M.Images());
+    return deck.slides[0].objs.find(o => o.k === 'chart')?.chart.series[0].values;
+  });
+  assert.deepEqual(offlineChart, [1, 2], 'Minbar charts can be exported and reopened with the network off');
   // a Daftar document works offline, and the Street map explains that it needs a connection
   await page.goto(pbase + '/sheets/' + q); await page.waitForSelector('html:not(.boot)');
   await page.evaluate(() => daftar.newDocument('blank')); await page.waitForFunction(() => document.querySelector('#app').dataset.view === 'editor');

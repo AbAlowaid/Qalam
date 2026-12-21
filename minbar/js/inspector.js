@@ -116,20 +116,24 @@ export class Inspector {
       this.iconBtn(L('Send backward', 'تأخير'), 'backward', () => ed.order('backward')), this.iconBtn(L('Send to back', 'إرسال إلى الخلف'), 'back', () => ed.order('back')),
       ...(one && (one.k === 'image' || one.k === 'line') ? [this.iconBtn(L('Flip horizontally', 'قلب أفقي'), 'flipH', () => ed.patch(ids, x => { x.fx = !x.fx; })), ...(one.k === 'image' ? [this.iconBtn(L('Flip vertically', 'قلب رأسي'), 'flipV', () => ed.patch(ids, x => { x.fy = !x.fy; }))] : [])] : []));
     out.push(this.section(L('Arrange', 'ترتيب'), geo, align, order, this.check(L('Lock position and size', 'قفل الموضع والحجم'), () => sel.every(o => o.lock), v => ed.patch(ids, x => { if (v) x.lock = true; else delete x.lock; }))));
+    if (one && one.k === 'chart') out.push(this.section(L('Chart', 'المخطط'),
+      this.btn(L('Edit chart data…', 'تحرير بيانات المخطط…'), 'chart', () => this.hooks.editChart && this.hooks.editChart(one))));
     // look
     const fillable = sel.filter(o => o.k === 'text' || o.k === 'shape');
     const look = [];
-    if (fillable.length) look.push(this.color(L('Fill', 'التعبئة'), () => fillable[0].fill, c => ed.patch(fillable.map(o => o.id), x => { x.fill = c; }), { none: true, noneLabel: L('No fill', 'بلا تعبئة') }));
-    const lined = sel.filter(o => o.k !== 'table');
+    if (fillable.length) look.push(this.color(L('Fill', 'التعبئة'), () => fillable[0].fill, c => ed.patch(fillable.map(o => o.id), x => { x.fill = c; delete x.gradient; delete x.fa; }), { none: true, noneLabel: L('No fill', 'بلا تعبئة') }));
+    const lined = sel.filter(o => !['table', 'chart'].includes(o.k));
     if (lined.length) {
       look.push(this.color(L('Outline', 'الحد'), () => lined[0].ln && lined[0].ln.c, c => ed.patch(lined.map(o => o.id), x => { x.ln = c ? { c, w: (x.ln && x.ln.w) || (x.k === 'line' ? 3 : 2), d: (x.ln && x.ln.d) || 'solid' } : (x.k === 'line' ? x.ln : null); }), { none: true, noneLabel: L('No outline', 'بلا حد') }));
       look.push(el('div', { class: 'ins-grid' },
         this.number(L('Weight', 'السماكة'), () => (lined[0].ln ? lined[0].ln.w : null), v => ed.patch(lined.map(o => o.id), x => { if (x.ln) x.ln.w = Math.max(0.25, v); }), { min: 0.25, max: 40, step: 0.5 }),
         el('label', { class: 'ins-f' }, el('span', { text: L('Style', 'النمط') }), this.select(L('Line style', 'نمط الخط'), [['solid', L('Solid', 'متصل')], ['dash', L('Dashed', 'متقطع')], ['dot', L('Dotted', 'منقط')]], () => (lined[0].ln ? lined[0].ln.d : 'solid'), v => ed.patch(lined.map(o => o.id), x => { if (x.ln) x.ln.d = v; })))));
     }
-    look.push(el('label', { class: 'ins-f wide' }, el('span', { text: L('Opacity', 'الشفافية') }), (() => { const r = el('input', { type: 'range', min: 5, max: 100, step: 5, 'aria-label': L('Opacity', 'الشفافية') }); const show = () => { r.value = String(Math.round((sel[0].op == null ? 1 : sel[0].op) * 100)); }; r.addEventListener('input', () => ed.patch(ids, x => { const v = +r.value / 100; if (v >= 1) delete x.op; else x.op = v; }, { group: true })); r.addEventListener('change', () => ed.commit()); this.syncs.push(show); show(); return r; })()));
-    look.push(this.check(L('Shadow', 'ظل'), () => sel.every(o => o.shd), v => ed.patch(ids, x => { if (v) x.shd = true; else delete x.shd; })));
-    out.push(this.section(L('Appearance', 'المظهر'), ...look));
+    if (sel.every(o => o.k !== 'chart')) {
+      look.push(el('label', { class: 'ins-f wide' }, el('span', { text: L('Opacity', 'الشفافية') }), (() => { const r = el('input', { type: 'range', min: 5, max: 100, step: 5, 'aria-label': L('Opacity', 'الشفافية') }); const show = () => { r.value = String(Math.round((sel[0].op == null ? 1 : sel[0].op) * 100)); }; r.addEventListener('input', () => ed.patch(ids, x => { const v = +r.value / 100; if (v >= 1) delete x.op; else x.op = v; }, { group: true })); r.addEventListener('change', () => ed.commit()); this.syncs.push(show); show(); return r; })()));
+      look.push(this.check(L('Shadow', 'ظل'), () => sel.every(o => o.shd), v => ed.patch(ids, x => { if (v) x.shd = true; else delete x.shd; })));
+    }
+    if (look.length) out.push(this.section(L('Appearance', 'المظهر'), ...look));
     // kind specific
     if (one && (one.k === 'text' || one.k === 'shape')) {
       const nodes = [

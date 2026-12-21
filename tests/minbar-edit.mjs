@@ -238,6 +238,101 @@ try {
     await ctx.close();
   }
 
+  // ---- charts: keyboard-accessible editing, cancellation, undo and local reload -----------------------------------------------
+  for (const options of [{ lang: 'en', theme: 'light' }, { lang: 'ar', theme: 'dark', width: 360, height: 780, touch: true }]) {
+    const { ctx, page } = await open(options);
+    const add = page.locator('[data-cmd="chart"]');
+    await add.scrollIntoViewIfNeeded();
+    if (options.touch) await add.tap(); else await add.click();
+    const dlg = page.getByRole('dialog');
+    await dlg.waitFor();
+    assert.match(await dlg.getAttribute('aria-label'), options.lang === 'ar' ? /إدراج مخطط/ : /Insert chart/);
+    await dlg.locator('input[maxlength="300"]').fill('Quarter / الربع <review>');
+    await dlg.locator('.chart-options select').first().selectOption('line');
+    const input = dlg.locator('.chart-data tbody tr').first().locator('td input').first();
+    await input.fill('invalid');
+    await dlg.locator('footer .primary').click();
+    assert(await dlg.getByRole('alert').isVisible(), 'invalid data keeps the dialog open');
+    await input.fill(options.lang === 'ar' ? '٢٥' : '25');
+    const region = dlg.locator('.chart-data');
+    assert(await region.evaluate(el => el.scrollWidth >= el.clientWidth));
+    assert(await dlg.evaluate(el => { const r = el.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth + 1; }), 'the chart dialog fits the viewport');
+    await dlg.locator('footer .primary').click();
+    await dlg.waitFor({ state: 'hidden' });
+    const chart = () => page.evaluate(() => minbar.ed.slide.objs.find(o => o.k === 'chart')?.chart);
+    assert.equal((await chart()).series[0].values[0], 25);
+    assert.equal((await chart()).type, 'line');
+    await page.waitForSelector('.slide.edit .ob-chart svg');
+    assert.match(await page.locator('.slide.edit .ob-chart svg').textContent(), /<review>/, 'user text is rendered as text');
+    assert.equal(await page.locator('.ob-chart review').count(), 0);
+    const initial = await chart();
+    const edit = page.locator('.obj-bar button').filter({ has: page.locator('svg') }).last();
+    await edit.click();
+    await dlg.waitFor();
+    await dlg.locator('.chart-data tbody tr').first().locator('td input').first().fill('11');
+    await page.keyboard.press('Escape');
+    await dlg.waitFor({ state: 'hidden' });
+    assert.deepEqual(await chart(), initial, 'Escape cancels chart edits');
+    await page.evaluate(() => document.querySelector('#canvas').focus());
+    await page.keyboard.press('F2');
+    await dlg.waitFor();
+    await dlg.locator('.chart-data tbody tr').first().locator('td input').first().fill('40');
+    await dlg.locator('footer .primary').click();
+    await dlg.waitFor({ state: 'hidden' });
+    assert.equal((await chart()).series[0].values[0], 40);
+    await page.evaluate(() => minbar.ed.undo());
+    assert.deepEqual(await chart(), initial, 'a chart edit is one undo step');
+    await page.evaluate(() => minbar.ed.redo());
+    assert.equal((await chart()).series[0].values[0], 40);
+    await page.waitForFunction(() => minbar.state === 'saved');
+    await page.reload();
+    await page.waitForSelector('.slide.edit .ob-chart svg');
+    assert.equal((await chart()).series[0].values[0], 40, 'chart data survives local save and reload');
+    await ctx.close();
+  }
+  console.log('PASS charts in English desktop and Arabic touch layouts, including history and reload');
+
+  // ---- rotated lines and merged table geometry --------------------------------------------------------
+  {
+    const { ctx, page } = await open();
+    const state = await page.evaluate(async () => {
+      const M = await import('/minbar/js/model.js');
+      const ed = minbar.ed;
+      ed.add(M.lineObj(150, 100, 220, 0, { rot: 45, tl: 'arrow' }));
+      return { id: ed.selected[0].id, endpoints: M.linePoints(ed.selected[0]) };
+    });
+    const points = () => page.evaluate(() => [...document.querySelectorAll('.overlay .h.pt')].map(h => [parseFloat(h.style.left), parseFloat(h.style.top)]));
+    await page.waitForSelector('.overlay .h.pt[data-h="p1"]');
+    const expected = state.endpoints;
+    (await points()).forEach((p, i) => p.forEach((v, j) => assert(Math.abs(v - expected[i][j]) < 0.01, 'handles track a rotated line')));
+    const p1 = await page.locator('.overlay .h.pt[data-h="p1"]').boundingBox();
+    await drag(page, { x: p1.x + p1.width / 2, y: p1.y + p1.height / 2 }, { x: p1.x + p1.width / 2 - 25, y: p1.y + p1.height / 2 + 30 });
+    const newPoints = await points();
+    assert(Math.abs(newPoints[1][0] - expected[1][0]) < 0.1 && Math.abs(newPoints[1][1] - expected[1][1]) < 0.1, 'the opposite end stays fixed');
+    await page.evaluate(() => minbar.ed.undo());
+    await page.waitForFunction(id => minbar.ed.obj(id)?.rot === 45, state.id);
+    const mirrored = await page.evaluate(async () => {
+      const M = await import('/minbar/js/model.js');
+      const ed = minbar.ed;
+      const tb = ed.insertTable(2, 3);
+      ed.patch([tb.id], o => {
+        o.rows[0][0].cs = 2; o.rows[0][0].rs = 2;
+        o.rows[0][0].p = [M.para('Merged')];
+        M.repairTable(o);
+      });
+      const before = M.clone(ed.obj(tb.id).rows);
+      ed.setDirection('rtl');
+      const after = M.clone(ed.obj(tb.id).rows);
+      ed.setDirection('ltr');
+      return { before, after, restored: ed.obj(tb.id).rows };
+    });
+    assert.equal(mirrored.after[0][1].p[0].r[0].t, 'Merged');
+    assert(mirrored.after[0][2].merged && mirrored.after[1][1].merged && mirrored.after[1][2].merged);
+    assert.deepEqual(mirrored.restored, mirrored.before, 'mirroring twice retains merged cells and text');
+    await ctx.close();
+    console.log('PASS rotated line handles and bidirectional merged cells');
+  }
+
   // ---- zoom keeps the point under the pointer ------------------------------------------------------------------------------------
   {
     const { ctx, page } = await open();

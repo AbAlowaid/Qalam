@@ -156,6 +156,25 @@ body { overscroll-behavior: none; }
 /* Consent, Settings and the street map. */
 .consent { display: flex; flex-direction: column; gap: 6px; max-width: 520px; } .consent p { margin: 0; line-height: 1.6; } .consent h3 { margin: 10px 0 0; font-size: 13px; color: var(--ink-2); }
 .consent-list { margin: 0; padding-inline-start: 20px; line-height: 1.7; } .consent-note { color: var(--ink-2); font-size: 13px; } .consent-note a { color: var(--accent); }
+.chart-form { display: flex; flex-direction: column; gap: 12px; min-inline-size: 0; }
+.chart-field { display: flex; flex-direction: column; gap: 5px; min-inline-size: 0; font-size: 13px; }
+.chart-field .input { inline-size: 100%; min-inline-size: 0; }
+.chart-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.chart-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.chart-actions label { display: inline-flex; align-items: center; gap: 6px; }
+.chart-actions input[type=checkbox] { accent-color: var(--accent); }
+.chart-data { overflow: auto; max-block-size: min(38vh, 340px); border: 1px solid var(--line); border-radius: 6px; }
+.chart-data table { border-collapse: separate; border-spacing: 0; inline-size: 100%; }
+.chart-data th, .chart-data td { padding: 5px; border-block-end: 1px solid var(--line); border-inline-end: 1px solid var(--line); }
+.chart-data thead th { position: sticky; inset-block-start: 0; background: var(--paper); z-index: 1; text-align: start; font-size: 13px; font-weight: 500; }
+.chart-data .input { inline-size: 100%; min-inline-size: 105px; font-size: 13px; }
+.chart-series { display: flex; align-items: center; gap: 6px; }
+.chart-series input[type=color] { flex: 0 0 30px; inline-size: 30px; block-size: 30px; border: 0; background: transparent; padding: 2px; }
+.chart-error { margin: 0; color: var(--bad); font-size: 13px; }
+.chart-error:empty { display: none; }
+@media (max-width: 480px) {
+  .chart-actions .btn { min-block-size: 40px; }
+}
 
 /* ---- shell ---- */
 .app { grid-template-rows: auto auto auto auto minmax(0, 1fr) auto; }

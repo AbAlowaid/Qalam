@@ -106,8 +106,7 @@ export class Stage {
     const editing = !!this.edit;
     const single = objs.length === 1 ? objs[0] : null;
     if (single && single.k === 'line') {
-      const o = single, fx = o.fx, fy = o.fy;
-      const pts = [[fx ? o.x + o.w : o.x, fy ? o.y + o.h : o.y, 'p1'], [fx ? o.x : o.x + o.w, fy ? o.y : o.y + o.h, 'p2']];
+      const pts = M.linePoints(single).map((p, i) => [...p, 'p' + (i + 1)]);
       for (const [x, y, k] of pts) { const h = div('h pt', ov); h.dataset.h = k; h.style.left = x + 'px'; h.style.top = y + 'px'; h.style.cursor = 'crosshair'; h.setAttribute('aria-hidden', 'true'); }
       this.placeBar(); return;
     }
@@ -437,6 +436,7 @@ export class Stage {
     if (!o) return;
     if (o.k === 'table') { const td = hit.closest('td'); if (td) this.startEdit(o.id, { r: +td.dataset.r, c: +td.dataset.c, at: 'point', x: e.clientX, y: e.clientY }); return; }
     if (o.k === 'image') { this.ed.emit('dblimage', o); return; }
+    if (o.k === 'chart') { this.ed.emit('dblchart', o); return; }
     this.startEdit(o.id, { at: 'point', x: e.clientX, y: e.clientY });
   }
   context(e) {
@@ -536,7 +536,11 @@ export class Stage {
     boxes.forEach((b, i) => { const o = objs[i]; if (o) { b.style.left = o.x + 'px'; b.style.top = o.y + 'px'; b.style.width = o.w + 'px'; b.style.height = o.h + 'px'; b.style.transform = o.rot ? `rotate(${o.rot}deg)` : ''; } });
     const grp = this.overlay.querySelector('.sel.group');
     if (grp) { const bb = ed.bounds(objs); Object.assign(grp.style, { left: bb.x + 'px', top: bb.y + 'px', width: bb.w + 'px', height: bb.h + 'px' }); }
-    for (const h of this.overlay.querySelectorAll('.h.pt')) { const o = objs[0]; if (!o) continue; const p1 = h.dataset.h === 'p1'; h.style.left = (p1 ? (o.fx ? o.x + o.w : o.x) : (o.fx ? o.x : o.x + o.w)) + 'px'; h.style.top = (p1 ? (o.fy ? o.y + o.h : o.y) : (o.fy ? o.y : o.y + o.h)) + 'px'; }
+    for (const h of this.overlay.querySelectorAll('.h.pt')) {
+      if (!objs[0]) continue;
+      const [x, y] = M.linePoints(objs[0])[h.dataset.h === 'p1' ? 0 : 1];
+      h.style.left = x + 'px'; h.style.top = y + 'px';
+    }
   }
   // ---- snapping
   clearGuides() { for (const n of this.overlay.querySelectorAll('.guide')) n.remove(); }
@@ -616,10 +620,10 @@ export class Stage {
     const o0 = g.objs[0], o = this.ed.obj(o0.id); if (!o) return;
     g.moved = true; this.placeBar();
     let [px, py] = this.toSlide(e.clientX, e.clientY);
-    const fixed = g.key === 'p1' ? [o0.fx ? o0.x : o0.x + o0.w, o0.fy ? o0.y : o0.y + o0.h] : [o0.fx ? o0.x + o0.w : o0.x, o0.fy ? o0.y + o0.h : o0.y];
+    const fixed = M.linePoints(o0)[g.key === 'p1' ? 1 : 0];
     if (e.shiftKey) { const dx = px - fixed[0], dy = py - fixed[1], len = Math.hypot(dx, dy), a = Math.round(Math.atan2(dy, dx) / (Math.PI / 12)) * (Math.PI / 12); px = fixed[0] + Math.cos(a) * len; py = fixed[1] + Math.sin(a) * len; }
     const p1 = g.key === 'p1' ? [px, py] : fixed, p2 = g.key === 'p1' ? fixed : [px, py];
-    o.x = Math.min(p1[0], p2[0]); o.y = Math.min(p1[1], p2[1]); o.w = Math.abs(p1[0] - p2[0]); o.h = Math.abs(p1[1] - p2[1]); o.fx = p1[0] > p2[0]; o.fy = p1[1] > p2[1];
+    o.x = Math.min(p1[0], p2[0]); o.y = Math.min(p1[1], p2[1]); o.w = Math.abs(p1[0] - p2[0]); o.h = Math.abs(p1[1] - p2[1]); o.fx = p1[0] > p2[0]; o.fy = p1[1] > p2[1]; o.rot = 0;
     this.refreshObj(o); this.updateSelBoxes();
   }
   doMarquee(g, e) {

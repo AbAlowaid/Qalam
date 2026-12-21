@@ -109,11 +109,109 @@ try {
     const table = d.slides[1].objs.find(o => o.k === 'table');
     assert(table.rows[1][0].cs === 2 && table.rows[1][1].merged, 'a merged table cell stays merged');
     assert(d.slides[1].objs.some(o => o.k === 'image'), 'the picture arrives'); assert(Math.abs(d.slides[1].objs.find(o => o.text === 'Rounded').rot - 10) < 0.5, 'rotation arrives');
+    const importedChart = await page.evaluate(() => minbar.ed.deck.slides[2].objs.find(o => o.k === 'chart')?.chart);
+    assert(importedChart, 'a supported PowerPoint chart is imported as a chart');
+    assert.equal(importedChart.type, 'column');
+    assert.deepEqual(importedChart.categories, ['A', 'B']);
+    assert.deepEqual(importedChart.series.map(s => [s.name, s.values]), [['S', [1, 2]]]);
+    await page.evaluate(() => minbar.ed.goSlide(2));
+    await page.waitForSelector('.ob-chart svg');
+    assert.match(await page.locator('.ob-chart svg').first().textContent(), /A/);
+    const chartBytes = await page.evaluate(async () => {
+      const { writePptx } = await import('/minbar/js/pptx-write.js');
+      return [...await writePptx(minbar.ed.deck, minbar.ed.images, window.JSZip)];
+    });
+    const chartFile = path.join(tmp, 'chart-roundtrip.pptx');
+    fs.writeFileSync(chartFile, Buffer.from(chartBytes));
+    execFileSync(python, ['-I', '-c', 'from pptx import Presentation; import sys, zipfile, io; p=Presentation(sys.argv[1]); c=next(s.chart for s in p.slides[2].shapes if s.has_chart); assert list(c.series[0].values)==[1,2]; assert [v.label for v in c.plots[0].categories]==["A","B"]; assert c.series[0].name=="S"; w=zipfile.ZipFile(io.BytesIO(c.part.chart_workbook.xlsx_part.blob)); assert "xl/worksheets/sheet1.xml" in w.namelist()', chartFile]);
+    await page.evaluate(() => minbar.goHome()); await page.waitForSelector('#app[data-view=home]');
+    assert((await importBytes(chartBytes, 'chart-roundtrip.pptx')).ok);
+    await page.waitForSelector('#app[data-view=editor]');
+    const reimportedChart = await page.evaluate(() => minbar.ed.deck.slides[2].objs.find(o => o.k === 'chart')?.chart);
+    assert.deepEqual(reimportedChart, importedChart, 'chart data survives export and reopening');
+    const extra = await page.evaluate(async () => {
+      const M = await import('/minbar/js/model.js');
+      const { writePptx } = await import('/minbar/js/pptx-write.js');
+      const ed = minbar.ed;
+      ed.goSlide(ed.count - 1);
+      ed.addSlide('blank');
+      ['bar', 'line', 'pie', 'donut'].forEach((type, i) => {
+        const circular = type === 'pie' || type === 'donut';
+        const cats = ['=1+1', 'الربع الثاني', 'C'];
+        const series = [{ name: 'Group A', values: circular ? [1, 2, 3] : [-5, null, 8], color: '#123456' }];
+        if (!circular) series.push({ name: 'Group B', values: [-2, -3, 4], color: '#AA2233' });
+        ed.add(M.chartObj({ type, title: 'Test ' + type, categories: cats, series, legend: 'bottom', grid: !circular, stacked: type === 'bar', xTitle: circular ? '' : 'X', yTitle: circular ? '' : 'Y' }, 25 + i % 2 * 460, 15 + Math.floor(i / 2) * 258, 440, 245));
+      });
+      return {
+        data: ed.slide.objs.map(o => o.chart),
+        bytes: [...await writePptx(ed.deck, ed.images, window.JSZip)],
+      };
+    });
+    const chartsFile = path.join(tmp, 'chart-types.pptx');
+    fs.writeFileSync(chartsFile, Buffer.from(extra.bytes));
+    execFileSync(python, ['-I', '-c', 'from pptx import Presentation; import sys, zipfile, io; p=Presentation(sys.argv[1]); cs=[s.chart for s in p.slides[-1].shapes if s.has_chart]; assert len(cs)==4; assert list(cs[0].series[0].values)==[-5,None,8]; assert list(cs[1].series[1].values)==[-2,-3,4]; assert [v.label for v in cs[2].plots[0].categories]==["=1+1","الربع الثاني","C"]; assert list(cs[3].series[0].values)==[1,2,3]; w=zipfile.ZipFile(io.BytesIO(cs[0].part.chart_workbook.xlsx_part.blob)); assert b"<f>" not in w.read("xl/worksheets/sheet1.xml")', chartsFile]);
+    await page.evaluate(() => minbar.goHome()); await page.waitForSelector('#app[data-view=home]');
+    assert((await importBytes(extra.bytes, 'chart-types.pptx')).ok);
+    await page.waitForSelector('#app[data-view=editor]');
+    assert.deepEqual(await page.evaluate(() => minbar.ed.deck.slides.at(-1).objs.map(o => o.chart)), extra.data);
+    console.log('PASS editable chart and embedded workbook round-trip');
     await page.evaluate(() => minbar.goHome()); await page.waitForSelector('#app[data-view=home]');
     const rtl = await importBytes(fs.readFileSync(path.join(dir, 'rtl.pptx')), 'rtl.pptx');
     assert(rtl.ok); await page.waitForSelector('#app[data-view=editor]');
     assert.equal((await deckInfo()).dir, 'rtl', 'an Arabic file opens right to left');
     console.log('PASS files written by python-pptx open with their text, tables, pictures and notes');
+
+    const fidelity = fs.readFileSync(path.join(dir, 'fidelity.pptx'));
+    await page.evaluate(() => minbar.goHome()); await page.waitForSelector('#app[data-view=home]');
+    assert((await importBytes(fidelity, 'fidelity.pptx')).ok);
+    await page.waitForSelector('#app[data-view=editor]');
+    const checkFidelity = async () => {
+      const data = await page.evaluate(async () => {
+        const M = await import('/minbar/js/model.js');
+        const { renderSlide, bgCss } = await import('/minbar/js/render.js');
+        const { deck, images } = minbar.ed;
+        const slide = deck.slides[0];
+        const rendered = renderSlide(slide, deck, { mode: 'present', images });
+        document.body.append(rendered);
+        const cell = [...rendered.querySelectorAll('td')].map(td => {
+          const st = getComputedStyle(td.querySelector('.txi span'));
+          return [st.fontSize, st.color, st.fontWeight, st.fontStyle, st.fontFamily.split(',')[0].replace(/"/g, ''), getComputedStyle(td).backgroundColor, getComputedStyle(td.querySelector('.txi')).paddingLeft];
+        });
+        const box = slide.objs.find(o => o.tx && M.textOf(o.tx) === 'Filled text box');
+        const arrow = slide.objs.find(o => o.name === 'Gradient arrow');
+        const stops = [...rendered.querySelectorAll('[data-id="' + arrow.id + '"] linearGradient stop')].map(stop => stop.getAttribute('stop-color'));
+        const connector = slide.objs.find(o => o.name === 'Rotated connector');
+        const group = slide.objs.find(o => o.name === 'Grouped rectangle');
+        rendered.remove();
+        const second = deck.slides[1];
+        const masterAccent = second.objs.find(o => o.name === 'Second master accent');
+        const title = deck.slides[2].objs.find(o => o.ph === 'title');
+        const titleRun = title.tx.p[0].r[0];
+        return { cell, box: box.k, arrow: { flip: arrow.fx, stops }, connector: connector.rot, group: [group.x, group.y, group.w, group.h, group.rot], second: [M.resolveColor(masterAccent.fill, deck.colors), bgCss(second, deck)], third: [title.tx.ins[0], title.tx.va, titleRun.z || title.tx.z, titleRun.b ?? title.tx.b] };
+      });
+      assert.deepEqual(data.cell, [
+        ['13px', 'rgb(17, 34, 51)', '400', 'italic', 'Arial', 'rgba(0, 0, 0, 0)', '3px'],
+        ['28px', 'rgb(170, 34, 51)', '700', 'normal', 'Arial', 'rgba(0, 0, 0, 0)', '22px'],
+        ['21px', 'rgb(34, 119, 68)', '400', 'normal', 'Georgia', 'rgba(0, 0, 0, 0)', '3px'],
+        ['18px', 'rgb(51, 68, 170)', '700', 'italic', 'Georgia', 'rgba(0, 0, 0, 0)', '22px'],
+      ], 'each cell retains its own defaults, transparency and margins');
+      assert.equal(data.box, 'text', 'a filled text box remains a text box');
+      assert.deepEqual(data.arrow, { flip: true, stops: ['#112233', '#EEFFAA'] }, 'gradient colors and shape flip survive');
+      assert.equal(data.connector, 45, 'rotated connectors keep their angle');
+      assert.deepEqual(data.group.map(Math.round), [540, 36, 144, 72, 90], 'rotated grouped shapes keep their visual positions');
+      assert.deepEqual(data.second, ['#9C2466', '#6C7E90'], 'each slide resolves its own master and theme');
+      assert.deepEqual(data.third, [25, 'b', 35, true], 'title formatting and insets inherit from the layout');
+    };
+    await checkFidelity();
+    const savedFidelity = await page.evaluate(async () => {
+      const { writePptx } = await import('/minbar/js/pptx-write.js');
+      return [...await writePptx(minbar.ed.deck, minbar.ed.images, window.JSZip)];
+    });
+    await page.evaluate(() => minbar.goHome()); await page.waitForSelector('#app[data-view=home]');
+    assert((await importBytes(savedFidelity, 'fidelity-roundtrip.pptx')).ok);
+    await page.waitForSelector('#app[data-view=editor]');
+    await checkFidelity();
+    console.log('PASS table cell formatting, text boxes, gradient fills, flips and rotated groups round-trip');
   }
 
   // ---- damaged, oversized and unsupported files leave the open deck alone ------------------------------------------------

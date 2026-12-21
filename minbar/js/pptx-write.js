@@ -1,6 +1,7 @@
 // Writing a .pptx. One master, three layouts (title, title and content, blank) and an explicit position, size, colour and font on
 // everything, so the slides look the same wherever they open. The deck's own text direction is written as paragraph direction.
 import * as M from './model.js';
+import { writeChartParts } from './chart.js';
 
 const NS_A = 'http://schemas.openxmlformats.org/drawingml/2006/main';
 const NS_R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -23,6 +24,16 @@ const GUID = n => '{' + [8, 4, 4, 4, 12].map((len, i) => (n * 7919 + i * 104729 
 function solid(c, deck, alpha) {
   const a = alpha != null && alpha < 1 ? `<a:alpha val="${Math.round(alpha * 100000)}"/>` : '';
   return `<a:solidFill><a:srgbClr val="${hex(c, deck)}">${a}</a:srgbClr></a:solidFill>`;
+}
+function shapeFill(o, deck) {
+  if (o.gradient) {
+    const stops = o.gradient.stops.map(s => {
+      const alpha = s.a * (o.op ?? 1);
+      return `<a:gs pos="${Math.round(s.p * 100000)}"><a:srgbClr val="${hex(s.c, deck)}">${alpha < 1 ? `<a:alpha val="${Math.round(alpha * 100000)}"/>` : ''}</a:srgbClr></a:gs>`;
+    }).join('');
+    return `<a:gradFill rotWithShape="1"><a:gsLst>${stops}</a:gsLst><a:lin ang="${Math.round(o.gradient.angle * 60000)}" scaled="0"/></a:gradFill>`;
+  }
+  return o.fill ? solid(o.fill, deck, (o.op ?? 1) * (o.fa ?? 1)) : '<a:noFill/>';
 }
 function rPr(r, tx, deck, rels, tag = 'a:rPr') {
   const text = r ? r.t : '';
@@ -122,7 +133,7 @@ function textSp(o, deck, ctx, kind) {
   const label = o.ph === 'title' ? 'Title' : o.k === 'shape' ? 'Shape' : 'TextBox';
   let sp = `<p:sp><p:nvSpPr>${nv(ctx, o, label)}<p:cNvSpPr${ph || o.k === 'shape' ? '' : ' txBox="1"'}>${ph ? '<a:spLocks noGrp="1"/>' : ''}</p:cNvSpPr><p:nvPr>${ph}</p:nvPr></p:nvSpPr>`;
   sp += `<p:spPr>${xfrm(o)}${o.k === 'shape' ? geom(o) : '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'}`;
-  sp += o.fill ? solid(o.fill, deck, o.op) : '<a:noFill/>';
+  sp += shapeFill(o, deck);
   sp += lnXml(o.ln, deck, null).replace(/<a:ln /, '<a:ln ');
   if (o.shd) sp += SHADOW;
   sp += '</p:spPr>' + txBody(o.tx, deck, ctx);
@@ -151,7 +162,7 @@ function table(o, deck, ctx) {
     for (let y = 0; y < Math.min(c.rs || 1, rows - ri); y++) for (let x = 0; x < Math.min(c.cs || 1, cols - ci); x++) if (x || y) cover[ri + y][ci + x] = { h: x > 0, v: y > 0 };
   }));
   let x = `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="${id}" name="${E(o.name || 'Table ' + (id - 1))}"${o.alt ? ` descr="${E(o.alt)}"` : ''}/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>`;
-  x += `<p:xfrm><a:off x="${emu(o.x)}" y="${emu(o.y)}"/><a:ext cx="${emu(o.w)}" cy="${emu(o.h)}"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr${o.hdr ? ' firstRow="1"' : ''}${o.band ? ' bandRow="1"' : ''}/><a:tblGrid>`;
+  x += xfrm(o, 'p:xfrm') + `<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr${o.hdr ? ' firstRow="1"' : ''}${o.band ? ' bandRow="1"' : ''}/><a:tblGrid>`;
   for (const w of o.cw) x += `<a:gridCol w="${emu(w)}"/>`;
   x += '</a:tblGrid>';
   const line = '@line';
@@ -160,16 +171,16 @@ function table(o, deck, ctx) {
     x += `<a:tr h="${emu(o.rh[ri])}">`;
     r.forEach((c, ci) => {
       const cv = cover[ri][ci];
-      const head = o.hdr && ri === 0;
-      const tx = { z: o.tx.z, c: head && !c.fill ? '@white' : o.tx.c, f: o.tx.f, b: head ? true : o.tx.b, i: false, va: c.va || 't', ins: [7.2, 3.6, 7.2, 3.6], fit: false };
+      const tx = M.tableCellStyle(o, c, ri);
       const ps = c.p.map(p => (c.al && !p.al ? { ...p, al: c.al } : p));
       const attrs = (c.cs > 1 ? ` gridSpan="${c.cs}"` : '') + (c.rs > 1 ? ` rowSpan="${c.rs}"` : '') + (cv && cv.h ? ' hMerge="1"' : '') + (cv && cv.v ? ' vMerge="1"' : '');
       x += `<a:tc${attrs}><a:txBody><a:bodyPr/><a:lstStyle/>`;
       for (const p of (ps.length ? ps : [{ r: [] }])) x += para(p, tx, deck, ctx);
       x += '</a:txBody>';
-      const bg = c.fill || (head ? '@accent' : (o.band && ri % 2 === (o.hdr ? 0 : 1)) ? '@card' : null);
+      const bg = M.tableCellFill(o, c, ri);
       const anchor = c.va === 'm' ? 'ctr' : c.va === 'b' ? 'b' : 't';
-      x += `<a:tcPr marL="${emu(7.2)}" marR="${emu(7.2)}" marT="${emu(3.6)}" marB="${emu(3.6)}" anchor="${anchor}">${border('lnL')}${border('lnR')}${border('lnT')}${border('lnB')}${bg ? solid(bg, deck) : '<a:noFill/>'}</a:tcPr></a:tc>`;
+      const [l, t, r, b] = c.ins || M.TABLE_INSETS;
+      x += `<a:tcPr marL="${emu(l)}" marR="${emu(r)}" marT="${emu(t)}" marB="${emu(b)}" anchor="${anchor}">${border('lnL')}${border('lnR')}${border('lnT')}${border('lnB')}${bg ? solid(bg, deck) : '<a:noFill/>'}</a:tcPr></a:tc>`;
     });
     x += '</a:tr>';
   });
@@ -224,7 +235,11 @@ function layoutKind(slide) {
   if (has('title') || has('body')) return 2;
   return 3;
 }
-function slideXml(slide, index, deck, media) {
+function chartFrame(o, ctx, index) {
+  const rid = ctx.add(REL + 'chart', '../charts/chart' + index + '.xml');
+  return `<p:graphicFrame><p:nvGraphicFramePr>${nv(ctx, o, 'Chart')}<p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>${xfrm(o, 'p:xfrm')}<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="${rid}"/></a:graphicData></a:graphic></p:graphicFrame>`;
+}
+function slideXml(slide, index, deck, media, charts) {
   const ctx = new Ctx();
   const kind = layoutKind(slide);
   ctx.add(REL + 'slideLayout', `../slideLayouts/slideLayout${kind}.xml`);
@@ -236,6 +251,7 @@ function slideXml(slide, index, deck, media) {
     else if (o.k === 'line') tree += lineCxn(o, deck, ctx);
     else if (o.k === 'image') tree += picture(o, deck, ctx, media);
     else if (o.k === 'table') tree += table(o, deck, ctx);
+    else if (o.k === 'chart') tree += chartFrame(o, ctx, charts.get(o));
   }
   tree += footerShapes(deck, ctx, index);
   if (slide.notes) ctx.add(REL + 'notesSlide', `../notesSlides/notesSlide${index + 1}.xml`);
@@ -329,15 +345,19 @@ export async function writePptx(deck, images, JSZip, { title = '' } = {}) {
   const { media, files } = await collectMedia(deck, images);
   const exts = new Set(files.map(f => f[0].split('.').pop()));
   const slides = deck.slides;
+  const charts = new Map();
+  for (const slide of slides) for (const o of slide.objs) if (o.k === 'chart') charts.set(o, charts.size + 1);
   const withNotes = slides.map((s, i) => (s.notes ? i : -1)).filter(i => i >= 0);
 
   let ct = `${XML}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>`;
   for (const e of exts) ct += `<Default Extension="${e}" ContentType="image/${e}"/>`;
+  if (charts.size) ct += '<Default Extension="xlsx" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"/>';
   const ov = (p, t) => { ct += `<Override PartName="${p}" ContentType="application/vnd.openxmlformats-officedocument.${t}+xml"/>`; };
   ov('/ppt/presentation.xml', 'presentationml.presentation.main'); ov('/ppt/slideMasters/slideMaster1.xml', 'presentationml.slideMaster');
   for (let k = 1; k <= 3; k++) ov(`/ppt/slideLayouts/slideLayout${k}.xml`, 'presentationml.slideLayout');
   ov('/ppt/theme/theme1.xml', 'theme');
   slides.forEach((_, i) => ov(`/ppt/slides/slide${i + 1}.xml`, 'presentationml.slide'));
+  for (const n of charts.values()) ov(`/ppt/charts/chart${n}.xml`, 'drawingml.chart');
   ov('/ppt/presProps.xml', 'presentationml.presProps'); ov('/ppt/viewProps.xml', 'presentationml.viewProps'); ov('/ppt/tableStyles.xml', 'presentationml.tableStyles');
   if (withNotes.length) { ov('/ppt/notesMasters/notesMaster1.xml', 'presentationml.notesMaster'); ov('/ppt/theme/theme2.xml', 'theme'); for (const i of withNotes) ov(`/ppt/notesSlides/notesSlide${i + 1}.xml`, 'presentationml.notesSlide'); }
   ct += '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/></Types>';
@@ -377,7 +397,7 @@ export async function writePptx(deck, images, JSZip, { title = '' } = {}) {
     zip.file('ppt/theme/theme2.xml', themeXml(deck, 'Minbar notes'));
   }
   slides.forEach((s, i) => {
-    const { xml, rels } = slideXml(s, i, deck, media);
+    const { xml, rels } = slideXml(s, i, deck, media, charts);
     zip.file(`ppt/slides/slide${i + 1}.xml`, xml);
     zip.file(`ppt/slides/_rels/slide${i + 1}.xml.rels`, relsXml(rels));
     if (s.notes) {
@@ -385,6 +405,7 @@ export async function writePptx(deck, images, JSZip, { title = '' } = {}) {
       zip.file(`ppt/notesSlides/_rels/notesSlide${i + 1}.xml.rels`, relsXml([{ id: 'rId1', type: REL + 'notesMaster', target: '../notesMasters/notesMaster1.xml' }, { id: 'rId2', type: REL + 'slide', target: `../slides/slide${i + 1}.xml` }]));
     }
   });
+  for (const [o, index] of charts) await writeChartParts(zip, JSZip, o.chart, deck, index);
   for (const [path, bytes] of files) zip.file(path, bytes);
   return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', compressionOptions: { level: 6 }, mimeType: PPTX });
 }

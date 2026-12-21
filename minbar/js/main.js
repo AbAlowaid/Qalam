@@ -19,6 +19,7 @@ import { takeHandoff } from './store.js';
 import { colorPop, swatchOf } from './colors.js';
 import * as M from './model.js';
 import * as F from './files.js';
+import { chartDialog } from './chart-dialog.js';
 
 const $ = id => document.getElementById(id);
 const dom = { app: $('app'), top: $('top'), menubar: $('menubar'), toolbar: $('toolbar'), work: $('work'), film: $('film'), canvas: $('canvas'), notes: $('notesBox'), notesPane: $('notesPane'), insp: $('insp'), status: $('statusbar'), home: $('home') };
@@ -26,7 +27,7 @@ const ed = new Editor();
 const app = new App(ed);
 const stage = new Stage(ed, dom.canvas);
 const film = new Filmstrip(ed, dom.film);
-const insp = new Inspector(ed, dom.insp, { replacePicture: o => pickPicture(o) });
+const insp = new Inspector(ed, dom.insp, { replacePicture: o => pickPicture(o), editChart: o => chartDialog(ed, o) });
 const presenter = new Presenter(ed);
 window.minbar = Object.assign(app, { stage, presenter });
 lockPageZoom('#canvas');
@@ -184,8 +185,10 @@ function registerCommands() {
   C('line', 'Line', 'خط', () => ed.insertLine('line'), { icon: 'line', enabled: hasDoc });
   C('arrow', 'Arrow', 'سهم', () => ed.insertLine('arrow'), { icon: 'arrow', enabled: hasDoc });
   C('table', 'Table…', 'جدول…', a => tablePicker(a), { icon: 'table', enabled: hasDoc });
+  C('chart', 'Chart…', 'مخطط…', () => { stage.endEdit(); chartDialog(ed); }, { icon: 'chart', enabled: hasDoc });
   C('picture', 'Picture…', 'صورة…', () => pickPicture(), { icon: 'image', enabled: hasDoc });
-  C('editText', 'Edit text', 'تحرير النص', () => { const o = ed.selected[0]; if (o) stage.startEdit(o.id, { at: 'end' }); }, { keys: 'Enter', enabled: () => hasDoc() && ed.selected.length === 1 && ed.selected[0].k !== 'image' && ed.selected[0].k !== 'line' });
+  C('editText', 'Edit text', 'تحرير النص', () => { const o = ed.selected[0]; if (o) stage.startEdit(o.id, { at: 'end' }); }, { keys: 'Enter', enabled: () => hasDoc() && ed.selected.length === 1 && ['text', 'shape', 'table'].includes(ed.selected[0].k) });
+  C('editChart', 'Edit chart…', 'تحرير المخطط…', () => { const o = ed.selected[0]; if (o?.k === 'chart') chartDialog(ed, o); }, { icon: 'chart', enabled: () => hasDoc() && ed.selected.length === 1 && ed.selected[0].k === 'chart' && !ed.selected[0].lock });
 
   for (const [id, en, ar, how, ic] of [['front', 'Bring to front', 'إحضار إلى الأمام', 'front', 'front'], ['forward', 'Bring forward', 'تقديم', 'forward', 'forward'], ['backward', 'Send backward', 'تأخير', 'backward', 'backward'], ['back', 'Send to back', 'إرسال إلى الخلف', 'back', 'back']]) C(id, en, ar, () => ed.order(how), { icon: ic, enabled: hasSel });
   for (const [k, en, ar, ic] of [['left', 'Align left edges', 'محاذاة الحافة اليسرى', 'alignL'], ['center', 'Align centres', 'توسيط أفقي', 'alignC'], ['right', 'Align right edges', 'محاذاة الحافة اليمنى', 'alignR'], ['top', 'Align tops', 'محاذاة الأعلى', 'alignT'], ['middle', 'Align middles', 'توسيط رأسي', 'alignM'], ['bottom', 'Align bottoms', 'محاذاة الأسفل', 'alignB']]) C('align-' + k, en, ar, () => ed.align(k), { icon: ic, enabled: hasSel });
@@ -195,8 +198,8 @@ function registerCommands() {
   C('rotate90', 'Rotate 90°', 'تدوير 90°', () => ed.patch(ed.sel, x => { x.rot = (((x.rot || 0) + 90) % 360); }), { icon: 'rotateR', enabled: hasSel });
   C('flipH', 'Flip horizontally', 'قلب أفقي', () => ed.patch(ed.sel, x => { if (x.k === 'image' || x.k === 'line') x.fx = !x.fx; }), { icon: 'flipH', enabled: () => hasSel() && ed.selected.some(o => o.k === 'image' || o.k === 'line') });
   C('flipV', 'Flip vertically', 'قلب رأسي', () => ed.patch(ed.sel, x => { if (x.k === 'image' || x.k === 'line') x.fy = !x.fy; }), { icon: 'flipV', enabled: () => hasSel() && ed.selected.some(o => o.k === 'image' || o.k === 'line') });
-  C('fillColor', 'Fill colour', 'لون التعبئة', a => colorPop(a, ed.deck, { current: (ed.selected.find(o => o.k === 'text' || o.k === 'shape') || {}).fill, none: true, noneLabel: t('No fill', 'بلا تعبئة'), onPick: c => ed.patch(ed.selected.filter(o => o.k === 'text' || o.k === 'shape').map(o => o.id), x => { x.fill = c; }) }), { icon: 'fillBucket', enabled: () => hasSel() && ed.selected.some(o => o.k === 'text' || o.k === 'shape') });
-  C('lineColor', 'Outline colour', 'لون الحد', a => colorPop(a, ed.deck, { current: (ed.selected[0] && ed.selected[0].ln || {}).c, none: true, noneLabel: t('No outline', 'بلا حد'), onPick: c => ed.patch(ed.selected.filter(o => o.k !== 'table').map(o => o.id), x => { x.ln = c ? { c, w: (x.ln && x.ln.w) || (x.k === 'line' ? 3 : 2), d: (x.ln && x.ln.d) || 'solid' } : (x.k === 'line' ? x.ln : null); }) }), { icon: 'border', enabled: () => hasSel() && ed.selected.some(o => o.k !== 'table') });
+  C('fillColor', 'Fill colour', 'لون التعبئة', a => colorPop(a, ed.deck, { current: (ed.selected.find(o => o.k === 'text' || o.k === 'shape') || {}).fill, none: true, noneLabel: t('No fill', 'بلا تعبئة'), onPick: c => ed.patch(ed.selected.filter(o => o.k === 'text' || o.k === 'shape').map(o => o.id), x => { x.fill = c; delete x.gradient; delete x.fa; }) }), { icon: 'fillBucket', enabled: () => hasSel() && ed.selected.some(o => o.k === 'text' || o.k === 'shape') });
+  C('lineColor', 'Outline colour', 'لون الحد', a => colorPop(a, ed.deck, { current: (ed.selected[0] && ed.selected[0].ln || {}).c, none: true, noneLabel: t('No outline', 'بلا حد'), onPick: c => ed.patch(ed.selected.filter(o => !['table', 'chart'].includes(o.k)).map(o => o.id), x => { x.ln = c ? { c, w: (x.ln && x.ln.w) || (x.k === 'line' ? 3 : 2), d: (x.ln && x.ln.d) || 'solid' } : (x.k === 'line' ? x.ln : null); }) }), { icon: 'border', enabled: () => hasSel() && ed.selected.some(o => !['table', 'chart'].includes(o.k)) });
 
   C('zoomIn', 'Zoom in', 'تكبير', () => stage.setZoom(stage.zoom * 1.2), { icon: 'plus', keys: MOD + '+', enabled: inEditor });
   C('zoomOut', 'Zoom out', 'تصغير', () => stage.setZoom(stage.zoom / 1.2), { icon: 'minus', keys: MOD + '−', enabled: inEditor });
@@ -362,6 +365,7 @@ function contextItems(ctx) {
   if (o.k === 'text' || o.k === 'shape' || o.k === 'table') items.push({ label: t('Edit text', 'تحرير النص'), icon: 'textBox', run: () => { const cell = cellAt(ctx); stage.startEdit(o.id, cell ? { r: cell.r, c: cell.c, at: 'end' } : { at: 'end' }); }, disabled: o.lock || o.ph === 'pic' }, { sep: true });
   items.push(item('cut'), item('copy'), item('paste'), item('duplicate'), item('delete'), { sep: true });
   if (o.k === 'image') items.push({ label: t('Replace picture…', 'استبدال الصورة…'), icon: 'image', run: () => pickPicture(o) }, { label: t('Fill the frame', 'ملء الإطار'), icon: 'crop', run: () => ed.fitImage(o, 'fill') }, { label: t('Fit inside the frame', 'احتواء داخل الإطار'), icon: 'fitW', run: () => ed.fitImage(o, 'fit') }, { label: t('Description (alt text)…', 'الوصف (نص بديل)…'), icon: 'note', run: () => altDialog(o) }, { sep: true });
+  if (o.k === 'chart') items.push({ label: t('Edit chart…', 'تحرير المخطط…'), icon: 'chart', run: () => chartDialog(ed, o), disabled: o.lock }, { sep: true });
   if (o.ph === 'pic') items.push({ label: t('Add a picture…', 'إضافة صورة…'), icon: 'image', run: () => pickPicture() }, { sep: true });
   const cell = o.k === 'table' ? cellAt(ctx) : null;
   if (cell) {
@@ -371,7 +375,7 @@ function contextItems(ctx) {
       { label: t('Insert column before', 'إدراج عمود قبل'), icon: 'insertCol', run: () => tableOp(cell, 'colBefore') }, { label: t('Insert column after', 'إدراج عمود بعد'), icon: 'insertCol', run: () => tableOp(cell, 'colAfter') }, { sep: true },
       { label: t('Delete row', 'حذف الصف'), icon: 'trash', run: () => tableOp(cell, 'delRow'), disabled: cell.o.rows.length < 2 }, { label: t('Delete column', 'حذف العمود'), icon: 'trash', run: () => tableOp(cell, 'delCol'), disabled: cell.o.rows[0].length < 2 }, { sep: true },
       { label: t('Merge with the next cell', 'دمج مع الخلية التالية'), icon: 'merge', run: () => tableOp(cell, 'mergeRight') }, { label: t('Merge with the cell below', 'دمج مع الخلية أسفل'), icon: 'merge', run: () => tableOp(cell, 'mergeDown') }, { label: t('Split cell', 'فصل الخلية'), icon: 'unmerge', run: () => tableOp(cell, 'split'), disabled: !(a.cs > 1 || a.rs > 1) },
-      { sep: true }, { label: t('Cell shading…', 'تظليل الخلية…'), icon: 'fill', run: () => { const td = ctx.td; colorPop(td, ed.deck, { current: a.fill, none: true, noneLabel: t('No shading', 'بلا تظليل'), onPick: c => ed.patch([cell.o.id], x => { x.rows[cell.r][cell.c].fill = c; }) }); } },
+      { sep: true }, { label: t('Cell shading…', 'تظليل الخلية…'), icon: 'fill', run: () => { const td = ctx.td; colorPop(td, ed.deck, { current: a.fill, none: true, noneLabel: t('No shading', 'بلا تظليل'), onPick: c => ed.patch([cell.o.id], x => { const target = x.rows[cell.r][cell.c]; target.fill = c; if (c) delete target.noFill; else target.noFill = true; }) }); } },
     ]), { sep: true });
   }
   items.push(subI('front', t('Order', 'الترتيب'), orderMenu()), subI('alignL', t('Align', 'محاذاة'), alignMenu()), item('lock', { checked: undefined }));
@@ -401,6 +405,7 @@ film.onMenu = (e, i) => {
 ed.on('focusstage', () => dom.canvas.focus({ preventScroll: true }));
 ed.on('pickpicture', () => { /* a click on an empty picture frame selects it; the action bar offers the picture */ });
 ed.on('dblimage', o => pickPicture(o));
+ed.on('dblchart', o => chartDialog(ed, o));
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------
 // The little bar above the selection
@@ -412,7 +417,8 @@ function buildObjBar() {
   const b = (id, label, ic, fn) => { const x = el('button', { class: 'tb', type: 'button', 'aria-label': label, onclick: fn || (() => go(id)), html: icon(ic) }); bindTip(x, label); return x; };
   objBar.append(
     b('edit', t('Edit text', 'تحرير النص'), 'textBox', () => go('editText')), b('fill', t('Fill colour', 'لون التعبئة'), 'fillBucket', e => go('fillColor', e.currentTarget)), b('line', t('Outline colour', 'لون الحد'), 'border', e => go('lineColor', e.currentTarget)),
-    b('dup', t('Duplicate', 'تكرار'), 'dup', () => go('duplicate')), b('del', t('Delete', 'حذف'), 'trash', () => go('delete')), b('more', t('More', 'المزيد'), 'more', e => { const r = e.currentTarget.getBoundingClientRect(); showMenu(e.currentTarget, contextItems({ id: ed.sel[0] }), { focus: true, iconSpace: true }); void r; }));
+    b('dup', t('Duplicate', 'تكرار'), 'dup', () => go('duplicate')), b('del', t('Delete', 'حذف'), 'trash', () => go('delete')), b('more', t('More', 'المزيد'), 'more', e => { const r = e.currentTarget.getBoundingClientRect(); showMenu(e.currentTarget, contextItems({ id: ed.sel[0] }), { focus: true, iconSpace: true }); void r; }),
+    b('editChart', t('Edit chart…', 'تحرير المخطط…'), 'chart', () => go('editChart')));
   objBar.addEventListener('pointerdown', e => e.stopPropagation());
 }
 function syncObjBar() {
@@ -420,7 +426,8 @@ function syncObjBar() {
   const canText = o && (o.k === 'text' || o.k === 'shape' || o.k === 'table') && o.ph !== 'pic';
   objBar.querySelector('[aria-label]'); // keep first
   const btns = [...objBar.children];
-  if (btns[0]) btns[0].hidden = !canText; if (btns[1]) btns[1].hidden = !(o && (o.k === 'text' || o.k === 'shape')); if (btns[2]) btns[2].hidden = !(o && o.k !== 'table');
+  if (btns[0]) btns[0].hidden = !canText; if (btns[1]) btns[1].hidden = !(o && (o.k === 'text' || o.k === 'shape')); if (btns[2]) btns[2].hidden = !(o && !['table', 'chart'].includes(o.k));
+  if (btns[6]) btns[6].hidden = !(o?.k === 'chart' && ed.sel.length === 1 && !o.lock);
   stage.schedule();
 }
 ed.on('selection', syncObjBar);
@@ -470,7 +477,7 @@ function menuDefs() {
     [t('File', 'ملف'), () => [c('new'), c('open'), { sep: true }, sub(t('Download', 'تنزيل'), [c('downloadPptx'), c('downloadOutline')], { icon: 'download' }), c('print'), { sep: true }, c('rename'), c('copyDoc'), c('docInfo'), { sep: true }, c('home'), c('deleteDoc'), ...(canInstall() ? [{ sep: true }, c('install')] : [])]],
     [t('Edit', 'تحرير'), () => [c('undo'), c('redo'), { sep: true }, c('cut'), c('copy'), c('paste'), c('duplicate'), c('delete'), { sep: true }, c('selectAll')]],
     [t('View', 'عرض'), () => [c('zoomIn'), c('zoomOut'), c('zoom100'), c('zoomFit'), { sep: true }, ck('toggleFilm'), ck('toggleInsp'), ck('toggleNotes'), { sep: true }, c('present'), c('presentHere')]],
-    [t('Insert', 'إدراج'), () => [c('newSlide'), { sep: true }, c('textBox'), { label: cmdLabel(cmds.get('shapeMenu')), icon: 'shapes', run: () => shapePicker(dom.menubar.children[3]) }, c('line'), c('arrow'), c('table'), c('picture'), { sep: true }, c('link')]],
+    [t('Insert', 'إدراج'), () => [c('newSlide'), { sep: true }, c('textBox'), { label: cmdLabel(cmds.get('shapeMenu')), icon: 'shapes', run: () => shapePicker(dom.menubar.children[3]) }, c('line'), c('arrow'), c('table'), c('chart'), c('picture'), { sep: true }, c('link')]],
     [t('Slide', 'الشريحة'), () => [c('newSlide'), c('dupSlide'), c('delSlide'), c('hideSlide'), { sep: true }, sub(t('Layout', 'التخطيط'), layoutMenu(), { icon: 'layout' }), sub(t('Transition', 'الانتقال'), transitionMenu(), { icon: 'transition' }), { sep: true }, c('slideUp'), c('slideDown'), c('slideFirst'), c('slideLast')]],
     [t('Format', 'تنسيق'), () => [
       subI('textColor', t('Text', 'النص'), [ck('bold'), ck('italic'), ck('underline'), ck('strike'), { sep: true }, c('sizeUp'), c('sizeDown'), { sep: true }, c('link'), c('unlink'), c('clearFormat')]),
@@ -562,7 +569,7 @@ function buildToolbar() {
   const arrange = dropBtn(() => '', () => [...orderMenu(), { sep: true }, ...alignMenu(), { sep: true }, it('rotate90'), it('lock')], { icn: 'front', cls: 'icon-drop', tip: t('Arrange', 'ترتيب') });
   synced.push(() => { arrange.disabled = !hasSel(); });
   tb.append(newSlide, sep(),
-    cmdBtn('textBox'), cmdBtn('shapeMenu', { cls: 'tb-shape' }), cmdBtn('line'), cmdBtn('arrow'), cmdBtn('picture'), cmdBtn('table'), sep(),
+    cmdBtn('textBox'), cmdBtn('shapeMenu', { cls: 'tb-shape' }), cmdBtn('line'), cmdBtn('arrow'), cmdBtn('picture'), cmdBtn('table'), cmdBtn('chart'), sep(),
     font, size, cmdBtn('bold'), cmdBtn('italic'), cmdBtn('underline'), cmdBtn('strike'), colorBtn('text'), colorBtn('highlight'), sep(),
     cmdBtn('alignStart'), cmdBtn('alignCenter'), cmdBtn('alignEnd'), cmdBtn('alignJustify'), cmdBtn('dirRtl'), cmdBtn('dirLtr'), sep(),
     cmdBtn('bullets'), cmdBtn('numbers'), listBtn, cmdBtn('indentLess'), cmdBtn('indentMore'), lineBtn, sep(),
@@ -774,7 +781,7 @@ document.addEventListener('keydown', e => {
     const k = e.key;
     if (!(dom.canvas.contains(e.target) || e.target === document.body || dom.work.contains(e.target) && !dom.film.contains(e.target) && !dom.insp.contains(e.target))) return;
     if (k === 'Delete' || k === 'Backspace') { if (ed.sel.length) { e.preventDefault(); ed.remove(); } return; }
-    if (k === 'Enter' || k === 'F2') { if (ed.sel.length === 1) { e.preventDefault(); go('editText'); } return; }
+    if (k === 'Enter' || k === 'F2') { if (ed.sel.length === 1) { e.preventDefault(); go(ed.selected[0].k === 'chart' ? 'editChart' : 'editText'); } return; }
     if (k === 'Escape') { if (stage.cancelGesture()) { e.preventDefault(); return; } if (ed.sel.length) { e.preventDefault(); ed.select([]); } return; }
     if (k === 'Tab') { e.preventDefault(); ed.cycle(e.shiftKey ? -1 : 1); return; }
     if (k.startsWith('Arrow') && ed.sel.length) {

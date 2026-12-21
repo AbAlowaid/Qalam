@@ -2,7 +2,7 @@
 import { parseRange, RangeRef } from './engine/values.js';
 import { formatValue } from './engine/numfmt.js';
 import { compile } from './engine/parser.js';
-import { PALETTE, seriesColor } from './engine/xlsx-charts.js';
+import { seriesColor } from './engine/xlsx-charts.js';
 import { esc } from './util.js';
 import { isAr, sheetIsDark } from './i18n.js';
 import { worldIfLoaded, loadWorld, matchCountry } from './geo/match.js';
@@ -21,7 +21,7 @@ function valuesOf(app, ref, home, text) {
   return out.map(x => (typeof x === 'number' && Number.isNaN(x) ? null : x));
 }
 const nice = (min, max, n = 5) => {
-  if (min === max) { max = min + Math.max(1, Math.abs(min) * 0.05); } const span = max - min; const step0 = span / n; const pow = Math.pow(10, Math.floor(Math.log10(step0))); const err = step0 / pow;
+  if (max - min < 1e-300) { max = min + Math.max(1, Math.abs(min) * 0.05); } const span = max - min; const step0 = span / n; const pow = Math.pow(10, Math.floor(Math.log10(step0))); const err = step0 / pow;
   const step = (err >= 7.5 ? 10 : err >= 3.5 ? 5 : err >= 1.5 ? 2 : 1) * pow; const lo = Math.floor(min / step) * step, hi = Math.ceil(max / step) * step; const ticks = []; for (let i = 0; i < 50 && lo + i * step <= hi + step * 1e-6; i++) ticks.push(+(lo + i * step).toPrecision(13)); return { lo, hi, ticks };
 };
 const fmtN = (v, nf) => formatValue(v, nf || (Math.abs(v) >= 1000 ? '#,##0.##' : 'General'), { maxLen: 9 }).text;
@@ -88,12 +88,19 @@ export function renderChart(app, ch, w, h, home, { animate = false } = {}) {
     const msg = isAr() ? 'حدّد نطاقاً أصغر لعرض الرسم' : 'Choose a smaller chart range';
     return `<svg data-range-limit="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 160"><text x="160" y="80" text-anchor="middle" fill="${C.muted}">${msg}</text></svg>`;
   }
-  const series = buildChartData(app, ch, home); const type = ch.type || 'column'; const rtl = home.rtl;
+  return renderChartData(ch, buildChartData(app, ch, home), w, h, { C, rtl: home.rtl, dark, animate });
+}
+
+// Shared drawing routine. Callers using in-memory data supply already validated
+// numbers, string labels and hex colours, without depending on workbook cells.
+export function renderChartData(ch, series, w, h, { C, rtl = false, dark = false, animate = false, forceLegend = false } = {}) {
+  const type = ch.type || 'column';
   const font = 'Warraq UI, system-ui, sans-serif';
   const pad = { t: ch.title ? 44 : 16, r: 16, b: 14, l: 12 };
-  const legendPos = ch.legend === undefined ? 'bottom' : ch.legend; const showLegend = type !== 'map' && legendPos !== 'none' && (series.length > 1 || type === 'pie' || type === 'donut');
+  const legendPos = ch.legend === undefined ? 'bottom' : ch.legend; const showLegend = type !== 'map' && legendPos !== 'none' && (forceLegend || series.length > 1 || type === 'pie' || type === 'donut');
   const cats = (series[0] && series[0].cats) || [];
-  const legendItems = type === 'pie' || type === 'donut' ? cats.map((c, i) => ({ name: c, color: PALETTE[i % PALETTE.length] })) : series.map(s => ({ name: s.name, color: s.color }));
+  const pointColor = i => seriesColor(ch.pointColors?.[i], i);
+  const legendItems = type === 'pie' || type === 'donut' ? cats.map((c, i) => ({ name: c, color: pointColor(i) })) : series.map(s => ({ name: s.name, color: s.color }));
   let legendSvg = '';
   if (showLegend) {
     const lh = 20, sw = 10;
@@ -118,7 +125,7 @@ export function renderChart(app, ch, w, h, home, { animate = false } = {}) {
     const cx = pad.l + (w - pad.l - pad.r) / 2, cy = pad.t + (h - pad.t - pad.b) / 2, R = Math.max(10, Math.min(w - pad.l - pad.r, h - pad.t - pad.b) / 2 - 6), r0 = type === 'donut' ? R * 0.58 : 0;
     let a0 = -Math.PI / 2;
     vals.forEach((v, i) => {
-      const a1 = a0 + (v / tot) * Math.PI * 2; const large = a1 - a0 > Math.PI ? 1 : 0; const col = PALETTE[i % PALETTE.length];
+      const a1 = a0 + (v / tot) * Math.PI * 2; const large = a1 - a0 > Math.PI ? 1 : 0; const col = pointColor(i);
       const p = (r, a) => [cx + r * Math.cos(a), cy + r * Math.sin(a)];
       if (v / tot >= 0.9999) body += `<circle cx="${cx}" cy="${cy}" r="${R}" fill="${col}"><title>${esc(s.cats[i])}: ${fmtN(v, s.nf)}</title></circle>${r0 ? `<circle cx="${cx}" cy="${cy}" r="${r0}" fill="${C.bg}"/>` : ''}`;
       else if (v > 0) { const [x0, y0] = p(R, a0), [x1, y1] = p(R, a1), [x2, y2] = p(r0, a1), [x3, y3] = p(r0, a0); body += `<path d="M${x0},${y0} A${R},${R} 0 ${large} 1 ${x1},${y1} ${r0 ? `L${x2},${y2} A${r0},${r0} 0 ${large} 0 ${x3},${y3}` : `L${cx},${cy}`} Z" fill="${col}" stroke="${C.bg}" stroke-width="1.5"><title>${esc(s.cats[i])}: ${fmtN(v, s.nf)} (${(v / tot * 100).toFixed(1)}%)</title></path>`; const mid = (a0 + a1) / 2; if (v / tot > 0.06) { const [lx, ly] = p((R + r0) / 2 + (r0 ? 0 : R * 0.15), mid); body += `<text x="${lx}" y="${ly + 4}" text-anchor="middle" font-size="11.5" font-weight="600" fill="#fff" style="paint-order:stroke" stroke="rgba(0,0,0,.25)" stroke-width="2">${Math.round(v / tot * 100)}%</text>`; } }
@@ -136,7 +143,8 @@ export function renderChart(app, ch, w, h, home, { animate = false } = {}) {
     if (type === 'scatter') { for (const s of series) for (const v of s.vals) if (v !== null) { min = Math.min(min, v); max = Math.max(max, v); } }
     else if (stacked) { for (let i = 0; i < n; i++) { let pos = 0, neg = 0; for (const s of series) { const v = s.vals[i] || 0; if (v >= 0) pos += v; else neg += v; } min = Math.min(min, neg, 0); max = Math.max(max, pct ? 1 : pos); } if (pct) { min = 0; max = 1; } }
     else for (const s of series) for (const v of s.vals) if (v !== null) { min = Math.min(min, v); max = Math.max(max, v); }
-    if (!isFinite(min)) { min = 0; max = 1; } if (type !== 'line' && type !== 'scatter') min = Math.min(0, min); if (type === 'area') min = Math.min(0, min);
+    if (!isFinite(min)) { min = 0; max = 1; }
+    if (type !== 'line' && type !== 'scatter') { min = Math.min(0, min); max = Math.max(0, max); }
     const sc = nice(min, max); const ytick = v => fmtN(pct ? v * 100 : v, series[0].nf) + (pct ? '%' : '');
     const labW = Math.max(...sc.ticks.map(t => ytick(t).length)) * 6.8 + 10;
     const xL = isBar ? plotL + Math.min(90, Math.max(...cats.map(c => c.length), 3) * 6.2 + 8) : plotL + labW, xR = plotR;

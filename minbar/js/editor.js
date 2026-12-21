@@ -209,7 +209,20 @@ export class Editor {
         o.x = W - o.x - o.w;
         if (o.k === 'line') o.fx = !o.fx;
         if (o.rot) o.rot = (360 - o.rot) % 360;
-        if (o.k === 'table') { o.rows.forEach(r => r.reverse()); o.cw.reverse(); }
+        if (o.k === 'table') {
+          for (const row of o.rows) {
+            const spans = row.flatMap((cell, i) => !cell.merged && cell.cs > 1 ? [{ i, width: cell.cs }] : []);
+            row.reverse();
+            // A merged cell is anchored at its left edge in the physical grid.
+            // After mirroring, move the anchor from the right edge to the left.
+            for (const { i, width } of spans) {
+              const right = row.length - 1 - i, left = right - width + 1;
+              [row[left], row[right]] = [row[right], row[left]];
+            }
+          }
+          o.cw.reverse();
+          M.repairTable(o);
+        }
       }
       this.deck.dir = dir;
     });
@@ -345,6 +358,13 @@ export class Editor {
     const [W] = this.deck.size, w = Math.min(W - 120, cols * 140), h = rows * 44, p = this.center(w, h);
     return this.add(M.tableObj(rows, cols, p.x, p.y, w, h));
   }
+  insertChart(chart) {
+    const [W, H] = this.deck.size;
+    const w = Math.min(W * 0.8, 480), h = Math.min(H * 0.8, 300);
+    const p = this.center(w, h);
+    const object = M.chartObj(chart, p.x, p.y, w, h);
+    return object.chart ? this.add(object) : null;
+  }
   async prepareImage(file) {
     const type = (file.type || '').toLowerCase();
     if (!/^image\/(png|jpeg|gif|webp|svg\+xml|bmp|avif)$/.test(type)) throw new Error('type');
@@ -416,7 +436,12 @@ export class Editor {
             const v = patch[k];
             // size, colour, font, bold and italic live on the object so empty text keeps them; the rest on each run
             if (o.k !== 'table' && (k === 'z' || k === 'c' || k === 'f' || k === 'b' || k === 'i')) t.tx[k] = k === 'b' || k === 'i' ? !!v : v;
-            else if (o.k === 'table' && (k === 'z' || k === 'c' || k === 'f' || k === 'b')) o.tx[k] = k === 'b' ? !!v : v;
+            else if (o.k === 'table' && ['z', 'c', 'f', 'b', 'i'].includes(k)) {
+              // Explicit cell formatting must override the automatic header style as well.
+              const value = k === 'b' || k === 'i' ? !!v : v;
+              (t.cell.style ||= {})[k] = value;
+              if (k !== 'i') o.tx[k] = value;
+            }
             for (const p of t.p) for (const r of p.r) { if (k === 'z' || k === 'c' || k === 'f' || k === 'b' || k === 'i') delete r[k]; else if (v) r[k] = v; else delete r[k]; }
           }
           for (const k of PA) if (k in patch) for (const p of t.p) { const v = patch[k]; if (v == null || v === '' || v === 0 && k !== 'lv') delete p[k]; else p[k] = v; }
@@ -429,7 +454,7 @@ export class Editor {
     const o = this.selected[0];
     const s = { b: false, i: false, u: false, s: false, c: null, z: null, f: '', h: null, al: 'start', dir: 'auto', bu: null, lv: 0, a: null };
     if (!o) return s;
-    const tx = o.k === 'table' ? o.tx : o.tx;
+    const tx = o.k === 'table' ? M.tableCellStyle(o, o.rows[0][0], 0) : o.tx;
     if (!tx) return s;
     const p0 = o.k === 'table' ? (o.rows[0][0].p[0] || { r: [] }) : (tx.p[0] || { r: [] });
     const r0 = p0.r[0] || {};
