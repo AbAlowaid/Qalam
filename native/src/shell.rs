@@ -597,51 +597,8 @@ impl Shell {
         let ar = ui.ar;
         self.holes.clear();
         self.caption = r;
-        // Window buttons
-        let mut rest = r;
-        for (cmd, icon, tip) in [
-            ("exit", "close", ui.tr("Close", "إغلاق").to_owned()),
-            (
-                "max",
-                if self.maximized {
-                    "winRestore"
-                } else {
-                    "winMax"
-                },
-                if self.maximized {
-                    ui.tr("Restore", "استعادة")
-                } else {
-                    ui.tr("Maximize", "تكبير")
-                }
-                .to_owned(),
-            ),
-            ("min", "winMin", ui.tr("Minimize", "تصغير").to_owned()),
-        ] {
-            let (b, x) = rest.end(46., ar);
-            rest = x;
-            let id = ui.id(("window", cmd));
-            let o = ui.interact(id, b, Role::Button, &tip, true);
-            let a = ui.anim(id, o.hovered);
-            let red = cmd == "exit";
-            ui.p.fill(b, if red { rgb(0xc42b1c) } else { t.paper3 }.alpha(a));
-            let c = if red {
-                t.ink2.mix(Color::WHITE, a)
-            } else {
-                t.ink2
-            };
-            ui.p.icon(icon, b, 15., c.alpha(if self.focused { 1. } else { 0.6 }));
-            if cmd == "max" {
-                self.max = b
-            } else {
-                self.holes.push(b)
-            }
-            if o.focused && ui.mem.key_nav {
-                ui.p.round_stroke(b.inset(3., 3.), 4., t.accent, 2.)
-            }
-            if o.clicked {
-                self.todo.push(Do::Cmd(cmd.into(), String::new()))
-            }
-        }
+        // The window buttons come last so keyboard focus starts with the documents.
+        let (frame, rest) = r.end(138., ar);
         // Home
         let home = ui.tr("Home", "الرئيسية").to_owned();
         let word = Tool::Warraq.name(ar);
@@ -776,6 +733,51 @@ impl Shell {
             .collect();
         if let Some(i) = ui.menu(id, &items, 220.) {
             self.todo.push(Do::Cmd(i.cmd, i.arg))
+        }
+        // Window buttons
+        let mut rest = frame;
+        for (cmd, icon, tip) in [
+            ("exit", "close", ui.tr("Close", "إغلاق").to_owned()),
+            (
+                "max",
+                if self.maximized {
+                    "winRestore"
+                } else {
+                    "winMax"
+                },
+                if self.maximized {
+                    ui.tr("Restore", "استعادة")
+                } else {
+                    ui.tr("Maximize", "تكبير")
+                }
+                .to_owned(),
+            ),
+            ("min", "winMin", ui.tr("Minimize", "تصغير").to_owned()),
+        ] {
+            let (b, x) = rest.end(46., ar);
+            rest = x;
+            let id = ui.id(("window", cmd));
+            let o = ui.interact(id, b, Role::Button, &tip, true);
+            let a = ui.anim(id, o.hovered);
+            let red = cmd == "exit";
+            ui.p.fill(b, if red { rgb(0xc42b1c) } else { t.paper3 }.alpha(a));
+            let c = if red {
+                t.ink2.mix(Color::WHITE, a)
+            } else {
+                t.ink2
+            };
+            ui.p.icon(icon, b, 15., c.alpha(if self.focused { 1. } else { 0.6 }));
+            if cmd == "max" {
+                self.max = b
+            } else {
+                self.holes.push(b)
+            }
+            if o.focused && ui.mem.key_nav {
+                ui.p.round_stroke(b.inset(3., 3.), 4., t.accent, 2.)
+            }
+            if o.clicked {
+                self.todo.push(Do::Cmd(cmd.into(), String::new()))
+            }
         }
         self.tab_menu(ui);
     }

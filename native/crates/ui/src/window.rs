@@ -1301,7 +1301,7 @@ impl Window {
                     let r = *Box::from_raw(l.0 as *mut ActionRequest);
                     let id = r.target_node.0;
                     let e = match (r.action, r.data) {
-                        (Action::Click, _) => Event::Activate(id),
+                        (Action::Click | Action::Expand, _) => Event::Activate(id),
                         (Action::Focus, _) => Event::FocusOn(id),
                         (Action::SetValue, Some(ActionData::Value(v))) => {
                             Event::SetValue(id, v.into())
@@ -1374,10 +1374,11 @@ fn tree(nodes: &[Access], focus: u64, k: f32, title: &str, ar: bool) -> TreeUpda
             n.set_value(v.as_str())
         }
         if let Some(on) = a.on {
-            if matches!(a.role, Role::Tab | Role::ListBoxOption | Role::RadioButton) {
+            if matches!(a.role, Role::Tab | Role::ListBoxOption) {
                 n.set_selected(on)
+            } else {
+                n.set_toggled(if on { Toggled::True } else { Toggled::False })
             }
-            n.set_toggled(if on { Toggled::True } else { Toggled::False })
         }
         n.set_bounds(accesskit::Rect {
             x0: (a.rect.x * k) as f64,
@@ -1392,7 +1393,10 @@ fn tree(nodes: &[Access], focus: u64, k: f32, title: &str, ar: bool) -> TreeUpda
             if matches!(a.role, Role::TextInput | Role::MultilineTextInput) {
                 n.add_action(Action::SetValue)
             } else {
-                n.add_action(Action::Click)
+                n.add_action(Action::Click);
+                if a.role == Role::ComboBox {
+                    n.add_action(Action::Expand)
+                }
             }
         }
         out.push((NodeId(a.id), n));
