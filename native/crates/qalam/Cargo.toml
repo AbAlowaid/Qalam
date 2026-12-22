@@ -1,0 +1,12 @@
+[package]
+name = "warraq-qalam"
+version = "0.3.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+warraq-ui = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+lopdf = { workspace = true }
+windows = { workspace = true }

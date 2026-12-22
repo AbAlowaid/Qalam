@@ -1,0 +1,9 @@
+[package]
+name = "warraq-ooxml"
+version = "0.3.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+zip = { workspace = true }
+quick-xml = { workspace = true }

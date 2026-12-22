@@ -1,0 +1,17 @@
+[package]
+name = "warraq-ui"
+version = "0.3.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+windows = { workspace = true }
+windows-core = "0.62"
+windows-numerics = "0.3"
+accesskit = "0.25"
+accesskit_windows = "0.35"
+unicode-segmentation = "1"
+
+[dependencies.serde]
+version = "1"
+features = ["derive", "rc"]
