@@ -15,6 +15,7 @@ use std::{
     sync::{mpsc, Arc},
     time::{Instant, SystemTime},
 };
+use warraq_output::{Meta, PrintAction, PrintDialog, PrintOptions};
 use warraq_ui::{edit::TextEdit, editor::*, text::*, theme::*, ui::*};
 pub const TITLE: f32 = 40.;
 const MENU: f32 = 33.;
@@ -65,7 +66,6 @@ pub trait Host {
     fn waker(&self) -> Arc<dyn Fn() + Send + Sync>;
     fn repaint(&self);
     fn look_changed(&self);
-    #[allow(dead_code)]
     fn owner(&self) -> warraq_ui::window::HWND;
 }
 /// State shared by all windows of the process.
@@ -152,6 +152,7 @@ enum Dialog {
     Palette,
     Keys,
     About,
+    Print(Box<PrintDialog>, Box<dyn Pages>),
 }
 pub struct Shell {
     pub shared: Rc<Shared>,
@@ -161,6 +162,7 @@ pub struct Shell {
     dialog: Vec<Dialog>,
     todo: Vec<Do>,
     requests: Vec<(u64, Request)>,
+    output: Option<(Box<dyn Pages>, PrintAction)>,
     toast: Option<(String, Instant)>,
     /// Tabs still to close, and whether the window follows.
     closing: Option<(Vec<u64>, bool)>,
@@ -246,6 +248,7 @@ impl Shell {
             dialog: vec![],
             todo: vec![],
             requests: vec![],
+            output: None,
             toast: None,
             closing: None,
             find: TextEdit::default(),
@@ -558,6 +561,13 @@ impl Shell {
                 .key("Ctrl+Shift+S")
                 .on(doc),
             item("saveall", l("Save all", "حفظ الكل")).on(self.tabs.iter().any(|t| t.dirty())),
+            separator(),
+            item("print", l("Print…", "طباعة…"))
+                .icon("print")
+                .key("Ctrl+P")
+                .on(doc),
+            item("exportpdf", l("Export as PDF…", "تصدير بصيغة PDF…"))
+                .on(t.is_some_and(|t| t.tool != Tool::Qalam)),
             separator(),
             item("show", l("Show in folder", "إظهار في المجلد"))
                 .on(t.is_some_and(|t| t.path.is_some())),
@@ -1128,8 +1138,20 @@ impl Shell {
     }
     // ---- dialogs ----
     fn dialogs(&mut self, ui: &mut Ui) {
-        let Some(d) = self.dialog.pop() else { return };
-        let keep = match &d {
+        let Some(mut d) = self.dialog.pop() else {
+            return;
+        };
+        let keep = match &mut d {
+            Dialog::Print(p, pages) => match p.ui(ui, &**pages) {
+                None => true,
+                Some(a) => {
+                    if let Dialog::Print(_, pages) = d {
+                        self.output = Some((pages, a))
+                    }
+                    ui.again();
+                    return;
+                }
+            },
             Dialog::Message(a, b) => {
                 let h = 130. + text_height(ui, b, 400.);
                 let ok = ui.tr("OK", "حسنًا").to_owned();
@@ -1717,7 +1739,7 @@ impl Shell {
         for _ in 0..8 {
             let r = std::mem::take(&mut self.requests);
             let d = std::mem::take(&mut self.todo);
-            if r.is_empty() && d.is_empty() {
+            if r.is_empty() && d.is_empty() && self.output.is_none() {
                 break;
             }
             work = true;
@@ -1726,6 +1748,9 @@ impl Shell {
             }
             for d in d {
                 self.act(host, d)
+            }
+            if let Some((p, a)) = self.output.take() {
+                self.output(host, &*p, a)
             }
         }
         if work {
@@ -1874,6 +1899,28 @@ impl Shell {
                 }
             }
             "reload" => self.reload(host),
+            "print" | "exportpdf" => {
+                let pages = self
+                    .now()
+                    .and_then(|t| t.editor.as_ref())
+                    .and_then(|e| e.pages());
+                match pages.filter(|p| p.count() > 0) {
+                    Some(p) if c == "exportpdf" => {
+                        self.output(host, &*p, PrintAction::ExportPdf(PrintOptions::default()))
+                    }
+                    Some(p) => {
+                        let name = self.now().map_or(String::new(), |t| t.name.clone());
+                        self.dialog
+                            .push(Dialog::Print(Box::new(PrintDialog::new(&name, 0)), p))
+                    }
+                    None => {
+                        let s = self
+                            .tr("There is nothing to print.", "لا يوجد ما يُطبع.")
+                            .to_owned();
+                        self.toast(s)
+                    }
+                }
+            }
             "settings" => self.dialog.push(Dialog::Settings),
             "palette" => {
                 self.find = TextEdit::default();
@@ -1909,6 +1956,70 @@ impl Shell {
                 }
             }
             _ => self.edit(c, a),
+        }
+    }
+    /// Prints or exports pages. Both draw on this thread because the pages belong to it.
+    fn output(&mut self, host: &dyn Host, pages: &dyn Pages, a: PrintAction) {
+        let ar = self.ar();
+        let name = self.now().map_or(String::new(), |t| t.name.clone());
+        match a {
+            PrintAction::Cancel => {}
+            PrintAction::Print(o) => match warraq_output::print(host.owner(), &name, pages, &o) {
+                Ok(()) => self.toast(if ar {
+                    "أُرسل المستند إلى الطابعة"
+                } else {
+                    "Sent to the printer"
+                }),
+                Err(s) => self.error(
+                    if ar {
+                        "لم تكتمل الطباعة"
+                    } else {
+                        "The document was not printed"
+                    },
+                    s,
+                ),
+            },
+            PrintAction::ExportPdf(o) => {
+                let title = if ar {
+                    "تصدير بصيغة PDF"
+                } else {
+                    "Export as PDF"
+                };
+                let f = [("PDF".to_string(), "pdf".to_string())];
+                let Some((p, _)) = host.save_file(title, stem(&name), &f, 0, self.dir().as_deref())
+                else {
+                    return;
+                };
+                let meta = Meta {
+                    title: stem(&name).into(),
+                    author: String::new(),
+                    language: if ar { "ar" } else { "en" }.into(),
+                };
+                match warraq_output::pdf_with(pages, &meta, &o) {
+                    Ok(b) => {
+                        let wrote = move |p: &Path| {
+                            document::save(p, &b, None)
+                                .map(|_| ())
+                                .map_err(|e| io_text(&e, ar))
+                        };
+                        let q = p.clone();
+                        spawn(
+                            &self.tx,
+                            host.waker(),
+                            move || wrote(&q),
+                            move |r| Some(Done::Exported(p, r.unwrap_or(Err(String::new())))),
+                        )
+                    }
+                    Err(s) => self.error(
+                        if ar {
+                            "لم يُنشأ ملف PDF"
+                        } else {
+                            "The PDF was not created"
+                        },
+                        s,
+                    ),
+                }
+            }
         }
     }
     fn untitled(&self, tool: Tool) -> String {

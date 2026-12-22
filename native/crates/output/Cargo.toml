@@ -6,4 +6,10 @@ publish = false
 
 [dependencies]
 warraq-ui = { workspace = true }
-windows = { workspace = true }
+windows = { workspace = true, features = ["Win32_Graphics_Printing_PrintTicket", "Win32_Storage_Xps"] }
+windows-core = "0.62"
+windows-numerics = "0.3"
+flate2 = "1.1"
+
+[dev-dependencies]
+lopdf = { workspace = true }

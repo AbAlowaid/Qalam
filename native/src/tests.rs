@@ -78,6 +78,9 @@ impl Editor for Note {
         let s = self.text.clone();
         Ok(Box::new(move || Ok(s.into_bytes())))
     }
+    fn pages(&self) -> Option<Box<dyn Pages>> {
+        Some(Box::new(Page(self.text.clone())))
+    }
     fn losses(&self, _: bool) -> Vec<String> {
         if self.text.contains("macro") {
             vec!["Macros".into()]
@@ -85,6 +88,40 @@ impl Editor for Note {
             vec![]
         }
     }
+}
+struct Page(String);
+impl Pages for Page {
+    fn count(&self) -> usize {
+        1
+    }
+    fn size(&self, _: usize) -> (f32, f32) {
+        (794., 1123.)
+    }
+    fn paint(&self, _: usize, p: &warraq_ui::gfx::Painter) {
+        use warraq_ui::text::*;
+        let l = TextLayout::plain(&self.0, &Style::ui(24., 400), &Para::default());
+        p.text(&l, pt(90., 90.), Color::BLACK)
+    }
+}
+#[test]
+fn export_and_print_dialog() {
+    let mut r = Rig::new(false, false, 1100., 740.);
+    r.s.new_doc(Tool::Midad);
+    r.sync();
+    r.press("Page");
+    r.text("مرحبا PDF");
+    let p = r.dir.join("out.pdf");
+    *r.w.save.borrow_mut() = Some(p.clone());
+    r.s.command(&r.w, "exportpdf", "");
+    r.settle();
+    let b = std::fs::read(&p).unwrap();
+    assert!(b.starts_with(b"%PDF-") && b.len() > 2000);
+    r.key("Ctrl+P");
+    r.settle();
+    assert!(r.sees("Copies"));
+    r.shot("print");
+    r.key("Esc");
+    assert!(!r.sees("Copies"));
 }
 #[derive(Default)]
 struct Fake {
