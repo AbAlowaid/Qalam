@@ -1,9 +1,25 @@
 #![windows_subsystem = "windows"]
+mod canvas;
+mod chrome;
+mod commands;
+mod deck;
 mod document;
+mod export;
 mod grid;
+mod home;
+mod layout;
+mod library;
+#[cfg(test)]
+static WINDOWS_UI_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
 mod office;
+mod organize;
 mod pdf;
+mod print;
 mod recovery;
+mod rich;
+mod show;
+#[cfg(test)]
+mod visual;
 
 use std::{
     ffi::{OsStr, OsString},
@@ -33,6 +49,13 @@ const LAYOUT: u32 = WM_APP + 2;
 const READY: u32 = WM_APP + 3;
 unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
     match m {
+        WM_DRAWITEM if l != 0 => return chrome::draw(l),
+        WM_CTLCOLORSTATIC => {
+            SetTextColor(w as HDC, 0x635b4b);
+            SetBkColor(w as HDC, chrome::PAPER);
+            SetDCBrushColor(w as HDC, chrome::PAPER);
+            return GetStockObject(DC_BRUSH) as isize;
+        }
         WM_CLOSE => {
             PostMessageW(h, ACTION, 9, 0);
         }
@@ -81,9 +104,9 @@ unsafe fn dialog(h: HWND, ext: Option<&str>, ar: bool) -> Option<PathBuf> {
     let mut o: OPENFILENAMEW = zeroed();
     o.lStructSize = size_of::<OPENFILENAMEW>() as u32;
     o.hwndOwner = h;
-    let pattern = ext
-        .map(|e| format!("*.{e}"))
-        .unwrap_or_else(|| "*.txt;*.md;*.csv;*.tsv;*.pdf;*.docx;*.xlsx;*.pptx".into());
+    let pattern = ext.map(|e| format!("*.{e}")).unwrap_or_else(|| {
+        "*.txt;*.md;*.rtf;*.minbar;*.csv;*.tsv;*.pdf;*.docx;*.xlsx;*.pptx".into()
+    });
     let filter = wide(format!(
         "{} ({pattern})\0{pattern}\0",
         if ar {
@@ -119,9 +142,11 @@ fn ext(p: &Path) -> String {
 }
 enum Content {
     Text,
+    Rich,
+    Deck(deck::Deck),
     Grid(u8),
     Pages(Vec<String>),
-    Pdf(usize, HBITMAP),
+    Pdf(usize),
 }
 struct Tab {
     view: HWND,
@@ -130,6 +155,7 @@ struct Tab {
     original: Vec<u8>,
     kind: Content,
     page: usize,
+    zoom: i32,
     id: usize,
     dirty: bool,
     recovered: bool,
@@ -155,14 +181,16 @@ impl Tab {
         }
         match self.kind {
             Content::Grid(_) => grid::dirty(self.view),
-            Content::Text => SendMessageW(self.view, EM_GETMODIFY, 0, 0) != 0,
+            Content::Text | Content::Rich => SendMessageW(self.view, EM_GETMODIFY, 0, 0) != 0,
+            Content::Deck(ref d) => d.dirty || SendMessageW(self.view, EM_GETMODIFY, 0, 0) != 0,
             _ => false,
         }
     }
     fn pages(&self) -> usize {
         match &self.kind {
             Content::Pages(v) => v.len(),
-            Content::Pdf(n, _) => *n,
+            Content::Deck(d) => d.slides.len(),
+            Content::Pdf(n) => *n,
             _ => 0,
         }
     }
@@ -176,6 +204,7 @@ struct Job {
     id: usize,
     page: usize,
     width: u32,
+    opening: bool,
 }
 struct App {
     h: HWND,
@@ -183,13 +212,17 @@ struct App {
     font: HFONT,
     body: HFONT,
     buttons: Vec<HWND>,
+    tools: Vec<HWND>,
+    zoom_buttons: Vec<HWND>,
     status: HWND,
     home: HWND,
+    library: library::Library,
     tabs: Vec<Tab>,
     active: usize,
     next: usize,
     tx: mpsc::SyncSender<Job>,
     pending: usize,
+    exporting: Option<mpsc::Receiver<Result<PathBuf, String>>>,
 }
 impl App {
     fn t(&self, en: &'static str, ar: &'static str) -> &'static str {
@@ -201,70 +234,6 @@ impl App {
     }
     unsafe fn error(&self) {
         MessageBoxW(self.h,wide(self.t("Could not complete this operation. Check the file format, size, permissions or external changes. Your original was preserved.","تعذّرت العملية. تحقّق من نوع الملف وحجمه والصلاحيات والتغييرات الخارجية. بقي الأصل محفوظًا.")).as_ptr(),wide("Warraq").as_ptr(),MB_ICONWARNING);
-    }
-    unsafe fn layout(&self) {
-        let mut r = zeroed();
-        GetClientRect(self.h, &mut r);
-        let (w, h) = (r.right, r.bottom);
-        let d = GetDpiForWindow(self.h) as i32;
-        let u = |x: i32| x * d / 96;
-        let mut left = u(10);
-        let a = self.tabs.get(self.active);
-        let compact = w < u(790);
-        let offset = if compact { u(37) } else { 0 };
-        let rtl = |x: i32, width: i32| if self.ar { w - x - width } else { x };
-        for (i, &b) in self.buttons.iter().enumerate() {
-            if compact && i == 5 {
-                left = u(10);
-            }
-            let width = u([102, 106, 82, 78, 95, 66, 66, 74, 68][i])
-                .min((w - u(24)) / if compact { 5 } else { 9 });
-            MoveWindow(
-                b,
-                rtl(left, width),
-                u(8) + if i >= 5 { offset } else { 0 },
-                width - u(3),
-                u(33),
-                1,
-            );
-            left += width;
-            EnableWindow(
-                b,
-                match i {
-                    3 | 4 => a.is_some_and(|x| x.pages() == 0),
-                    5 => a.is_some_and(|x| x.page > 0),
-                    6 => a.is_some_and(|x| x.page + 1 < x.pages()),
-                    7 => a.is_some(),
-                    _ => true,
-                } as i32,
-            );
-        }
-        let width = ((w - u(20)) / self.tabs.len().max(1) as i32).min(u(215));
-        for (i, x) in self.tabs.iter().enumerate() {
-            MoveWindow(
-                x.button,
-                rtl(u(10) + i as i32 * width, width),
-                u(49) + offset,
-                width - u(2),
-                u(31),
-                1,
-            );
-            SendMessageW(x.button, 0xf1, (i == self.active) as usize, 0);
-            if i == self.active {
-                MoveWindow(
-                    x.view,
-                    u(12),
-                    u(86) + offset,
-                    w - u(24),
-                    h - u(120) - offset,
-                    1,
-                );
-            }
-            ShowWindow(x.view, if i == self.active { SW_SHOWNA } else { SW_HIDE });
-        }
-        MoveWindow(self.home, 0, h / 3, w, u(150), 1);
-        ShowWindow(self.home, if a.is_none() { SW_SHOWNA } else { SW_HIDE });
-        MoveWindow(self.status, u(14), h - u(27), w - u(28), u(25), 1);
     }
     unsafe fn labels(&mut self) {
         let ar = self.ar;
@@ -289,6 +258,7 @@ impl App {
         if let Some(x) = self.tabs.get(self.active) {
             let tool = match x.kind {
                 Content::Grid(_) => self.t("Daftar", "دفتر"),
+                Content::Deck(_) => self.t("Minbar", "منبر"),
                 Content::Pdf(..) => self.t("Qalam", "قلم"),
                 Content::Pages(_) if x.path.as_ref().is_some_and(|p| ext(p) == "pptx") => {
                     self.t("Minbar", "منبر")
@@ -309,13 +279,23 @@ impl App {
             status = if x.pages() > 0 {
                 format!(
                     "{tool}    •    {}   {}/{}",
-                    self.t("Read-only preview", "معاينة للقراءة فقط"),
+                    if x.editable() {
+                        self.t("Slide", "شريحة")
+                    } else {
+                        self.t("Read-only preview", "معاينة للقراءة فقط")
+                    },
                     x.page + 1,
                     x.pages()
                 )
             } else {
                 format!(
-                    "{tool}    •    UTF-8    •    {}",
+                    "{tool}    •    {}    •    {}",
+                    match x.kind {
+                        Content::Rich => "RTF",
+                        Content::Grid(_) if grid::formulas(x.view) =>
+                            self.t("Formulas on", "الصيغ مفعّلة"),
+                        _ => "UTF-8",
+                    },
                     if x.dirty {
                         self.t("Unsaved", "غير محفوظ")
                     } else {
@@ -329,7 +309,11 @@ impl App {
         if self.pending > 0 {
             status = self.t("Opening…", "جارٍ الفتح…").into()
         }
+        if self.exporting.is_some() {
+            status = self.t("Exporting…", "جارٍ التصدير…").into();
+        }
         set(self.status, &status);
+        self.menu();
     }
     unsafe fn activate(&mut self, index: usize) {
         self.active = index;
@@ -338,7 +322,7 @@ impl App {
         if let Some(x) = self.tabs.get(index) {
             SetFocus(x.view);
         } else {
-            SetFocus(self.buttons[0]);
+            SetFocus(self.home);
         }
     }
     unsafe fn add(
@@ -351,7 +335,7 @@ impl App {
     ) {
         let v = match &kind {
             Content::Grid(delim) => grid::create(self.h, s, *delim, self.ar),
-            Content::Pdf(..) => child(self.h, "STATIC", "", 14 | 0x200, 0, self.font),
+            Content::Pdf(..) => canvas::create(self.h),
             _ => {
                 let ro = matches!(kind, Content::Pages(_));
                 let v = child(
@@ -367,10 +351,20 @@ impl App {
                     0,
                     self.body,
                 );
-                SendMessageW(v, WM_USER + 89, 1, 0);
+                if !matches!(kind, Content::Rich) {
+                    SendMessageW(v, WM_USER + 89, 1, 0);
+                }
                 SendMessageW(v, EM_SETLIMITTEXT, document::LIMIT, 0);
                 SendMessageW(v, EM_SETMARGINS, 3, 0x00180018);
-                set(v, &s.replace("\r\n", "\n").replace('\n', "\r\n"));
+                if matches!(kind, Content::Rich) && !original.is_empty() {
+                    if !rich::load(v, &original) {
+                        DestroyWindow(v);
+                        self.error();
+                        return;
+                    }
+                } else {
+                    set(v, &s.replace("\r\n", "\n").replace('\n', "\r\n"));
+                }
                 SendMessageW(v, EM_SETMODIFY, 0, 0);
                 v
             }
@@ -383,10 +377,13 @@ impl App {
             self.h,
             "BUTTON",
             "",
-            WS_VISIBLE | WS_TABSTOP | BS_PUSHLIKE as u32 | BS_RADIOBUTTON as u32,
+            WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW as u32,
             100 + id,
             self.font,
         );
+        if let Some(p) = &path {
+            self.library.remember(p);
+        }
         self.tabs.push(Tab {
             view: v,
             button,
@@ -394,6 +391,7 @@ impl App {
             original,
             kind,
             page: 0,
+            zoom: 100,
             id,
             dirty: false,
             draft: None,
@@ -422,7 +420,7 @@ impl App {
                 }
                 "csv" => kind = Content::Grid(b','),
                 "tsv" => kind = Content::Grid(b'\t'),
-                "txt" | "md" => {}
+                "txt" | "md" | "rtf" | "minbar" => {}
                 _ => {
                     self.error();
                     return;
@@ -433,6 +431,22 @@ impl App {
                 return;
             };
             bytes = data;
+            match ext(p).as_str() {
+                "rtf" => {
+                    self.add(path, bytes, Content::Rich, "", id);
+                    return;
+                }
+                "minbar" => {
+                    let Some(d) = deck::Deck::read(&bytes) else {
+                        self.error();
+                        return;
+                    };
+                    let first = d.slides[0].clone();
+                    self.add(path, bytes, Content::Deck(d), &first, id);
+                    return;
+                }
+                _ => {}
+            }
         }
         let Some(s) = document::decode(&bytes) else {
             self.error();
@@ -454,6 +468,7 @@ impl App {
                 path,
                 id,
                 page,
+                opening: !self.tabs.iter().any(|t| t.id == id),
                 width: (r.right - 40).clamp(100, 3000) as u32,
             })
             .is_ok()
@@ -466,6 +481,14 @@ impl App {
     }
     unsafe fn loaded(&mut self, j: Job, result: Result<Loaded, String>) {
         self.pending -= 1;
+        if !j.opening && !self.tabs.iter().any(|x| x.id == j.id) {
+            self.labels();
+            return;
+        }
+        if j.opening && self.tabs.iter().any(|x| x.path.as_ref() == Some(&j.path)) {
+            self.labels();
+            return;
+        }
         self.labels();
         match result {
             Ok(Loaded::Office(v)) if !v.is_empty() => {
@@ -473,58 +496,13 @@ impl App {
                 self.add(Some(j.path), vec![], Content::Pages(v), &s, j.id)
             }
             Ok(Loaded::Pdf(n, b)) => {
-                let mut r = zeroed();
-                GetClientRect(self.h, &mut r);
-                let scale = ((r.bottom - 130 * GetDpiForWindow(self.h) as i32 / 96) as f64
-                    / b.height as f64)
-                    .clamp(0.01, 1.);
-                let (w, h) = (
-                    (scale * b.width as f64) as i32,
-                    (scale * b.height as f64) as i32,
-                );
-                let dc = GetDC(self.h);
-                let mem = CreateCompatibleDC(dc);
-                let bmp = CreateCompatibleBitmap(dc, w, h);
-                let old = SelectObject(mem, bmp);
-                let mut info: BITMAPINFO = zeroed();
-                info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
-                info.bmiHeader.biWidth = b.width;
-                info.bmiHeader.biHeight = -b.height;
-                info.bmiHeader.biPlanes = 1;
-                info.bmiHeader.biBitCount = 32;
-                SetStretchBltMode(mem, HALFTONE);
-                StretchDIBits(
-                    mem,
-                    0,
-                    0,
-                    w,
-                    h,
-                    0,
-                    0,
-                    b.width,
-                    b.height,
-                    b.pixels.as_ptr().cast(),
-                    &info,
-                    DIB_RGB_COLORS,
-                    SRCCOPY,
-                );
-                SelectObject(mem, old);
-                DeleteDC(mem);
-                ReleaseDC(self.h, dc);
-                if !self.tabs.iter().any(|x| x.id == j.id) {
-                    if j.page != 0 {
-                        DeleteObject(bmp);
-                        return;
-                    }
-                    self.add(Some(j.path), vec![], Content::Pdf(n, nil()), "", j.id);
+                if j.opening {
+                    self.add(Some(j.path), vec![], Content::Pdf(n), "", j.id)
                 }
                 if let Some(x) = self.tabs.iter_mut().find(|x| x.id == j.id) {
-                    if let Content::Pdf(_, prev) = &mut x.kind {
-                        SendMessageW(x.view, 0x172, 0, bmp as isize);
-                        DeleteObject(*prev);
-                        *prev = bmp;
-                        x.page = j.page;
-                    }
+                    canvas::set(x.view, b);
+                    x.page = j.page;
+                    x.kind = Content::Pdf(n);
                 }
                 self.layout();
                 self.labels()
@@ -540,6 +518,8 @@ impl App {
             Content::Grid(b',') => "csv",
             Content::Grid(_) => "tsv",
             Content::Text => "txt",
+            Content::Rich => "rtf",
+            Content::Deck(_) => "minbar",
             _ => return false,
         };
         let target = if as_new || x.path.is_none() {
@@ -571,21 +551,43 @@ impl App {
         } else {
             None
         };
-        let data = if matches!(x.kind, Content::Grid(_)) {
-            grid::text(x.view).into_bytes()
-        } else {
-            document::encode(&get(x.view), &x.original)
-        };
-        if document::save(&path, &data, old.as_deref()).is_err() {
+        let Some(data) = self.tabs[self.active].snapshot(true) else {
             self.error();
+            return false;
+        };
+        if let Err(err) = document::save(&path, &data, old.as_deref()) {
+            let message = match err.kind() {
+                std::io::ErrorKind::AlreadyExists => self.t(
+                    "The file changed on disk. Use Save as to keep both versions.",
+                    "تغيّر الملف على القرص. استخدم حفظ باسم للاحتفاظ بالنسختين.",
+                ),
+                std::io::ErrorKind::FileTooLarge => self.t(
+                    "The editable file limit is 8 MiB.",
+                    "الحد الأقصى للملف القابل للتحرير هو ٨ ميبيبايت.",
+                ),
+                _ => self.t(
+                    "Save failed. Check permissions and free disk space.",
+                    "تعذّر الحفظ. تحقق من الصلاحيات ومساحة القرص.",
+                ),
+            };
+            MessageBoxW(
+                self.h,
+                wide(message).as_ptr(),
+                wide("Warraq").as_ptr(),
+                MB_ICONWARNING,
+            );
             return false;
         }
         let x = &mut self.tabs[self.active];
         x.original = data;
+        if let Content::Deck(d) = &mut x.kind {
+            d.dirty = false
+        }
         x.recovered = false;
         if let Some(d) = x.draft.take() {
             d.discard()
         }
+        self.library.remember(&path);
         x.path = Some(path);
         if matches!(x.kind, Content::Grid(_)) {
             grid::saved(x.view)
@@ -603,13 +605,23 @@ impl App {
                 }
                 continue;
             }
-            let (suffix, bytes) = match x.kind {
-                Content::Text => ("txt", document::encode(&get(x.view), &x.original)),
-                Content::Grid(delimiter) => (
-                    if delimiter == b',' { "csv" } else { "tsv" },
-                    grid::snapshot(x.view).into_bytes(),
-                ),
-                _ => continue,
+            let suffix = match x.kind {
+                Content::Rich => "rtf",
+                Content::Deck(_) => "minbar",
+                Content::Grid(b',') => "csv",
+                Content::Grid(_) => "tsv",
+                _ => "txt",
+            };
+            let Some(bytes) = x.snapshot(false) else {
+                set(
+                    self.status,
+                    if self.ar {
+                        "تعذّر الاسترداد"
+                    } else {
+                        "Recovery failed"
+                    },
+                );
+                continue;
             };
             if x.draft.is_none() {
                 x.draft = recovery::Draft::new(suffix).ok()
@@ -682,8 +694,9 @@ impl App {
         }
         DestroyWindow(x.view);
         DestroyWindow(x.button);
-        if let Content::Pdf(_, b) = x.kind {
-            DeleteObject(b);
+
+        if self.tabs.is_empty() {
+            home::recent(self.home, &self.library.recent);
         }
         self.activate(self.active.min(self.tabs.len().saturating_sub(1)));
         true
@@ -709,7 +722,13 @@ impl App {
                     if page >= x.pages() || page == x.page {
                         return;
                     }
-                    if let Content::Pages(v) = &x.kind {
+                    if let Content::Deck(d) = &mut x.kind {
+                        d.sync(x.view, x.page);
+                        x.page = page;
+                        x.show_slide();
+                        self.labels();
+                        self.layout()
+                    } else if let Content::Pages(v) = &x.kind {
                         x.page = page;
                         set(x.view, &v[page].replace('\n', "\r\n"));
                         self.labels();
@@ -721,9 +740,20 @@ impl App {
                 }
             }
             8 => {
+                if self.active == self.tabs.len() && !self.tabs.is_empty() {
+                    self.activate(self.tabs.len() - 1);
+                    return;
+                }
                 self.close();
             }
             9 => {
+                if self.exporting.is_some() {
+                    self.labels();
+                    return;
+                }
+                if self.active >= self.tabs.len() && !self.tabs.is_empty() {
+                    self.activate(0)
+                }
                 while !self.tabs.is_empty() {
                     if !self.close() {
                         return;
@@ -737,10 +767,55 @@ impl App {
             }
             12 => {
                 self.ar = !self.ar;
+                self.library.language = Some(self.ar);
+                let _ = self.library.write();
                 self.translate();
                 self.layout();
                 self.labels();
             }
+            83 => {
+                home::recent(self.home, &self.library.recent);
+                self.activate(self.tabs.len());
+            }
+            84..=86 => {
+                if let Some(x) = self.tabs.get_mut(self.active) {
+                    let direction = k as i32 - 85;
+                    match x.kind {
+                        Content::Pdf(_) => canvas::zoom(x.view, direction),
+                        Content::Grid(_) => grid::zoom(x.view, direction),
+                        _ => {
+                            x.zoom = if direction == 0 {
+                                100
+                            } else {
+                                (x.zoom + direction * 10).clamp(30, 400)
+                            };
+                            SendMessageW(x.view, WM_USER + 225, x.zoom as usize, 100);
+                        }
+                    }
+                    SetFocus(x.view);
+                }
+            }
+            70..=81 => {
+                if let Some(p) = self.library.recent.get(k - 70).cloned() {
+                    self.open(Some(p), false)
+                }
+            }
+            82 => {
+                self.library.recent.clear();
+                let _ = self.library.write();
+                home::recent(self.home, &[]);
+                self.labels();
+            }
+            60..=65 => {
+                if let Some(&(cmd, _, _)) = self
+                    .tabs
+                    .get(self.active)
+                    .and_then(|x| chrome::tools(x).get(k - 60))
+                {
+                    self.extra(cmd)
+                }
+            }
+            13..=59 => self.extra(k),
             100.. => {
                 if let Some(i) = self.tabs.iter().position(|x| x.id == k - 100) {
                     self.activate(i)
@@ -751,7 +826,7 @@ impl App {
     }
     unsafe fn translate(&self) {
         for (i, (en, ar)) in [
-            ("New text", "نص جديد"),
+            ("⌃ Warraq", "وَرَّاق ⌃"),
             ("New grid", "جدول جديد"),
             ("Open…", "فتح…"),
             ("Save", "حفظ"),
@@ -766,13 +841,8 @@ impl App {
         {
             set(self.buttons[i], self.t(en, ar))
         }
-        set(
-            self.home,
-            self.t(
-                "Warraq\r\n\r\nOpen a document or start a new text file or spreadsheet.",
-                "وَرَّاق\r\n\r\nافتح مستندًا أو أنشئ نصًا أو جدولًا جديدًا.",
-            ),
-        );
+        home::language(self.home, self.ar);
+        set(self.zoom_buttons[1], self.t("Reset", "ضبط"));
     }
 }
 fn job(j: &Job) -> Result<Loaded, String> {
@@ -792,6 +862,7 @@ unsafe fn run() {
         return;
     }
     let instance = GetModuleHandleW(nil());
+    home::fonts();
     let name = wide("WarraqNative");
     let wc = WNDCLASSW {
         hInstance: instance,
@@ -799,7 +870,7 @@ unsafe fn run() {
         lpfnWndProc: Some(proc),
         hCursor: LoadCursorW(nil(), IDC_ARROW),
         hIcon: LoadIconW(instance, 1 as _),
-        hbrBackground: (COLOR_BTNFACE + 1) as _,
+        hbrBackground: CreateSolidBrush(chrome::PAPER),
         ..zeroed()
     };
     RegisterClassW(&wc);
@@ -835,7 +906,7 @@ unsafe fn run() {
             0,
             5,
             0,
-            wide("Segoe UI").as_ptr(),
+            wide("IBM Plex Sans Arabic").as_ptr(),
         )
     };
     let (font, body) = (font(10), font(14));
@@ -851,9 +922,23 @@ unsafe fn run() {
             PostMessageW(handle as HWND, READY, 0, 0);
         }
     });
+    let library = library::Library::read();
     let mut app = App {
         h,
-        ar: windows_sys::Win32::Globalization::GetUserDefaultUILanguage() & 1023 == 1,
+        ar: std::env::args_os()
+            .skip(1)
+            .find_map(|a| {
+                if a == "--ar" {
+                    Some(true)
+                } else if a == "--en" {
+                    Some(false)
+                } else {
+                    None
+                }
+            })
+            .or(library.language)
+            .unwrap_or(windows_sys::Win32::Globalization::GetUserDefaultUILanguage() & 1023 == 1),
+        library,
         font,
         body,
         buttons: (1..=9)
@@ -862,30 +947,51 @@ unsafe fn run() {
                     h,
                     "BUTTON",
                     "",
-                    WS_TABSTOP | WS_VISIBLE,
-                    if id == 9 { 12 } else { id },
+                    WS_TABSTOP | BS_OWNERDRAW as u32,
+                    match id {
+                        1 => 83,
+                        9 => 12,
+                        _ => id,
+                    },
                     font,
                 )
             })
             .collect(),
         status: child(h, "STATIC", "", WS_VISIBLE | 0x80, 0, font),
-        home: child(h, "STATIC", "", 1, 0, body),
+        home: home::create(h, false),
+        zoom_buttons: ["−", "Fit", "+"]
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                child(
+                    h,
+                    "BUTTON",
+                    s,
+                    WS_TABSTOP | BS_OWNERDRAW as u32,
+                    84 + i,
+                    font,
+                )
+            })
+            .collect(),
+        tools: (60..66)
+            .map(|id| child(h, "BUTTON", "", WS_TABSTOP | BS_OWNERDRAW as u32, id, font))
+            .collect(),
         tabs: vec![],
         active: 0,
         next: 1,
         tx,
         pending: 0,
+        exporting: None,
     };
     app.translate();
+    home::recent(app.home, &app.library.recent);
     app.activate(0);
     DragAcceptFiles(h, 1);
     ShowWindow(h, SW_SHOW);
     UpdateWindow(h);
+    SetFocus(app.home);
     for path in std::env::args_os().skip(1) {
         if path == "--ar" || path == "--en" {
-            if app.ar != (path == "--ar") {
-                app.action(12);
-            }
             continue;
         }
         if let Ok(p) = std::path::absolute(path) {
@@ -912,6 +1018,7 @@ unsafe fn run() {
                     continue;
                 }
                 READY | WM_TIMER => {
+                    app.check_export();
                     // A modal Windows file picker can consume READY during its own loop.
                     while let Ok((j, result)) = results.try_recv() {
                         app.loaded(j, result)
@@ -940,6 +1047,10 @@ unsafe fn run() {
                 _ => {}
             }
         }
+        if msg.message == WM_KEYDOWN && msg.wParam == VK_F5 as usize {
+            app.action(45);
+            continue;
+        }
         if msg.message == WM_KEYDOWN && GetKeyState(VK_CONTROL as i32) < 0 {
             let shift = GetKeyState(VK_SHIFT as i32) < 0;
             let cmd = match msg.wParam {
@@ -951,6 +1062,12 @@ unsafe fn run() {
                     }
                 }
                 79 => 3,
+                189 | 109 => 84,
+                48 | 96 => 85,
+                187 | 107 => 86,
+                69 => 15,
+                80 => 16,
+                77 => 40,
                 83 => {
                     if shift {
                         5
@@ -973,7 +1090,10 @@ unsafe fn run() {
                 continue;
             }
         }
-        if (app.buttons.contains(&msg.hwnd) || app.tabs.iter().any(|x| x.button == msg.hwnd))
+        if (app.buttons.contains(&msg.hwnd)
+            || app.zoom_buttons.contains(&msg.hwnd)
+            || app.tools.contains(&msg.hwnd)
+            || app.tabs.iter().any(|x| x.button == msg.hwnd))
             && IsDialogMessageW(h, &msg) != 0
         {
             continue;

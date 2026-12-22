@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" UpgradeCode="25D55707-6570-4C88-B4EF-F6245B04F41B"
+           Name="Warraq Native Preview" Version="$(var.Version)" Manufacturer="Warraq" Language="1033">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited"/>
+    <MajorUpgrade DowngradeErrorMessage="A newer Warraq Native Preview is installed." AllowSameVersionUpgrades="yes"/>
+    <MediaTemplate EmbedCab="yes"/>
+    <Property Id="NSISINSTALL">
+      <RegistrySearch Id="FindNSIS" Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\WarraqNativePreview"
+                      Name="UninstallString" Type="raw" Win64="yes"/>
+    </Property>
+    <Condition Message="Remove the NSIS edition of Warraq Native Preview first.">Installed OR NOT NSISINSTALL</Condition>
+    <Icon Id="Warraq.ico" SourceFile="..\src-tauri\icons\icon.ico"/>
+    <Property Id="ARPPRODUCTICON" Value="Warraq.ico"/>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramMenuFolder"/>
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="NativeRoot" Name="WarraqNative">
+          <Directory Id="AppBin" Name="bin">
+            <Component Id="NativeApplication" Guid="01340CF1-0B20-4452-A65E-4AB6F650F1BC" Win64="yes">
+              <RegistryValue Root="HKCU" Key="Software\WarraqNativePreview" Name="MSI" Type="string"
+                             Value="$(var.Version)" KeyPath="yes"/>
+              <File Id="Program" Source="target\release\warraq-native.exe">
+                <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="Warraq Native Preview" WorkingDirectory="AppBin"/>
+              </File>
+              <File Id="Notices" Source="target\release\THIRD-PARTY.txt"/>
+              <RemoveFolder Id="RemoveBin" On="uninstall"/>
+              <RemoveFolder Id="RemoveRootIfEmpty" Directory="NativeRoot" On="uninstall"/>
+            </Component>
+          </Directory>
+        </Directory>
+      </Directory>
+    </Directory>
+    <Feature Id="Native" Title="Warraq Native Preview" Level="1">
+      <ComponentRef Id="NativeApplication"/>
+    </Feature>
+  </Product>
+</Wix>

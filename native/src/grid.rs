@@ -1,5 +1,7 @@
-//! Native Daftar text grid. Delimited values are data, never executable formulas.
+//! Native Daftar text grid. Numeric formulas are opt-in per window.
 #![allow(unsafe_op_in_unsafe_fn)]
+#[path = "formula.rs"]
+mod formula;
 use std::{
     cell::RefCell,
     collections::{BTreeMap, HashMap},
@@ -23,6 +25,7 @@ use windows_sys::{
 type Cell = (i32, i32);
 const ROWS: i32 = 100_000;
 const COLS: i32 = 256;
+const MK_CONTROL: usize = 8;
 struct Change {
     at: Cell,
     value: Option<String>,
@@ -210,6 +213,7 @@ impl Sheet {
 }
 #[derive(Clone, Copy, Default)]
 struct View {
+    percent: i32,
     at: Cell,
     top: i32,
     left: i32,
@@ -222,6 +226,13 @@ struct View {
     width: i32,
 }
 impl View {
+    fn offset(self, p: POINT) -> Cell {
+        let x = if self.ar { self.width - p.x - 1 } else { p.x };
+        (
+            (p.y - self.h).max(0) / self.h,
+            (x - self.num).max(0) / self.w,
+        )
+    }
     fn rect(self, r: i32, c: i32) -> RECT {
         let x = if c < 0 { 0 } else { self.num + self.w * c };
         let width = if c < 0 { self.num } else { self.w };
@@ -242,6 +253,7 @@ impl View {
     }
 }
 struct Grid {
+    calculator: Option<formula::Calculator>,
     sheet: Sheet,
     v: View,
     edit: HWND,
@@ -273,7 +285,69 @@ unsafe fn refresh(h: HWND) {
     }
     InvalidateRect(h, null_mut(), 0);
 }
+unsafe fn layout(h: HWND, direction: Option<i32>, anchor: Option<POINT>) {
+    let dpi = GetDpiForWindow(h).max(96) as i32;
+    let mut rc = RECT::default();
+    GetClientRect(h, &mut rc);
+    let (v, edit) = with(h, |g| {
+        let v = &mut g.v;
+        let prior = anchor.map(|p| v.offset(p));
+        v.percent = match direction {
+            Some(0) => 100,
+            Some(delta) => (v.percent + 10 * delta).clamp(60, 300),
+            None => v.percent,
+        };
+        let scaled = |base| (base * dpi * v.percent + 4800) / 9600;
+        v.width = rc.right;
+        v.w = scaled(132);
+        v.h = scaled(32);
+        v.num = scaled(72);
+        v.cols = ((rc.right - v.num) / v.w).max(1);
+        v.rows = (rc.bottom / v.h - 1).max(1);
+        if let (Some(p), Some((r, c))) = (anchor, prior) {
+            let after = v.offset(p);
+            v.left = (v.left + c - after.1).clamp(0, (COLS - v.cols).max(0));
+            v.top = (v.top + r - after.0).clamp(0, (ROWS - v.rows).max(0));
+        }
+        if anchor.is_none() || !g.edit.is_null() {
+            v.reveal()
+        }
+        (*v, g.edit)
+    });
+    let font = CreateFontW(
+        -(v.h / 2),
+        0,
+        0,
+        0,
+        400,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        5,
+        0,
+        w!("IBM Plex Sans Arabic"),
+    );
+    let old = with(h, |g| std::mem::replace(&mut g.font, font));
+    if !edit.is_null() {
+        let r = v.rect(v.at.0 - v.top, v.at.1 - v.left);
+        SendMessageW(edit, WM_SETFONT, font as usize, 1);
+        MoveWindow(edit, r.left, r.top, v.w, v.h, 1);
+    }
+    DeleteObject(old);
+    refresh(h)
+}
+/// Zoom around the selection. Zero resets the view to 100%.
+/// # Safety
+/// The caller must own this live grid on the UI thread.
+pub unsafe fn zoom(view: HWND, direction: i32) {
+    layout(view, Some(direction.signum()), None);
+}
 // Serialize the active cell without moving focus or changing undo history.
+/// # Safety
+/// The grid handle must be live and owned by this UI thread.
 pub unsafe fn snapshot(h: HWND) -> String {
     let e = with(h, |g| g.edit);
     if e.is_null() || SendMessageW(e, EM_GETMODIFY, 0, 0) == 0 {
@@ -316,6 +390,9 @@ unsafe extern "system" fn edit_proc(
     _id: usize,
     data: usize,
 ) -> LRESULT {
+    if msg == WM_MOUSEWHEEL && w & MK_CONTROL != 0 {
+        return SendMessageW(data as HWND, msg, w, l);
+    }
     if msg == WM_KEYDOWN && matches!(w as u16, VK_RETURN | VK_TAB | VK_ESCAPE) {
         let h = data as HWND;
         finish(h, w as u16 != VK_ESCAPE);
@@ -374,11 +451,17 @@ fn column(mut c: i32) -> String {
 unsafe fn paint(h: HWND) {
     let mut ps = PAINTSTRUCT::default();
     let dc = BeginPaint(h, &mut ps);
-    let (v, font) = with(h, |g| (g.v, g.font));
+    let (v, font) = with(h, |g| {
+        if let Some(calc) = &mut g.calculator {
+            calc.begin(&g.sheet)
+        }
+        (g.v, g.font)
+    });
     let old = SelectObject(dc, font);
     SetBkMode(dc, TRANSPARENT as i32);
-    FillRect(dc, &ps.rcPaint, GetSysColorBrush(COLOR_3DFACE));
-    let green = CreateSolidBrush(0x537a1b);
+    let brush = GetStockObject(DC_BRUSH);
+    SetDCBrushColor(dc, 0xd9dfe3);
+    FillRect(dc, &ps.rcPaint, brush);
     for r in -1..=v.rows {
         for c in -1..=v.cols {
             let mut rect = v.rect(r, c);
@@ -397,15 +480,20 @@ unsafe fn paint(h: HWND) {
             }
             rect.right -= 1;
             rect.bottom -= 1;
-            FillRect(
+            let highlighted = header && ((c >= 0 && at.1 == v.at.1) || (r >= 0 && at.0 == v.at.0));
+            SetDCBrushColor(
                 dc,
-                &rect,
                 if selected {
-                    green
+                    0x537a1b
+                } else if highlighted {
+                    0xe1efe1
+                } else if header {
+                    0xe7eff3
                 } else {
-                    GetSysColorBrush(if header { COLOR_3DFACE } else { COLOR_WINDOW })
+                    0xf7fcfe
                 },
             );
+            FillRect(dc, &rect, brush);
             let label: Vec<u16> = if header {
                 if r < 0 && c < 0 {
                     String::new()
@@ -417,15 +505,25 @@ unsafe fn paint(h: HWND) {
                 .encode_utf16()
                 .collect()
             } else {
-                with(h, |g| g.sheet.value(at).encode_utf16().take(1024).collect())
+                with(h, |g| {
+                    let raw = g.sheet.value(at);
+                    if let Some(calc) = &mut g.calculator {
+                        if raw.starts_with('=') {
+                            return calc.display(&g.sheet, at).encode_utf16().collect();
+                        }
+                    }
+                    raw.encode_utf16().take(1024).collect()
+                })
             };
             if !label.is_empty() {
                 SetTextColor(
                     dc,
                     if selected {
                         0xffffff
+                    } else if highlighted {
+                        0x385812
                     } else {
-                        GetSysColor(COLOR_WINDOWTEXT)
+                        0x202328
                     },
                 );
                 rect.left += 6;
@@ -451,7 +549,6 @@ unsafe fn paint(h: HWND) {
         }
     }
     SelectObject(dc, old);
-    DeleteObject(green);
     EndPaint(h, &ps);
 }
 unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -465,40 +562,17 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
             }
             return DefWindowProcW(h, msg, w, l);
         }
-        WM_SIZE | WM_DPICHANGED_AFTERPARENT => {
-            finish(h, true);
-            let dpi = GetDpiForWindow(h).max(96) as i32;
-            let mut rc = RECT::default();
-            GetClientRect(h, &mut rc);
-            let font = CreateFontW(
-                -16 * dpi / 96,
-                0,
-                0,
-                0,
-                400,
-                0,
-                0,
-                0,
-                1,
-                0,
-                0,
-                5,
-                0,
-                w!("Segoe UI"),
-            );
-            let old = with(h, |g| {
-                let v = &mut g.v;
-                v.width = rc.right;
-                v.w = 132 * dpi / 96;
-                v.h = 32 * dpi / 96;
-                v.num = 72 * dpi / 96;
-                v.cols = ((rc.right - v.num) / v.w).max(1);
-                v.rows = (rc.bottom / v.h - 1).max(1);
-                v.reveal();
-                std::mem::replace(&mut g.font, font)
-            });
-            DeleteObject(old);
-            refresh(h);
+        WM_SIZE | WM_DPICHANGED_AFTERPARENT => layout(h, None, None),
+        WM_MOUSEWHEEL if w & MK_CONTROL != 0 => {
+            let mut pt = POINT {
+                x: l as i16 as i32,
+                y: (l >> 16) as i16 as i32,
+            };
+            ScreenToClient(h, &mut pt);
+            let direction = ((w >> 16) as i16 as i32).signum();
+            if direction != 0 {
+                layout(h, Some(direction), Some(pt))
+            }
         }
         WM_ERASEBKGND => return 1,
         WM_PAINT => paint(h),
@@ -646,8 +720,10 @@ pub unsafe fn create(parent: HWND, csv: &str, delimiter: u8, ar: bool) -> HWND {
             all.borrow_mut().insert(
                 h as usize,
                 Grid {
+                    calculator: None,
                     sheet,
                     v: View {
+                        percent: 100,
                         ar,
                         ..Default::default()
                     },
@@ -659,6 +735,56 @@ pub unsafe fn create(parent: HWND, csv: &str, delimiter: u8, ar: bool) -> HWND {
         SendMessageW(h, WM_SIZE, 0, 0);
     }
     h
+}
+/// # Safety
+/// The grid handle must be live and owned by this UI thread.
+pub unsafe fn formulas(h: HWND) -> bool {
+    with(h, |g| g.calculator.is_some())
+}
+/// # Safety
+/// The grid handle must be live and owned by this UI thread.
+pub unsafe fn toggle_formulas(h: HWND) -> bool {
+    finish(h, true);
+    let enabled = with(h, |g| {
+        g.calculator = if g.calculator.is_some() {
+            None
+        } else {
+            Some(Default::default())
+        };
+        g.calculator.is_some()
+    });
+    InvalidateRect(h, null_mut(), 0);
+    enabled
+}
+/// # Safety
+/// The grid handle must be live and owned by this UI thread.
+pub unsafe fn rows(h: HWND) -> Option<Vec<Vec<String>>> {
+    finish(h, true);
+    with(h, |g| {
+        let mut data = g.sheet.rows.clone();
+        let mut fields = data.iter().map(Vec::len).sum::<usize>();
+        for (&(r, c), value) in &g.sheet.edits {
+            let (r, c) = (r as usize, c as usize);
+            if r >= data.len() {
+                data.resize_with(r + 1, Vec::new)
+            }
+            let row = &mut data[r];
+            if c >= row.len() {
+                fields += c + 1 - row.len();
+                if fields > 2_000_000 {
+                    return None;
+                }
+                row.resize_with(c + 1, String::new);
+            }
+            row[c] = value.clone();
+        }
+        Some(data)
+    })
+}
+pub fn tsv_to_csv(input: &str) -> Option<String> {
+    let mut sheet = Sheet::parse(input, b'\t')?;
+    sheet.delim = ',';
+    Some(sheet.output())
 }
 /// Commit any pending edit and serialize the sheet.
 /// # Safety
@@ -685,6 +811,7 @@ pub unsafe fn saved(h: HWND) {
 }
 #[test]
 fn roundtrip() {
+    assert_eq!(tsv_to_csv("one,two\tthree").unwrap(), "\"one,two\",three");
     let src = "\u{feff}name,العربية,\r\n\"x,\"\"y\"\"\",\"a\r\nb\",42\r\n";
     let mut s = Sheet::parse(src, b',').unwrap();
     assert_eq!(s.output(), src);
@@ -729,6 +856,15 @@ fn grid_control() {
             SendMessageW(h, WM_CHAR, 'ع' as usize, 0);
             assert!(dirty(h));
             let edit = with(h, |g| g.edit);
+            let original = with(h, |g| g.v);
+            zoom(h, 1);
+            with(h, |g| {
+                assert!(g.v.w > original.w);
+                assert_eq!(g.v.at, original.at);
+                assert_eq!(g.edit, edit);
+                assert_eq!(g.sheet.rev, 0);
+            });
+            zoom(h, 0);
             SendMessageW(edit, WM_KEYDOWN, VK_RETURN as usize, 0);
             assert_eq!(text(h), "a,ع");
             saved(h);
@@ -738,6 +874,39 @@ fn grid_control() {
             SendMessageW(edit, WM_KEYDOWN, VK_ESCAPE as usize, 0);
             assert_eq!(text(h), "a,ع");
             SendMessageW(h, WM_MOUSEWHEEL, 120 << 16, 0);
+            assert!(!formulas(h));
+            assert!(toggle_formulas(h));
+            with(h, |g| {
+                g.sheet.edit(g.v.at, "=2*3".into());
+                let calc = g.calculator.as_mut().unwrap();
+                calc.begin(&g.sheet);
+                assert_eq!(calc.display(&g.sheet, g.v.at), "6");
+            });
+            SendMessageW(h, WM_KEYDOWN, VK_F2 as usize, 0);
+            let edit = with(h, |g| g.edit);
+            assert_eq!(GetWindowTextLengthW(edit), 4);
+            assert_eq!(rows(h).unwrap()[1][1], "=2*3");
+            assert!(text(h).contains("=2*3"));
+            assert!(!toggle_formulas(h));
+            let point = POINT {
+                x: if rtl { original.width - 350 } else { 350 },
+                y: 380,
+            };
+            let cell = |v: View| {
+                let (r, c) = v.offset(point);
+                (v.top + r, v.left + c)
+            };
+            let before = with(h, |g| (cell(g.v), g.v.at, g.sheet.rev));
+            let mut screen = point;
+            ClientToScreen(h, &mut screen);
+            let l = (screen.x as u16 as isize) | ((screen.y as u16 as isize) << 16);
+            SendMessageW(h, WM_MOUSEWHEEL, (120 << 16) | MK_CONTROL, l);
+            with(h, |g| {
+                assert_eq!(g.v.percent, 110);
+                assert_eq!(before, (cell(g.v), g.v.at, g.sheet.rev));
+            });
+            zoom(h, -1);
+            assert_eq!(with(h, |g| g.v.percent), 100);
             DestroyWindow(h);
         }
         DestroyWindow(parent);

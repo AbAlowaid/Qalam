@@ -59,8 +59,10 @@ pub fn available() -> io::Result<Vec<Draft>> {
         .flatten()
         .map(|f| f.path())
         .filter(|p| {
-            matches!(crate::ext(p).as_str(), "txt" | "csv" | "tsv")
-                && p.is_file()
+            matches!(
+                crate::ext(p).as_str(),
+                "txt" | "csv" | "tsv" | "rtf" | "minbar"
+            ) && p.is_file()
                 && !p.is_symlink()
         })
         .filter_map(|p| Draft::acquire(p).ok())

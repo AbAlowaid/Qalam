@@ -55,3 +55,9 @@ The engine budget passed. These are separate Node runs, not evidence of a Rust s
 - [x] Local release build, formatting, strict Clippy, nine Rust tests and Windows smoke test including forced termination. Add independent CI job. Hosted run pending.
 - [x] Measure preview executable at 749,568 bytes. A hidden text launch observed the title after 117 ms and sampled 21,680,128 working-set bytes. This is a single observation with polling and excludes visible paint. The previous browser FCP measurements use a different metric.
 - [ ] Complete feature parity and release gates in [native notes](../native/README.md). Pending end-to-end restore dialog verification, accessibility review, large-document performance and signed installers.
+## Native 0.2.0 checkpoint after custom UI migration
+
+- [x] Rust-drawn bilingual home, editor tabs, toolbar and zoom controls with local fonts, recent paths and language persistence. Added separate PDF canvas, page operations on copies, editable RTF subset, slide text editing and slideshow, formula mode, text-view printing and Office text export.
+- [x] Final checkpoint passed strict Clippy, 30 release tests, both native smoke scripts including recovery Yes, Cancel and Discard, and local package payload checks. Unsigned ZIP, NSIS and MSI are in native/target/release/bundle. No preview installer was run on the user's machine.
+- [x] Windows x64 release executable 4,033,536 bytes. One hidden launch measured 193 ms to title observation and 23,801,856 bytes working set. Different metric from the older WebView test.
+- [ ] Remaining gates include document fidelity, project interoperability, richer editing, PDF annotation, durable history, settings, dark theme, assistive technology, printing on hardware, large file responsiveness, installation and upgrade testing, hosted CI and signing. The earlier measurements and limitations above describe older builds.

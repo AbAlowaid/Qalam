@@ -249,7 +249,13 @@ fn sheet(xml: &str, strings: &[String], left: &mut usize) -> Result<String> {
                         Some("b") if value == "0" => "FALSE",
                         _ => &value,
                     };
-                    push(&mut out, s, left)?;
+                    if s.contains(['\t', '\n', '\r', '"']) {
+                        push(&mut out, "\"", left)?;
+                        push(&mut out, &s.replace('"', "\"\""), left)?;
+                        push(&mut out, "\"", left)?;
+                    } else {
+                        push(&mut out, s, left)?;
+                    }
                 }
             }
             Token::End(b"row") => push(&mut out, "\r\n", left)?,
@@ -397,6 +403,15 @@ mod tests {
         assert_eq!(
             preview(file, "xlsx").unwrap(),
             ["\r\n\tدفتر!\t\t4\t=D2\r\n"]
+        );
+    }
+    #[test]
+    fn sheet_delimiters_stay_inside_cells() {
+        let xml = "<row><c><v>a\tb\"c</v></c><c><v>two</v></c></row>";
+        let tsv = sheet(xml, &[], &mut 99).unwrap();
+        assert_eq!(
+            crate::grid::tsv_to_csv(&tsv).unwrap(),
+            "\"a\tb\"\"c\",two\r\n"
         );
     }
     #[test]
