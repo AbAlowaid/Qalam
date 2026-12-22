@@ -48,3 +48,10 @@ The engine budget passed. These are separate Node runs, not evidence of a Rust s
 - Physical printing, native OS drag and drop, file clipboard exchange, secondary-monitor transitions, Windows 10, Linux and macOS remain unverified. The MSI installation, uninstall cleanup, runtime provisioning on a machine without WebView2, signing, updates and hosted CI have not been exercised.
 - The workspace keeps one active editor instance per live document and does not migrate live undo stacks between windows. Separate windows open the saved version. Recovery is periodic, not continuous. Project files require the original local key. Settings cover a subset of the requested controls. Existing format limitations remain. There is no universal import cancellation or exhaustive fidelity or performance certification.
 - Keep the development branch separate from production. See [build and data-safety notes](README.md) and [dependency acknowledgments](THIRD_PARTY.md).
+## Standalone native migration · Windows preview
+
+- [x] Separate Rust desktop target under `native/` with no WebView dependencies. Preserve the earlier suite for unsupported workflows.
+- [x] Exercise text editing, CSV/TSV grid, PDF rasterization, Office text previews, bilingual controls, file conflict detection and recovery snapshots.
+- [x] Local release build, formatting, strict Clippy, nine Rust tests and Windows smoke test including forced termination. Add independent CI job. Hosted run pending.
+- [x] Measure preview executable at 749,568 bytes. A hidden text launch observed the title after 117 ms and sampled 21,680,128 working-set bytes. This is a single observation with polling and excludes visible paint. The previous browser FCP measurements use a different metric.
+- [ ] Complete feature parity and release gates in [native notes](../native/README.md). Pending end-to-end restore dialog verification, accessibility review, large-document performance and signed installers.
