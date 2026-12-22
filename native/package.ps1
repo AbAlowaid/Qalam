@@ -17,6 +17,7 @@ try {
   $version = $Matches[1]
   $env:NSIS_HOME = $Nsis
   Invoke-BuildTool node @('notices.mjs')
+  Invoke-BuildTool node @('types.mjs')
   $release = Join-Path $PSScriptRoot 'target\release'
   $bundle = Join-Path $release 'bundle'
   $work = Join-Path $release ('pack-' + [guid]::NewGuid())

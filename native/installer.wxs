@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="*" UpgradeCode="25D55707-6570-4C88-B4EF-F6245B04F41B"
-           Name="Warraq Native Preview" Version="$(var.Version)" Manufacturer="Warraq" Language="1033">
+           Name="Warraq Native" Version="$(var.Version)" Manufacturer="Warraq" Language="1033">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited"/>
-    <MajorUpgrade DowngradeErrorMessage="A newer Warraq Native Preview is installed." AllowSameVersionUpgrades="yes"/>
+    <MajorUpgrade DowngradeErrorMessage="A newer Warraq Native is installed." AllowSameVersionUpgrades="yes"/>
     <MediaTemplate EmbedCab="yes"/>
     <Property Id="NSISINSTALL">
       <RegistrySearch Id="FindNSIS" Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\WarraqNativePreview"
                       Name="UninstallString" Type="raw" Win64="yes"/>
     </Property>
-    <Condition Message="Remove the NSIS edition of Warraq Native Preview first.">Installed OR NOT NSISINSTALL</Condition>
+    <Condition Message="Remove the NSIS edition of Warraq Native first.">Installed OR NOT NSISINSTALL</Condition>
     <Icon Id="Warraq.ico" SourceFile="..\src-tauri\icons\icon.ico"/>
     <Property Id="ARPPRODUCTICON" Value="Warraq.ico"/>
     <Directory Id="TARGETDIR" Name="SourceDir">
@@ -21,9 +21,15 @@
               <RegistryValue Root="HKCU" Key="Software\WarraqNativePreview" Name="MSI" Type="string"
                              Value="$(var.Version)" KeyPath="yes"/>
               <File Id="Program" Source="target\release\warraq-native.exe">
-                <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="Warraq Native Preview" WorkingDirectory="AppBin"/>
+                <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="Warraq Native" WorkingDirectory="AppBin"/>
               </File>
               <File Id="Notices" Source="target\release\THIRD-PARTY.txt"/>
+              <!-- Adds Warraq to "Open with" without changing any default application. -->
+              <RegistryKey Root="HKCU" Key="Software\Classes\Applications\warraq-native.exe" ForceDeleteOnUninstall="yes">
+                <RegistryValue Name="FriendlyAppName" Type="string" Value="Warraq Native"/>
+                <RegistryValue Key="shell\open\command" Type="string" Value="&quot;[#Program]&quot; &quot;%1&quot;"/>
+                <?include target\release\types.wxi ?>
+              </RegistryKey>
               <RemoveFolder Id="RemoveBin" On="uninstall"/>
               <RemoveFolder Id="RemoveRootIfEmpty" Directory="NativeRoot" On="uninstall"/>
             </Component>
@@ -31,7 +37,7 @@
         </Directory>
       </Directory>
     </Directory>
-    <Feature Id="Native" Title="Warraq Native Preview" Level="1">
+    <Feature Id="Native" Title="Warraq Native" Level="1">
       <ComponentRef Id="NativeApplication"/>
     </Feature>
   </Product>

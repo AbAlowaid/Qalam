@@ -68,7 +68,7 @@ function Wait-For([scriptblock]$Test, [string]$What, [int]$Ms = 10000) {
     if ($r) { return $r }
     Start-Sleep -Milliseconds 30
   }
-  throw "Timed out waiting for $What. Title: $([WarraqDriver]::Title($script:h)). Visible: $((Get-Names) -join ' | ')"
+  throw "Timed out waiting for $What. Title: $([WarraqDriver]::Title($script:h)). Visible: $($n = (Get-Names) -join ' | '; $n.Substring(0, [Math]::Min(500, $n.Length)))"
 }
 function Get-Elements {
   $script:root.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
@@ -82,14 +82,31 @@ function Wait-Title([string]$Pattern) {
   [void](Wait-For { [WarraqDriver]::Title($script:h) -like $Pattern } "title $Pattern")
 }
 function Invoke-Element([string]$Name) {
-  $e = Wait-For { Find-Element $Name } "'$Name'"
-  $x = $null
-  if ($e.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$x)) { $x.Invoke() }
-  elseif ($e.TryGetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern, [ref]$x)) { $x.Select() }
-  elseif ($e.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern, [ref]$x)) { $x.Toggle() }
-  elseif ($e.TryGetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$x)) { $x.Expand() }
-  else { throw "'$Name' cannot be activated" }
+  # The tree is rebuilt with every frame, so an element can vanish between finding and using it.
+  for ($try = 0; ; $try++) {
+    $e = Wait-For { Find-Element $Name } "'$Name'"
+    $x = $null
+    try {
+      if ($e.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$x)) { $x.Invoke() }
+      elseif ($e.TryGetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern, [ref]$x)) { $x.Select() }
+      elseif ($e.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern, [ref]$x)) { $x.Toggle() }
+      elseif ($e.TryGetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$x)) { $x.Expand() }
+      else { throw "'$Name' cannot be activated" }
+      break
+    } catch [Windows.Automation.ElementNotAvailableException] { if ($try -ge 5) { throw } }
+  }
   Start-Sleep -Milliseconds 60
+}
+# Menus close when another window takes the focus, so open the menu again if its item is gone.
+function Invoke-Menu([string]$Menu, [string]$Name) {
+  for ($try = 0; $try -lt 6; $try++) {
+    Invoke-Element $Menu
+    for ($i = 0; $i -lt 20; $i++) {
+      if (Find-Element $Name) { Invoke-Element $Name; return }
+      Start-Sleep -Milliseconds 30
+    }
+  }
+  throw "No '$Name' in '$Menu'"
 }
 function Set-Focus([string]$Name) { (Wait-For { Find-Element $Name } "'$Name'").SetFocus(); Start-Sleep -Milliseconds 80 }
 function Send-Text([string]$Text) {

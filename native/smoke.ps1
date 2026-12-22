@@ -1,86 +1,108 @@
-$ErrorActionPreference='Stop'
-Add-Type @"
-using System;
-using System.Runtime.InteropServices;
-public class WarraqTest {
- [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h,int msg,IntPtr w,IntPtr l);
- [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h,out int pid);
- [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h,System.Text.StringBuilder s,int size);
- public static IntPtr Find(int id){
-  IntPtr h=IntPtr.Zero;
-  while((h=FindWindowEx(IntPtr.Zero,h,"WarraqNative",null))!=IntPtr.Zero){
-   int pid;GetWindowThreadProcessId(h,out pid);if(pid==id)return h;
+# End to end checks of the release program in disposable profiles, driven through UI Automation.
+# Cases run at the same time, each in its own process. Use -Case to run one.
+param([string]$Case, [string]$Shots)
+$ErrorActionPreference = 'Stop'
+$cases = 'home', 'editors', 'save', 'recovery', 'forward'
+if (!$Case) {
+  $runs = foreach ($c in $cases) {
+    $si = New-Object Diagnostics.ProcessStartInfo 'powershell.exe'
+    $si.Arguments = "-NoProfile -ExecutionPolicy Bypass -File ""$PSCommandPath"" -Case $c" + $(if ($Shots) { " -Shots ""$Shots""" })
+    $si.UseShellExecute = $false; $si.RedirectStandardOutput = $true; $si.RedirectStandardError = $true
+    $p = [Diagnostics.Process]::Start($si)
+    [pscustomobject]@{ Name = $c; P = $p; Out = $p.StandardOutput.ReadToEndAsync(); Err = $p.StandardError.ReadToEndAsync() }
   }
-  return h;
- }
- [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h,int msg,IntPtr w,IntPtr l);
- [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent,IntPtr prev,string cls,string text);
- [DllImport("user32.dll", CharSet=CharSet.Unicode, EntryPoint="SendMessageW")] public static extern IntPtr Insert(IntPtr h,int msg,IntPtr w,string s);
+  $bad = 0
+  foreach ($r in $runs) {
+    if (!$r.P.WaitForExit(120000)) { $r.P.Kill() }
+    if ($r.P.ExitCode -eq 0) { "PASS $($r.Name): $($r.Out.Result.Trim())" }
+    else { $bad++; "FAIL $($r.Name): $($r.Out.Result) $($r.Err.Result)" }
+  }
+  exit $bad
 }
-"@
-function Wait-Title($pattern){
- for($i=0;$i -lt 100;$i++){
-  $p.Refresh()
-  if($p.HasExited){throw "Exit $($p.ExitCode)"}
-  $script:h=[WarraqTest]::Find($p.Id)
-  $title=New-Object Text.StringBuilder 512
-  [void][WarraqTest]::GetWindowText($script:h,$title,512)
-  if($title.ToString() -like $pattern){return}
-  Start-Sleep -Milliseconds 50
- }
- throw "Expected $pattern, found $title"
+. "$PSScriptRoot\tests\driver.ps1"
+function Get-Data([string]$Path) { Join-Path $script:profileDir "WarraqNative\$Path" }
+function Set-Settings([hashtable]$Values) {
+  [void](New-Item -ItemType Directory -Force -Path (Get-Data ''))
+  [IO.File]::WriteAllText((Get-Data 'settings.json'), ($Values | ConvertTo-Json))
 }
-function Invoke-CommandId([int]$id){
- [void][WarraqTest]::SendMessage($script:h,273,[IntPtr]$id,[IntPtr]::Zero)
- Start-Sleep -Milliseconds 120
-}
-$exe=Join-Path $PSScriptRoot 'target\release\warraq-native.exe'
-$dir=New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid()))
-$file=Join-Path $dir.FullName 'note.txt'
-$env:LOCALAPPDATA=$dir.FullName
-$sample='Warraq '+[char]0x642+[char]0x644+[char]0x645
-[IO.File]::WriteAllText($file,$sample)
-$pdf=(Resolve-Path "$PSScriptRoot\..\assets\field-notes.pdf").Path
-foreach($path in @($file,$pdf)){
- $watch=[Diagnostics.Stopwatch]::StartNew()
- $p=Start-Process -FilePath $exe -ArgumentList "--en ""$path""" -WindowStyle Hidden -PassThru
- try{
- if($path -eq $file){
- Wait-Title 'note.txt*Midad*'
- Write-Output "Launch to title observed $($watch.ElapsedMilliseconds) ms. Working set $($p.WorkingSet64) bytes."
- $edit=[WarraqTest]::FindWindowEx($script:h,[IntPtr]::Zero,'RICHEDIT50W',$null)
- if(!$edit.ToInt64()){throw 'Missing text control'}
- [void][WarraqTest]::SendMessage($edit,177,[IntPtr]0,[IntPtr]0)
- [void][WarraqTest]::Insert($edit,194,[IntPtr]1,'Test ')
- Start-Sleep -Milliseconds 400
- Invoke-CommandId 4
- if([IO.File]::ReadAllText($file) -ne "Test $sample"){throw "Round trip failed $([IO.File]::ReadAllText($file))"}
- Invoke-CommandId 2
- Wait-Title '*Daftar*'
- Invoke-CommandId 10
- Wait-Title 'note.txt*'
- Invoke-CommandId 12
- Wait-Title ('*'+[char]0x645+[char]0x62f+[char]0x627+[char]0x62f+'*')
- }else{Wait-Title '*Qalam*'}
- Invoke-CommandId 9
- if(!$p.WaitForExit(3000)){throw 'Close failed'}
- }finally{if(!$p.HasExited){$p.Kill()}}
-}
-$p=Start-Process -FilePath $exe -ArgumentList "--en ""$file""" -WindowStyle Hidden -PassThru
-try{
- Wait-Title 'note.txt*Midad*'
- if($p.Modules.ModuleName -match 'webview|msedge'){throw 'Unexpected browser module'}
- $edit=[WarraqTest]::FindWindowEx($script:h,[IntPtr]::Zero,'RICHEDIT50W',$null)
- [void][WarraqTest]::SendMessage($edit,177,[IntPtr]0,[IntPtr]0)
- [void][WarraqTest]::Insert($edit,194,[IntPtr]1,'Recover ')
- [void][WarraqTest]::PostMessage($script:h,275,[IntPtr]2,[IntPtr]0)
- $drafts=Join-Path $dir.FullName 'WarraqNative/Recovery'
- for($i=0;$i -lt 50;$i++){
-  Start-Sleep -Milliseconds 50
-  $copy=Get-ChildItem $drafts -Filter '*.txt' -ErrorAction SilentlyContinue | Select-Object -First 1
-  if($copy){break}
- }
-}finally{if(!$p.HasExited){$p.Kill();$p.WaitForExit()}}
-if(!$copy -or [IO.File]::ReadAllText($copy.FullName) -ne "Recover Test $sample"){throw 'Missing recovery copy'}
-if([IO.File]::ReadAllText($file) -ne "Test $sample"){throw 'Original changed'}
-Write-Output 'PASS text, UTF-8 save, grid, tabs, Arabic switch, PDF, close and forced exit backup'
+function Get-Drafts { @(Get-ChildItem -LiteralPath (Get-Data 'Recovery') -File -ErrorAction SilentlyContinue | Where-Object Extension -notin '.lock') }
+function Shot([string]$Name) { if ($Shots) { Save-Shot (Join-Path $Shots "$Name.png") } }
+function Close-Unsaved { Close-Warraq; Invoke-Element "Don't save"; Wait-Exit }
+$editors = [ordered]@{ Midad = 'New Documents file in Midad'; Daftar = 'New Spreadsheets file in Daftar'; Minbar = 'New Presentations file in Minbar' }
+$dots = [char]0x2026
+New-Sandbox
+try {
+  Set-Settings @{ version = 3; language = 'en'; autosave = 5 }
+  switch ($Case) {
+    home {
+      Start-Warraq
+      [void](Wait-For { Find-Element 'File' } 'the menu bar')
+      if (($script:p.Modules | ForEach-Object ModuleName) -match 'webview|msedge|libcef|node\.dll') { throw 'Browser module loaded' }
+      Invoke-Menu 'File' "Settings$dots"; Invoke-Element 'Dark'
+      Shot 'settings-dark'
+      Send-Key 27
+      $script:p.Refresh()
+      "window after $script:started ms, working set $([math]::Round($script:p.WorkingSet64 / 1MB)) MB"
+      Close-Warraq; Wait-Exit
+      if ((Get-Content -Raw (Get-Data 'settings.json')) -notmatch '(?i)dark') { throw 'Theme was not kept' }
+    }
+    editors {
+      Start-Warraq
+      foreach ($e in $editors.Keys) {
+        Invoke-Element $editors[$e]
+        Wait-Title "*$e*"
+        Shot "new-$e"
+        Invoke-Element 'New tab'
+        Wait-Title 'Warraq*'
+      }
+      "$($editors.Count) blank documents"
+      Close-Warraq; Wait-Exit
+    }
+    save {
+      $file = Join-Path $script:sandbox 'deck.pptx'
+      Copy-Item -LiteralPath "$PSScriptRoot\tests\fixtures\deck.pptx" $file
+      $before = (Get-FileHash $file).Hash
+      Start-Warraq $file
+      Wait-Title 'deck.pptx*'
+      Invoke-Element 'Hide this slide in the show'
+      if ((Get-FileHash $file).Hash -ne $before) { throw 'File changed before saving' }
+      Invoke-Menu 'File' 'Save'
+      [void](Wait-For { (Get-FileHash $file).Hash -ne $before } 'the saved file')
+      [void](Wait-For { Find-Element 'deck.pptx' } 'the saved state')
+      Close-Warraq; Wait-Exit
+      'file kept until saved, then replaced'
+    }
+    recovery {
+      Start-Warraq
+      Invoke-Element $editors.Minbar
+      Wait-Title '*Minbar*'
+      Invoke-Element 'Hide this slide in the show'
+      [void](Wait-For { Get-Drafts } 'a recovery copy' 15000)
+      Start-Sleep -Milliseconds 500
+      $script:p.Kill(); $script:p.WaitForExit()
+      Start-Warraq
+      Shot 'recovery'
+      Invoke-Element 'Open all'
+      Wait-Title '*Minbar*'
+      Close-Warraq
+      Invoke-Element 'Cancel'
+      Wait-Title '*Minbar*'
+      Close-Unsaved
+      if (Get-Drafts) { throw 'Discarding left recovery files behind' }
+      'forced exit, restore, cancel, discard'
+    }
+    forward {
+      $file = Join-Path $script:sandbox 'deck.pptx'
+      Copy-Item -LiteralPath "$PSScriptRoot\tests\fixtures\deck.pptx" $file
+      Start-Warraq
+      $si = New-Object Diagnostics.ProcessStartInfo (Resolve-Path -LiteralPath $script:exe).ProviderPath
+      $si.UseShellExecute = $false; $si.EnvironmentVariables['LOCALAPPDATA'] = $script:profileDir; $si.Arguments = """$file"""
+      $second = [Diagnostics.Process]::Start($si)
+      if (!$second.WaitForExit(8000)) { $second.Kill(); throw 'Second copy kept running' }
+      Wait-Title 'deck.pptx*'
+      Close-Warraq; Wait-Exit
+      'second launch opened its file in the first window'
+    }
+    default { throw "Unknown case $Case" }
+  }
+} finally { Remove-Sandbox }
