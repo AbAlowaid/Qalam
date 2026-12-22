@@ -71,6 +71,10 @@ async function unpack(tool, input) {
 
 function workbook(app, { toJSON, fromJSON, newId }) {
   return {
+    workbook() {
+      app.grid.saveSel();
+      return new Blob([JSON.stringify({app:'daftar',version:1,name:app.meta.name,data:toJSON(app.doc)})],{type:'application/json'});
+    },
     commit() {
       if (!app.commitActive()) throw new Error(t('Correct the cell before saving.', 'صحّح الخلية قبل الحفظ.'));
     },

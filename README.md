@@ -1,5 +1,7 @@
 # Warraq (وَرَّاق)
 
+For the Windows desktop build, see [installation, local project safety and development](desktop/README.md) and [the verification log](desktop/CHECKLIST.md). The web version still runs independently.
+
 Office tools that read Arabic properly. Warraq is a set of editors for PDF files, spreadsheets, documents and slides, built for Arabic and English together. Everything runs in the browser and files are never uploaded.
 
 | Tool | Name | Opens | Status |

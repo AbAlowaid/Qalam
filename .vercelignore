@@ -1,0 +1,6 @@
+src-tauri/
+desktop/
+dist/
+node_modules/
+.github/
+*.log

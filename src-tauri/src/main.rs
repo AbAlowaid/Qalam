@@ -69,7 +69,7 @@ async fn menus(window: WebviewWindow, ar: bool) -> Result<(), ()> {
         .text("open", t("Open…\tCtrl+O", "فتح…\tCtrl+O"))
         .text("window", t("New window", "نافذة جديدة"))
         .separator()
-        .text("save", t("Save project\tCtrl+S", "حفظ المشروع\tCtrl+S"))
+        .text("save", t("Save\tCtrl+S", "حفظ\tCtrl+S"))
         .text(
             "as",
             t(

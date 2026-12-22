@@ -854,7 +854,7 @@ const STR = {
 
 if (globalThis.warraqDesktop) {
   Object.assign(STR.en, {
-    download: 'Save PDF', 'keys.save': 'Save PDF', 'dl.quick': 'Save PDF', 'dl.more': 'Export options',
+    download: 'Save project', 'keys.save': 'Save project', 'dl.quick': 'Save project', 'dl.more': 'Export options',
     'dl.title': 'Export options', 'dl.go': 'Export', saved: 'Saved {name}.',
     renameHint: 'Choose a name for the exported PDF. Suggested name: {name}.',
     renameSet: 'Export as {name}. Click to rename.', renameDone: 'Export name changed to {name}.',
@@ -863,7 +863,7 @@ if (globalThis.warraqDesktop) {
     dropOpenSub: 'The file opens locally. Nothing is uploaded.',
   });
   Object.assign(STR.ar, {
-    download: 'حفظ PDF', 'keys.save': 'حفظ PDF', 'dl.quick': 'حفظ PDF', 'dl.more': 'خيارات التصدير',
+    download: 'حفظ المشروع', 'keys.save': 'حفظ المشروع', 'dl.quick': 'حفظ المشروع', 'dl.more': 'خيارات التصدير',
     'dl.title': 'خيارات التصدير', 'dl.go': 'تصدير', saved: 'حُفظ {name}.',
     'dl.savedSize': 'حُفظ {name} ({size}).', 'dl.savedSmall': 'حُفظ {name} ({size}) ووفّر الضغط {saved}.',
     renameHint: 'اختر اسمًا لملف PDF المُصدَّر. الاسم المقترح {name}.',

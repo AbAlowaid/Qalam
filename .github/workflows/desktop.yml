@@ -1,0 +1,45 @@
+name: Warraq desktop
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          npm ci
+          npx playwright install chromium
+          python -m pip install lxml python-docx python-pptx
+          "MIDAD_PYTHON=$((Get-Command python).Source)" | Out-File -FilePath $env:GITHUB_ENV -Append
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt
+          rustup default stable
+      - run: npm test
+      - run: npm run stage
+      - working-directory: src-tauri
+        run: cargo fmt --check
+      - working-directory: src-tauri
+        run: cargo clippy --locked --all-targets --all-features -- -D warnings
+      - working-directory: src-tauri
+        run: cargo test --locked
+      - run: npm run package
+      - run: node desktop/notices.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: warraq-windows-x64-unsigned
+          path: |
+            src-tauri/target/release/warraq.exe
+            src-tauri/target/release/THIRD-PARTY.txt
+            src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/bundle/msi/*.msi
+          if-no-files-found: error

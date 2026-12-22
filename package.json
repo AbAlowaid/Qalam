@@ -5,7 +5,7 @@
   "scripts": {
     "web": "node tests/server.mjs 8099",
     "stage": "node desktop/build.mjs",
-    "dev": "tauri dev",
+    "dev": "npm run stage && cargo run --locked --manifest-path src-tauri/Cargo.toml",
     "release": "tauri build --no-bundle",
     "package": "tauri build",
     "test": "node tests/suite.mjs",

@@ -115,13 +115,25 @@ pub async fn library(db: State<'_, Library>) -> Result<Listing> {
 #[tauri::command]
 pub async fn remember(db: State<'_, Library>, files: State<'_, Files>, id: String) -> Result<i64> {
     let path = files.path(&id).map_err(|_| INVALID)?;
-    db.run(move|conn|{
-        let size=path.metadata().map(|m|m.len() as i64).unwrap_or(0);
-        let tx=conn.transaction()?;
-        let key=tx.query_row("INSERT INTO recent(path,used,size) VALUES(?1,CAST(unixepoch('subsec')*1000 AS INTEGER),?2)
-           ON CONFLICT(path) DO UPDATE SET used=excluded.used,size=excluded.size RETURNING id",
-           params![path.to_string_lossy(),size],|r|r.get(0))?;
-        tx.execute("DELETE FROM recent WHERE pinned=0 AND id NOT IN (SELECT id FROM recent WHERE pinned=0 ORDER BY used DESC LIMIT 50)",[])?;
+    let size = tauri::async_runtime::spawn_blocking({
+        let path = path.clone();
+        move || path.metadata().map(|m| m.len() as i64).unwrap_or(0)
+    })
+    .await
+    .map_err(|_| STORAGE)?;
+    db.run(move |conn| {
+        let tx = conn.transaction()?;
+        let key = tx.query_row(
+            "INSERT INTO recent(path,used,size) VALUES(?1,CAST(unixepoch('subsec')*1000 AS INTEGER),?2)
+             ON CONFLICT(path) DO UPDATE SET used=excluded.used,size=excluded.size RETURNING id",
+            params![path.to_string_lossy(), size],
+            |r| r.get(0),
+        )?;
+        tx.execute(
+            "DELETE FROM recent WHERE pinned=0 AND id NOT IN
+             (SELECT id FROM recent WHERE pinned=0 ORDER BY used DESC LIMIT 50)",
+            [],
+        )?;
         tx.commit()?;
         Ok(key)
     }).await

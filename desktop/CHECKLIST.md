@@ -7,7 +7,44 @@
 - [x] Run 29 browser and engine checks, including independent Office readers and offline reload.
 - [x] Verify bilingual workspace, settings, recovery and multi-window behavior.
 - [x] Run browser, native, filesystem and document fidelity regressions.
-- [ ] Review security, performance, accessibility and interaction issues.
+- [x] Review the desktop file boundary, startup, home accessibility and tested editor interactions.
 - [x] Package both Windows installers and exercise the per-user NSIS installation.
-- [ ] Record measurements, limitations and release instructions.
+- [x] Record measurements, limitations and release instructions.
 - [ ] Push development branch only.
+## Local verification on 22 December 2026
+
+Windows 11 Home 10.0.26300, Intel Core Ultra 9 285H, 16 logical processors, x64 MSVC Rust stable, Node 24.20, Tauri 2.13.1. Tests used an isolated WebView2 data folder, local files and Playwright over a temporary debugging connection. The reference results are individual runs. A fresh profile is a proxy for cold startup. The Windows filesystem cache was not flushed.
+
+| Measurement | Standalone release | Installed NSIS build |
+| --- | ---: | ---: |
+| Process launch to first contentful paint, new profile | 593 ms | 634 ms |
+| Later launches, same profile | 402, 403, 410 ms | 427, 427 ms |
+| Ctrl+Tab dispatch median across 20 presses | 5.0 ms | 7.0 ms |
+| Idle host working set | 32.0 MiB | 32.1 MiB |
+| Idle combined working sets with WebView2 | 402.9 MiB | 409.7 MiB |
+
+Time starts immediately before spawning the process and ends at WebView2's first contentful paint. This excludes document readiness. Earlier tests included a 528 ms restart, so the 500 ms target is not guaranteed. Keyboard timings measure Playwright dispatch through the handler, excluding display latency. Working sets were sampled on the empty workspace after 500 ms, include shared pages counted in multiple processes, and are not private memory. WebView2 is the largest component. No sustained frame-rate, CPU or leak guarantee is implied.
+
+| Daftar 20,000 × 8 workbook | Baseline | Final local run |
+| --- | ---: | ---: |
+| Paste | 758 ms | 603 ms |
+| Full recalc | 187 ms | 149 ms |
+| Sort | 764 ms | 621 ms |
+| XLSX export | 384 ms | 350 ms |
+| XLSX reopen | 370 ms | 338 ms |
+
+The engine budget passed. These are separate Node runs, not evidence of a Rust speedup. The workbook engine remains in JavaScript.
+
+### Evidence
+
+- All 29 scripts in the suite passed. Reran affected PDF, consent and Minbar checks after refinements. Offline web reload passed for five pages. Existing DOCX and PPTX independent checks used lxml, python-docx and python-pptx.
+- Nine Rust tests cover SQLite restart, archive checks, tampering, Unicode, missing permissions, read-only writes and conflicts including competing windows. Formatting, strict Clippy and release build passed.
+- Debug and release Windows runs exercised the native dialog, revision-safe save, Ctrl+Tab, all editors, Minbar slide selection, native fullscreen, a second window, forced termination, recovery, Cancel, Discard, Arabic dark mode and multi-file launches. Release checks also covered a clean session restart, direct Daftar backup save, DOCX export readback, single-instance forwarding and external modification reporting.
+- The home screen passed automated axe checks and width checks using emulated 320, 360, 768 and 1280 px viewports with scaling factors from 1 to 2. This is not physical monitor or screen-reader certification.
+- NSIS installed per user and updated in place. Verified Start Menu and desktop shortcuts, the project association and 28 supported Open With types. The MSI was built and opened via the Windows Installer database API. No second installation was performed. Final binaries are unsigned. Standalone and installed executables differ in the three-byte Tauri installer marker.
+
+### Open verification and product limits
+
+- Physical printing, native OS drag and drop, file clipboard exchange, secondary-monitor transitions, Windows 10, Linux and macOS remain unverified. The MSI installation, uninstall cleanup, runtime provisioning on a machine without WebView2, signing, updates and hosted CI have not been exercised.
+- The workspace keeps one active editor instance per live document and does not migrate live undo stacks between windows. Separate windows open the saved version. Recovery is periodic, not continuous. Project files require the original local key. Settings cover a subset of the requested controls. Existing format limitations remain. There is no universal import cancellation or exhaustive fidelity or performance certification.
+- Keep the development branch separate from production. See [build and data-safety notes](README.md) and [dependency acknowledgments](THIRD_PARTY.md).

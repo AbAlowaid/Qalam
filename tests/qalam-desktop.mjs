@@ -43,7 +43,7 @@ try {
     let editor = await fresh();
     await editor.evaluate(() => api.create());
     assert.equal(await editor.locator('#docTabs').isVisible(), false);
-    assert.equal(await editor.locator('#downloadBtn').innerText(), locale === 'ar' ? 'حفظ PDF' : 'Save PDF');
+    assert.equal(await editor.locator('#downloadBtn').innerText(), locale === 'ar' ? 'حفظ المشروع' : 'Save project');
     await editor.click('[data-tool=text]');
     await editor.locator('.page-overlay').first().click({ position: { x: 110, y: 80 } });
     await editor.waitForSelector('[contenteditable]');

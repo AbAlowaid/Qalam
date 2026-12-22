@@ -1,6 +1,7 @@
 // Exercises the compiled executable through WebView2 and Windows UI Automation.
 // Use disposable files. Never drive an already running user instance.
 import {chromium} from 'playwright';
+import {AxeBuilder} from '@axe-core/playwright';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,6 +23,7 @@ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'warraq-native-'));
 const profile=randomUUID();
 const project=path.join(tmp,'وثيقة test.warraq');
 const sample=path.join(tmp,'البيانات.CSV');
+const sheet=path.join(tmp,'الميزانية.daftar.json');
 fs.writeFileSync(sample,'Name,Value\nTest,42');
 const text='Warraq · وثيقة عربية';
 let proc,browser,p;
@@ -88,6 +90,18 @@ try {
   await sleep(500);
   console.log('idle working sets (bytes)',powershell(`$all=Get-CimInstance Win32_Process; $ids=@(${proc.pid}); 1..4 | ForEach-Object {$ids+=@($all | Where-Object {$_.ParentProcessId -in $ids} | Select-Object -ExpandProperty ProcessId)}; $all | Where-Object {$_.ProcessId -in $ids} | Select-Object Name,WorkingSetSize | ConvertTo-Json -Compress`));
   await p.screenshot({path:path.join(tmp,'home.png'),scale:'css'});
+  const audit=await new AxeBuilder({page:p}).setLegacyMode(true).analyze();
+  assert.deepEqual(audit.violations.map(v=>v.id),[]);
+  const session=await p.context().newCDPSession(p);
+  for(const [width,deviceScaleFactor] of [[320,1],[360,1.25],[768,1.5],[1280,1.75],[1280,2]]){
+    await session.send('Emulation.setDeviceMetricsOverride',{width,height:768,deviceScaleFactor,mobile:false});
+    await p.waitForFunction(w=>innerWidth===w,width);
+    assert(await p.evaluate(()=>['home','bar','status'].every(id=>{
+      const panel=document.getElementById(id);
+      return panel.scrollWidth<=panel.clientWidth;
+    })));
+  }
+  await session.send('Emulation.clearDeviceMetricsOverride');
   await p.keyboard.press('Control+,');
   await p.locator('#panel select').last().selectOption('5');
   await p.keyboard.press('Escape');
@@ -104,6 +118,7 @@ try {
   await p.keyboard.press('Control+w');
   await p.waitForSelector('.tab',{state:'detached'});
   await p.keyboard.press('Control+Shift+t');
+  await p.locator('#status button').last().waitFor();
   await content().waitFor();
   assert((await content().innerText()).includes(text+' update'));
   await p.locator('#status button').last().click();
@@ -111,8 +126,17 @@ try {
   await chooseTarget(output);
   assert.equal(fs.readFileSync(output).subarray(0,2).toString(),'PK');
   console.log('PASS native save, direct update, reopen and DOCX export');
+  await stop();
+  await launch();
+  await content().filter({hasText:'update'}).waitFor();
+  console.log('PASS saved workspace restores after normal exit');
   for(const i of [0,1,3])await tool(i);
   assert.equal(await p.locator('.tab').count(),4);
+  const grid=p.frames().find(f=>f.url().includes('/sheets/'));
+  fs.writeFileSync(sheet,await grid.evaluate(async()=>{
+    const {toJSON}=await import('/sheets/js/engine/serialize.js');
+    return JSON.stringify({app:'daftar',version:1,data:toJSON(daftar.doc)});
+  }));
   const slides=p.frames().find(f=>f.url().includes('/minbar/'));
   await slides.evaluate(()=>{const ed=minbar.ed; for(let i=0;i<20;i++)ed.addSlide('blank'); ed.goSlide(0);});
   for(let i=0;i<12;i++){
@@ -185,6 +209,16 @@ try {
   await p.locator('.tab').nth(4).waitFor();
   await content().filter({hasText:'Single instance'}).waitFor();
   assert((await content().innerText()).includes('Single instance'));
+  const third=spawn(exe,[sheet],{env,windowsHide:true,stdio:'ignore'});
+  await once(third,'exit');
+  await p.locator('.tab').nth(5).waitFor();
+  await p.locator('#status button').last().waitFor();
+  const workbook=p.frames().filter(f=>f.url().includes('/sheets/')).at(-1);
+  await workbook.evaluate(()=>daftar.doc.setInput(daftar.sheet,0,0,'مرحبا'));
+  await p.waitForFunction(()=>document.querySelector('.tab.current').textContent.includes('•'));
+  await p.keyboard.press('Control+s');
+  await p.waitForFunction(()=>!document.querySelector('.tab.current').textContent.includes('•'));
+  assert.equal(JSON.parse(fs.readFileSync(sheet,'utf8')).data.sheets[0].cells[0][1].v,'مرحبا');
   await stop();
   assert.deepEqual(errors,[]);
   console.log('PASS crash recovery, Cancel and Discard, Arabic dark, multi-file launch, export readback and external change detection');

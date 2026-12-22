@@ -42,7 +42,7 @@ h2{font-size:17px;font-weight:600}
 .tools{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:28px 0 32px;border-block:1px solid var(--line);padding:14px 0;gap:4px}
 .tool{padding:13px 12px;justify-content:flex-start;gap:13px;white-space:normal}
 .tool img{width:40px}
-.tool strong{color:var(--accent);font-size:16px}
+.tool strong{color:var(--accent);font-size:19px;font-weight:700}
 small{display:block;color:var(--ink-2);font-size:13px;font-weight:400}
 #search{width:min(280px,100%);padding-inline:12px}
 #list{margin-top:14px}

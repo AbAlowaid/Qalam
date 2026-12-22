@@ -33,6 +33,7 @@ const route = name => /\.(xlsx|xlsm|ods|csv|tsv|json)$/i.test(name) ? 1 :
   /\.(docx|dotx|docm|txt|html?|md|text)$/i.test(name) ? 2 :
   /\.(pptx|ppsx|potx|pptm)$/i.test(name) ? 3 : 0;
 const isProject = g => /\.warraq$/i.test(g?.name);
+const isWorkbook = g => /\.daftar\.json$/i.test(g?.name);
 function el(tag,text,cls) {
   const n = document.createElement(tag);
   if (text!=null) n.textContent = text;
@@ -137,7 +138,7 @@ function updateStatus() {
     $('status').append(el('span',t('Local workspace','مساحة عمل محلية')),el('bdi',t('Documents stay on this device','تبقى المستندات على هذا الجهاز')));
     return;
   }
-  const state=x.busy || (x.dirty ? x.backed===x.rev ? t('Unsaved · recovery copy ready','غير محفوظ · نسخة الاسترداد جاهزة') : t('Unsaved','غير محفوظ') : x.grant ? isProject(x.grant) ? t('Saved','محفوظ') : t('Imported · original preserved','مستورد · الأصل محفوظ') : t('New','جديد'));
+  const state=x.busy || (x.dirty ? x.backed===x.rev ? t('Unsaved · recovery copy ready','غير محفوظ · نسخة الاسترداد جاهزة') : t('Unsaved','غير محفوظ') : x.grant ? isProject(x.grant)||isWorkbook(x.grant) ? t('Saved','محفوظ') : t('Imported · original preserved','مستورد · الأصل محفوظ') : t('New','جديد'));
   $('status').append(el('span',toolName(x.tool)),el('bdi',x.grant?.path||x.name),el('span',state));
   if(x.external)$('status').append(btn(t('Changed on disk…','تغيّر على القرص…'),()=>conflict(x)));
   if(x.api)$('status').append(btn(t('Export','تصدير'),()=>save(x,'export')));
@@ -223,11 +224,13 @@ function home() {
   heading.append(title,actions);
   const grid=el('div',null,'tools');
   tools.forEach(([_,key],i)=>{
-    const b=btn(t('New ','جديد ')+toolName(i),()=>create(i),null,false,'tool');
+    const label=t('New ','جديد · ')+tools[i][ar()?5:4];
+    const b=btn(toolName(i)+' '+label,()=>create(i),null,false,'tool');
+    b.removeAttribute('aria-label'); // Use the two visible lines as the accessible name.
     b.dataset.tool=key;
     b.dataset.theme=html.dataset.theme;
     const text=el('span');
-    text.append(el('strong',toolName(i)),el('small',t('New ','جديد · ')+tools[i][ar()?5:4]));
+    text.append(el('strong',toolName(i)),el('small',label));
     b.append(mark(i),text);grid.append(b);
   });
   lib.append(heading,grid);
@@ -442,10 +445,12 @@ async function save(x,mode='save'){
       const file=await x.api.save();
       return await exportFile(file,file.name);
     }
-    const target=mode==='save' && isProject(x.grant)?x.grant:null;
+    const target=mode==='save' && (isProject(x.grant)||isWorkbook(x.grant))?x.grant:null;
     if(!target && !await ask(t('Save editable project','حفظ مشروع قابل للتحرير'),
       t('A .warraq project opens with this installation only. Export a PDF or Office copy for sharing or moving to another device.','يُفتح مشروع ‎.warraq بهذا التثبيت فقط. صدّر نسخة PDF أو Office للمشاركة أو النقل لجهاز آخر.'),[['yes',t('Choose location…','اختيار الموقع…')]]))return false;
-    const result=await write(await snapshot(x),x.name.replace(/\.(warraq|pdf|xlsx|pptx|docx)$/i,'')+'.warraq',target);
+    const result=isWorkbook(target)
+      ? await write(x.api.workbook(),target.name,target)
+      : await write(await snapshot(x),x.name.replace(/\.(warraq|daftar\.json|pdf|xlsx|pptx|docx)$/i,'')+'.warraq',target);
     if(!result)return false;
     if(mode==='copy'){await release(result);return true;}
     if(!target)await release(x.grant);
@@ -455,7 +460,7 @@ async function save(x,mode='save'){
     await discardDraft(x);
     if(rev!==x.rev){schedule(x);return false;}
     x.dirty=false;x.name=result.name;
-    x.api.saved?.(result.name.replace(/\.warraq$/i,''));
+    x.api.saved?.(result.name.replace(/\.(warraq|daftar\.json)$/i,''));
     return true;
   } catch(e){
     if(e.code==='conflict')x.external=true;
@@ -537,7 +542,7 @@ async function reopen() {
 }
 function tabItems(x){
   return [
-    [t('Save project','حفظ المشروع'),()=>save(x),'Ctrl+S'],
+    [t('Save','حفظ'),()=>save(x),'Ctrl+S'],
     [t('Save project as…','حفظ المشروع باسم…'),()=>save(x,'as'),'Ctrl+Shift+S'],
     [t('Save a copy…','حفظ نسخة…'),()=>save(x,'copy')],
     [t('Export','تصدير')+' '+['PDF','XLSX','DOCX','PPTX'][x.tool],()=>save(x,'export')],
