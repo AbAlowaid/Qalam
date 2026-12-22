@@ -62,9 +62,10 @@ impl Package {
     pub fn write(&self) -> Result<Vec<u8>, String> {
         let mut z = zip::ZipWriter::new(Cursor::new(Vec::new()));
         let stored = |n: &str| {
-            [".png", ".jpg", ".jpeg", ".gif", ".mp4", ".webp"]
-                .iter()
-                .any(|e| n.to_ascii_lowercase().ends_with(e))
+            n == "mimetype"
+                || [".png", ".jpg", ".jpeg", ".gif", ".mp4", ".webp"]
+                    .iter()
+                    .any(|e| n.to_ascii_lowercase().ends_with(e))
         };
         let mut put = |n: &str, d: &[u8]| -> Result<(), String> {
             let o = zip::write::SimpleFileOptions::default().compression_method(if stored(n) {
@@ -75,13 +76,15 @@ impl Package {
             z.start_file(n, o).map_err(|e| e.to_string())?;
             z.write_all(d).map_err(|e| e.to_string())
         };
-        // Readers expect the content types first.
-        let ct = "[Content_Types].xml";
-        if let Some(d) = self.parts.get(ct) {
-            put(ct, d)?
+        // Readers expect the content types first, and OpenDocument its type.
+        let first = ["mimetype", "[Content_Types].xml"];
+        for n in first {
+            if let Some(d) = self.parts.get(n) {
+                put(n, d)?
+            }
         }
         for (n, d) in &self.parts {
-            if n != ct {
+            if !first.contains(&n.as_str()) {
                 put(n, d)?
             }
         }

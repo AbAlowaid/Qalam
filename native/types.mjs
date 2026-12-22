@@ -5,7 +5,8 @@ import {fileURLToPath} from 'node:url';
 process.chdir(fileURLToPath(new URL('.', import.meta.url)));
 const used = [...fs.readFileSync('src/editors.rs', 'utf8').matchAll(/warraq_(\w+)::OPENS/g)].map(m => m[1]);
 const types = [...new Set(used.flatMap(name => {
-  const list = /pub const OPENS: &\[&str\] = &\[([^\]]*)\]/.exec(fs.readFileSync(`crates/${name}/src/lib.rs`, 'utf8'));
+  const list = fs.readdirSync(`crates/${name}/src`, {recursive: true}).filter(f => f.endsWith('.rs')).map(f => `crates/${name}/src/${f}`)
+    .map(f => /pub const OPENS: &\[&str\] = &\[([^\]]*)\]/.exec(fs.readFileSync(f, 'utf8'))).find(Boolean);
   if (!list) throw Error('No types in ' + name);
   return [...list[1].matchAll(/"([a-z0-9]+)"/g)].map(m => m[1]);
 }))].sort();

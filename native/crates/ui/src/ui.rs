@@ -398,6 +398,7 @@ pub struct Ui<'a> {
     layers: Vec<(u32, ID2D1CommandList)>,
     order: Vec<(Id, u32)>,
     overlays: Vec<(u32, Rect)>,
+    floats: Vec<u32>,
     modals: Vec<Id>,
     seed: Id,
     tip: Option<(String, Rect)>,
@@ -477,6 +478,7 @@ impl<'a> Ui<'a> {
             layers: vec![],
             order: vec![],
             overlays: vec![],
+            floats: vec![],
             modals: vec![],
             seed: 1,
             tip: None,
@@ -493,7 +495,14 @@ impl<'a> Ui<'a> {
         for (_, l) in &self.layers {
             self.p.replay(l)
         }
-        let top = self.overlays.iter().map(|o| o.0).max().unwrap_or(0);
+        let floats = &self.floats;
+        let top = self
+            .overlays
+            .iter()
+            .map(|o| o.0)
+            .filter(|z| !floats.contains(z))
+            .max()
+            .unwrap_or(0);
         let m = self.mem;
         // Popups whose owner disappeared close themselves.
         let shown = &self.overlays;
@@ -502,7 +511,7 @@ impl<'a> Ui<'a> {
         let ids: Vec<Id> = self
             .order
             .iter()
-            .filter(|x| x.1 == top)
+            .filter(|x| x.1 == top || (top == 0 && floats.contains(&x.1)))
             .map(|x| x.0)
             .collect();
         if let Event::Key(key::TAB) = self.ev {
@@ -762,7 +771,7 @@ impl<'a> Ui<'a> {
             a.value = value
         }
     }
-    fn focus_ring(&self, id: Id, r: Rect, radius: f32) {
+    pub fn focus_ring(&self, id: Id, r: Rect, radius: f32) {
         if self.mem.focus == id && self.mem.key_nav {
             self.p
                 .round_stroke(r.inset(-2., -2.), radius + 2., self.t.accent, 2.)
@@ -1640,6 +1649,11 @@ impl<'a> Ui<'a> {
             ui.p.round_stroke(r, 9., ui.t.line, 1.);
             f(ui, r)
         })
+    }
+    /// A layer that leaves the keyboard with whatever has the focus, such as a find bar or a hint.
+    pub fn float<R>(&mut self, z: u32, r: Rect, f: impl FnOnce(&mut Ui) -> R) -> R {
+        self.floats.push(z);
+        self.layer(z, r, f)
     }
     /// Draws above everything with a lower `z` and takes its input inside `r`.
     pub fn layer<R>(&mut self, z: u32, r: Rect, f: impl FnOnce(&mut Ui) -> R) -> R {

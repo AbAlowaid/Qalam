@@ -21,6 +21,14 @@ pub static KINDS: &[Kind] = &[
         from_template: |_, ar| warraq_qalam::blank(ar),
     },
     Kind {
+        tool: Tool::Daftar,
+        opens: warraq_daftar::OPENS,
+        blank: warraq_daftar::blank,
+        open: warraq_daftar::open,
+        templates: warraq_daftar::templates,
+        from_template: warraq_daftar::from_template,
+    },
+    Kind {
         tool: Tool::Midad,
         opens: warraq_midad::OPENS,
         blank: warraq_midad::blank,

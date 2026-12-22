@@ -8,6 +8,7 @@ publish = false
 warraq-ui = { workspace = true }
 warraq-ooxml = { workspace = true }
 serde = { workspace = true }
-serde_json = { workspace = true }
 warraq-chart = { workspace = true }
 quick-xml = { workspace = true }
+regex = "1"
+windows = { workspace = true }

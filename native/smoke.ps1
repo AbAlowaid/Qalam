@@ -2,7 +2,7 @@
 # Cases run at the same time, each in its own process. Use -Case to run one.
 param([string]$Case, [string]$Shots)
 $ErrorActionPreference = 'Stop'
-$cases = 'home', 'editors', 'save', 'recovery', 'forward', 'pdf', 'word'
+$cases = 'home', 'editors', 'save', 'recovery', 'forward', 'pdf', 'word', 'sheet'
 if (!$Case) {
   $runs = foreach ($c in $cases) {
     $si = New-Object Diagnostics.ProcessStartInfo 'powershell.exe'
@@ -27,6 +27,15 @@ function Set-Settings([hashtable]$Values) {
 }
 function Get-Drafts { @(Get-ChildItem -LiteralPath (Get-Data 'Recovery') -File -ErrorAction SilentlyContinue | Where-Object Extension -notin '.lock') }
 function Shot([string]$Name) { if ($Shots) { Save-Shot (Join-Path $Shots "$Name.png") } }
+# Another test window can take the focus and close the menu between finding and choosing Save.
+function Save-Document([string]$Name, [string]$Confirm) {
+  for ($try = 0; $try -lt 4; $try++) {
+    Invoke-Menu 'File' 'Save'
+    if ($Confirm) { Invoke-Element $Confirm 1500 }
+    for ($i = 0; $i -lt 50; $i++) { if (Find-Element $Name) { return }; Start-Sleep -Milliseconds 40 }
+  }
+  throw "$Name was not saved"
+}
 function Close-Unsaved { Close-Warraq; Invoke-Element "Don't save"; Wait-Exit }
 $editors = [ordered]@{ Qalam = 'New PDF editor file in Qalam'; Midad = 'New Documents file in Midad'; Daftar = 'New Spreadsheets file in Daftar'; Minbar = 'New Presentations file in Minbar' }
 $dots = [char]0x2026
@@ -66,9 +75,8 @@ try {
       Wait-Title 'deck.pptx*'
       Invoke-Element 'Hide this slide in the show'
       if ((Get-FileHash $file).Hash -ne $before) { throw 'File changed before saving' }
-      Invoke-Menu 'File' 'Save'
+      Save-Document 'deck.pptx'
       [void](Wait-For { (Get-FileHash $file).Hash -ne $before } 'the saved file')
-      [void](Wait-For { Find-Element 'deck.pptx' } 'the saved state')
       Close-Warraq; Wait-Exit
       'file kept until saved, then replaced'
     }
@@ -111,9 +119,8 @@ try {
       Wait-Title 'notes.pdf*Qalam*'
       Invoke-Element 'Rotate page right'
       [void](Wait-For { !(Find-Element 'notes.pdf') } 'the edited state')
-      Invoke-Menu 'File' 'Save'
+      Save-Document 'notes.pdf'
       [void](Wait-For { (Get-FileHash $file).Hash -ne $before } 'the saved file')
-      [void](Wait-For { Find-Element 'notes.pdf' } 'the saved state')
       Shot 'pdf'
       Close-Warraq; Wait-Exit
       if ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($file), 0, 5) -ne '%PDF-') { throw 'Not a PDF' }
@@ -128,12 +135,27 @@ try {
       Send-Text ('Test ' + [char]0x648 + ' ')
       [void](Wait-For { !(Find-Element 'note.txt') } 'the edited state')
       if ([IO.File]::ReadAllText($file) -cne $sample) { throw 'File changed before saving' }
-      Invoke-Menu 'File' 'Save'
+      Save-Document 'note.txt'
       $want = 'Test ' + [char]0x648 + ' ' + $sample
       [void](Wait-For { [IO.File]::ReadAllText($file) -ceq $want } 'the saved text')
       Shot 'word'
       Close-Warraq; Wait-Exit
       'typed Arabic and English, saved as UTF-8'
+    }
+    sheet {
+      $file = Join-Path $script:sandbox 'book.csv'
+      [IO.File]::WriteAllText($file, "1,2`n3,4`n")
+      Start-Warraq $file
+      Wait-Title 'book.csv*Daftar*'
+      Send-Text '=B1*21'
+      Send-Key 13
+      [void](Wait-For { !(Find-Element 'book.csv') } 'the edited state')
+      Save-Document 'book.csv' 'Save anyway'
+      Shot 'sheet'
+      $rows = [IO.File]::ReadAllLines($file)
+      if ($rows[0] -ne '42,2' -or $rows[1] -ne '3,4') { throw "Wrong rows: $($rows -join ' / ')" }
+      Close-Warraq; Wait-Exit
+      'typed a formula, was warned, and saved its result as CSV'
     }
     default { throw "Unknown case $Case" }
   }
