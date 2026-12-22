@@ -10,7 +10,7 @@
 - [x] Review the desktop file boundary, startup, home accessibility and tested editor interactions.
 - [x] Package both Windows installers and exercise the per-user NSIS installation.
 - [x] Record measurements, limitations and release instructions.
-- [ ] Push development branch only.
+- [x] Push the development branch and verify its remote head without publishing a release.
 ## Local verification on 22 December 2026
 
 Windows 11 Home 10.0.26300, Intel Core Ultra 9 285H, 16 logical processors, x64 MSVC Rust stable, Node 24.20, Tauri 2.13.1. Tests used an isolated WebView2 data folder, local files and Playwright over a temporary debugging connection. The reference results are individual runs. A fresh profile is a proxy for cold startup. The Windows filesystem cache was not flushed.
@@ -41,7 +41,7 @@ The engine budget passed. These are separate Node runs, not evidence of a Rust s
 - Nine Rust tests cover SQLite restart, archive checks, tampering, Unicode, missing permissions, read-only writes and conflicts including competing windows. Formatting, strict Clippy and release build passed.
 - Debug and release Windows runs exercised the native dialog, revision-safe save, Ctrl+Tab, all editors, Minbar slide selection, native fullscreen, a second window, forced termination, recovery, Cancel, Discard, Arabic dark mode and multi-file launches. Release checks also covered a clean session restart, direct Daftar backup save, DOCX export readback, single-instance forwarding and external modification reporting.
 - The home screen passed automated axe checks and width checks using emulated 320, 360, 768 and 1280 px viewports with scaling factors from 1 to 2. This is not physical monitor or screen-reader certification.
-- NSIS installed per user and updated in place. Verified Start Menu and desktop shortcuts, the project association and 28 supported Open With types. The MSI was built and opened via the Windows Installer database API. No second installation was performed. Final binaries are unsigned. Standalone and installed executables differ in the three-byte Tauri installer marker.
+- NSIS installed per user and updated in place. Verified Start Menu and desktop shortcuts and 28 supported Open With types. Opening a disposable project through its Windows association launched the installed executable and restored mixed Arabic and English text. The MSI was built and opened via the Windows Installer database API. No second installation was performed. Final binaries are unsigned. Standalone and installed executables differ in the three-byte Tauri installer marker.
 
 ### Open verification and product limits
 
