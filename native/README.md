@@ -5,7 +5,7 @@ One Rust program with its own Direct2D interface. It needs no browser, WebView2,
 | Editor | Opens | Saves |
 | --- | --- | --- |
 | Qalam | PDF, PNG, JPEG, BMP, WebP | PDF |
-| Daftar | See `OPENS` in `crates/daftar/src/lib.rs` | XLSX and the other formats in Save as |
+| Daftar | XLSX, XLSM, ODS, CSV, TSV | XLSX, ODS, CSV, TSV |
 | Midad | DOCX, DOCM, DOTX, RTF, TXT, Markdown, HTML | The same formats |
 | Minbar | PPTX, PPSX, POTX, PPTM, PPSM, `.minbar` | PPTX |
 
@@ -39,6 +39,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File package.ps1
 - `.warraq` projects from the earlier desktop app are tied to a local key and do not open here. Export them to PDF or an Office format first.
 - Macros never run. Saving a presentation, or saving a macro document as `.docx`, leaves them out.
 - Qalam has no text recognition. Redaction over pictures or drawings turns that page into an image. "Cover" and cropping hide content without removing it. Some printed pages are sent as images of up to 300 dpi.
+- Daftar has no map charts. ODS files lose charts, pictures, conditional formats, validation, sparklines and page setup. CSV and TSV keep one sheet's values.
 - Midad does not track new edits or add comments. Shapes, charts and equations in Word files show as labelled boxes and are kept when saving.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the code layout and [the verification log](../desktop/CHECKLIST.md) for measurements.

@@ -31,7 +31,7 @@ function Shot([string]$Name) { if ($Shots) { Save-Shot (Join-Path $Shots "$Name.
 function Save-Document([string]$Name, [string]$Confirm) {
   for ($try = 0; $try -lt 4; $try++) {
     Invoke-Menu 'File' 'Save'
-    if ($Confirm) { Invoke-Element $Confirm 1500 }
+    if ($Confirm) { try { Invoke-Element $Confirm 1500 } catch { continue } }
     for ($i = 0; $i -lt 50; $i++) { if (Find-Element $Name) { return }; Start-Sleep -Milliseconds 40 }
   }
   throw "$Name was not saved"

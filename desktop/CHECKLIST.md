@@ -61,3 +61,38 @@ The engine budget passed. These are separate Node runs, not evidence of a Rust s
 - [x] Final checkpoint passed strict Clippy, 30 release tests, both native smoke scripts including recovery Yes, Cancel and Discard, and local package payload checks. Unsigned ZIP, NSIS and MSI are in native/target/release/bundle. No preview installer was run on the user's machine.
 - [x] Windows x64 release executable 4,033,536 bytes. One hidden launch measured 193 ms to title observation and 23,801,856 bytes working set. Different metric from the older WebView test.
 - [ ] Remaining gates include document fidelity, project interoperability, richer editing, PDF annotation, durable history, settings, dark theme, assistive technology, printing on hardware, large file responsiveness, installation and upgrade testing, hosted CI and signing. The earlier measurements and limitations above describe older builds.
+
+## Native 0.3.0
+
+Supersedes the 0.2.0 checkpoint. The Rich Edit, GDI and text-preview code is gone.
+
+- [x] Direct2D interface with tabs, menus, command palette, settings, light and dark themes, Arabic and English, UI Automation tree, multiple windows and session restore.
+- [x] Qalam, Daftar, Midad and Minbar connected with their own file formats, undo, find, printing and PDF export.
+- [x] Atomic saves, conflict prompt, warnings before lossy saves, recovery copies after a forced exit.
+- [x] 157 unit tests, strict Clippy and formatting across the workspace. Eight end to end cases in `smoke.ps1`, also run against the program unpacked from the ZIP.
+- [x] Exported Office files read back with independent Python libraries. English and Arabic, light and dark, inspected in the real window.
+- [x] ZIP, NSIS and MSI built and their payloads compared with the program. Notices cover every crate and bundled font. "Open with" lists 27 file types.
+- [ ] Install, upgrade and uninstall on a clean Windows machine.
+- [ ] Touch, pen, input method editors, Snap, mixed-DPI monitors, screen readers and a physical printer.
+- [ ] Files round-tripped through Microsoft Office, LibreOffice and Acrobat.
+- [ ] Hosted CI run, code signing and updates.
+- [ ] Text recognition, change tracking and new comments in Midad, map charts, `.warraq` project import.
+
+Measured on 22 December 2026, Windows 11 26300, Core Ultra 9 285H, 200% scaling, release build, isolated profiles.
+
+| Measurement | Result |
+| --- | ---: |
+| Program | 36,961,792 bytes, about half of it bundled fonts |
+| ZIP, MSI, NSIS setup | 16.2, 16.2, 37.3 MB (NSIS payload is stored uncompressed) |
+| Start to visible window, on battery, median of 11 | 325 to 338 ms |
+| Same, an earlier build on mains power | 155 to 170 ms |
+| Working set, private memory on the home screen | 77 MB, 50 MB |
+| Four documents open | 105 MB, 74 MB |
+| Workbook with 400,000 cells | 147 MB, 121 MB |
+| Three-page PDF at 148% | 315 MB, falling to 241 MB |
+| After 20 open and close cycles | 103 MB, 74 MB, steady handle count |
+| Workbook of 100,000 by 20: open, save, recalculate an edit | 1.03 s, 1.3 s, 0.7 ms |
+| Word file of 638 pages: first page, keystroke | 705 ms, 8.2 ms |
+| 500 slides: open, save | 0.39 s, 0.31 s |
+
+The last three rows come from the editors' own timing tests without a window. The power comparison was checked by timing the older build on battery, which gave 320 to 344 ms.
