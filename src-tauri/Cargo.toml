@@ -1,0 +1,39 @@
+[package]
+name = "warraq"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Warraq bilingual document suite"
+authors = ["Warraq"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-window-state = "2"
+tauri-plugin-clipboard-manager = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.38", features = ["bundled"] }
+rfd = "0.15"
+tempfile = "3"
+uuid = { version = "1", features = ["v4"] }
+percent-encoding = "2"
+zip = { version = "9.10.0", default-features = false, features = ["deflate"] }
+imagesize = "0.14"
+getrandom = "0.4"
+constant_time_eq = "0.4"
+blake3 = "1"
+tokio = { version = "1", features = ["sync"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 8
+strip = true
+opt-level = 3
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]

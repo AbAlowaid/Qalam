@@ -1,0 +1,19 @@
+{
+  "identifier": "workspace",
+  "description": "Local workspace events, title and native window controls",
+  "windows": [
+    "main",
+    "desk-*"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-close",
+    "core:window:allow-destroy",
+    "core:window:allow-set-title",
+    "core:window:allow-is-fullscreen",
+    "core:window:allow-set-fullscreen",
+    "core:window:allow-set-theme",
+    "clipboard-manager:allow-write-text"
+  ]
+}

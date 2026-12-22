@@ -77,6 +77,12 @@ const list = items => el('ul', { class: 'consent-list' }, ...items.map(x => el('
 
 // Resolves true when the feature may go online: already agreed, or the user agrees now.
 export function requestConsent(id) {
+  if (globalThis.warraqDesktop?.offline) {
+    dialog({ title: t('Offline', 'دون اتصال'),
+      body: el('p', { text: t('Online tools are blocked in Warraq settings.', 'الأدوات المتصلة بالإنترنت محظورة في إعدادات وَرَّاق.') }),
+      buttons: [{ label: t('Close', 'إغلاق') }] });
+    return Promise.resolve(false);
+  }
   const f = ONLINE_FEATURES[id];
   if (!f) return Promise.resolve(false);
   if (hasConsent(id)) return Promise.resolve(true);

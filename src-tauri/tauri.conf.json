@@ -1,0 +1,68 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "Warraq",
+  "version": "0.1.0",
+  "identifier": "io.github.abalowaid.warraq",
+  "build": {
+    "beforeDevCommand": "npm run stage",
+    "beforeBuildCommand": "npm run stage",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "title": "Warraq",
+        "width": 1280,
+        "height": 840,
+        "minWidth": 480,
+        "minHeight": 400,
+        "center": true,
+        "backgroundColor": "#FBF8F1"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https://tile.openstreetmap.org; font-src 'self' blob: data:; connect-src 'self' ipc: http://ipc.localhost blob: data: https://nominatim.openstreetmap.org https://open.er-api.com; frame-src 'self' blob:; worker-src 'self' blob:; object-src blob:; base-uri 'none'; form-action 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis",
+      "msi"
+    ],
+    "category": "Productivity",
+    "publisher": "Warraq",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico",
+      "icons/icon.icns"
+    ],
+    "fileAssociations": [
+      {
+        "ext": [
+          "warraq"
+        ],
+        "name": "Warraq Project",
+        "role": "Editor"
+      }
+    ],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "offlineInstaller"
+      },
+      "nsis": {
+        "compression": "zlib",
+        "installerHooks": "hooks.nsh",
+        "installMode": "currentUser",
+        "languages": [
+          "English",
+          "Arabic"
+        ],
+        "displayLanguageSelector": true
+      }
+    }
+  }
+}

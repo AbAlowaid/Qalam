@@ -1,0 +1,15 @@
+/* Suppress the web launcher during desktop initialization. */
+#app[data-view=home],#app[data-state=empty] {visibility:hidden}
+.tool-switch,#toolLinks {display:none!important}
+@media(pointer:fine){
+  #app[data-view=editor] .top {min-height:40px}
+  #app[data-view=editor] .top .split button {height:30px;min-height:30px}
+}
+@media(min-width:1150px){
+  .work.show-film > .film {width:var(--desktop-film,176px)}
+  .work.show-insp > .insp {width:var(--desktop-insp,292px)}
+  .divider {position:fixed;z-index:45;width:8px;cursor:col-resize;touch-action:none}
+  .divider:hover,.divider:focus-visible {background:var(--accent-soft);outline:1px solid var(--accent)}
+}
+@media(max-width:1149px){.divider{display:none}}
+html.quiet *,html.quiet *::before,html.quiet *::after{animation-duration:0s!important;transition-duration:0s!important}

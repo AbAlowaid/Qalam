@@ -46,12 +46,14 @@ export class Presenter {
     r.focus({ preventScroll: true });
     this.timer = setInterval(() => this.tick(), 1000);
     this.wake();
+    if (window.warraqDesktop?.presenting) { window.warraqDesktop.presenting(true); return; }
     const fs = r.requestFullscreen || r.webkitRequestFullscreen;
     if (fs) { try { const p = fs.call(r); if (p && p.catch) p.catch(() => {}); } catch { /* fullscreen refused; the overlay still fills the window */ } }
   }
   stop() {
     if (!this.on) return;
     this.on = false;
+    window.warraqDesktop?.presenting?.(false);
     clearInterval(this.timer); clearTimeout(this.hudTimer);
     this.unbind();
     const r = this.root; this.root = null;
