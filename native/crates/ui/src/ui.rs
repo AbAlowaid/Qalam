@@ -1169,9 +1169,13 @@ impl<'a> Ui<'a> {
                 self.ev = Event::None
             }
         }
-        *v = ((*v / step).round() * step).clamp(range.0, range.1);
-        self.describe(None, Some(format!("{v}")));
-        let k = (*v - range.0) / (range.1 - range.0);
+        let snapped = ((*v / step).round() * step).clamp(range.0, range.1);
+        // A value between steps, such as a fitted zoom, only changes when the user moves it.
+        if *v != old {
+            *v = snapped
+        }
+        self.describe(None, Some(format!("{snapped}")));
+        let k = (snapped - range.0) / (range.1 - range.0);
         self.p.round(track, 2., self.t.line_strong.alpha(0.5));
         let (fill, _) = track.start(track.w * k, self.ar);
         self.p.round(fill, 2., self.t.accent);

@@ -6,9 +6,19 @@ pub struct Kind {
     pub opens: &'static [&'static str],
     pub blank: fn(bool) -> Box<dyn Editor>,
     pub open: Open,
+    /// Starting documents: (id, English name, Arabic name).
+    pub templates: fn() -> Vec<(&'static str, &'static str, &'static str)>,
+    pub from_template: fn(&str, bool) -> Box<dyn Editor>,
 }
 #[cfg(not(test))]
-pub static KINDS: &[Kind] = &[];
+pub static KINDS: &[Kind] = &[Kind {
+    tool: Tool::Minbar,
+    opens: warraq_minbar::OPENS,
+    blank: warraq_minbar::blank,
+    open: warraq_minbar::open,
+    templates: warraq_minbar::templates,
+    from_template: warraq_minbar::from_template,
+}];
 #[cfg(test)]
 pub static KINDS: &[Kind] = &[Kind {
     tool: Tool::Midad,
@@ -18,6 +28,8 @@ pub static KINDS: &[Kind] = &[Kind {
         let s = String::from_utf8(b).map_err(|_| "Not text".to_string())?;
         Ok(Box::new(move || Box::new(crate::tests::Note::new(&s)) as _))
     },
+    templates: || vec![("letter", "Letter", "رسالة")],
+    from_template: |_, _| Box::new(crate::tests::Note::new("Dear")),
 }];
 pub fn of(tool: Tool) -> Option<&'static Kind> {
     KINDS.iter().find(|k| k.tool == tool)

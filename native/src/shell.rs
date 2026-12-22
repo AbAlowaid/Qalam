@@ -514,7 +514,7 @@ impl Shell {
         let t = self.now().filter(|t| t.editor.is_some());
         let doc = t.is_some();
         let s = self.shared.settings.borrow();
-        let new = Tool::EDITORS
+        let mut new: Vec<Item> = Tool::EDITORS
             .into_iter()
             .map(|t| {
                 let i = item(
@@ -529,6 +529,28 @@ impl Shell {
                 }
             })
             .collect();
+        new.push(separator());
+        for k in editors::KINDS {
+            let list: Vec<Item> = (k.templates)()
+                .into_iter()
+                .map(|t| {
+                    item("template", if ar { t.2 } else { t.1 }).arg(format!(
+                        "{}/{}",
+                        k.tool.name(false),
+                        t.0
+                    ))
+                })
+                .collect();
+            if !list.is_empty() {
+                let n = editors::role(k.tool, ar).0;
+                let n = if ar {
+                    format!("قوالب {n}")
+                } else {
+                    format!("{n} templates")
+                };
+                new.push(submenu(n, list))
+            }
+        }
         let recent: Vec<Item> = s
             .recent
             .iter()
@@ -1821,6 +1843,15 @@ impl Shell {
             "new" => {
                 if let Some(t) = Tool::EDITORS.into_iter().find(|t| t.name(false) == a) {
                     self.new_doc(t)
+                }
+            }
+            "template" => {
+                let (t, n) = a.split_once('/').unwrap_or((a, ""));
+                let k = editors::KINDS.iter().find(|k| k.tool.name(false) == t);
+                if let Some(k) = k {
+                    let name = self.untitled(k.tool);
+                    let e = (k.from_template)(n, self.ar());
+                    self.add(name, k.tool, Some(e));
                 }
             }
             "open" => self.open(host),

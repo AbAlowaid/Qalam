@@ -139,6 +139,13 @@ fn family_name(names: &IDWriteLocalizedStrings) -> Result<String> {
         Ok(String::from_utf16_lossy(&buf[..buf.len() - 1]))
     }
 }
+impl Drop for Gfx {
+    fn drop(&mut self) {
+        // This runs while a thread shuts down. Releasing the last GPU device then aborts the process
+        // once Windows.Data.Pdf has rendered a page, so the system reclaims it instead.
+        std::mem::forget(self.device.take())
+    }
+}
 impl Gfx {
     fn new() -> Result<Gfx> {
         unsafe {
