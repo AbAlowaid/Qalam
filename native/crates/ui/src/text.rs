@@ -216,7 +216,7 @@ impl IDWriteTextRenderer_Impl for Renderer_Impl {
         y: f32,
         mode: DWRITE_MEASURING_MODE,
         run: *const DWRITE_GLYPH_RUN,
-        _: *const DWRITE_GLYPH_RUN_DESCRIPTION,
+        text: *const DWRITE_GLYPH_RUN_DESCRIPTION,
         effect: Ref<IUnknown>,
     ) -> Result<()> {
         let p = unsafe { &*self.painter };
@@ -225,7 +225,8 @@ impl IDWriteTextRenderer_Impl for Renderer_Impl {
             p.ctx.DrawGlyphRun(
                 Vector2 { X: x, Y: y - shift },
                 run,
-                None,
+                // PDF export and printing need the characters behind the glyphs.
+                (!text.is_null()).then_some(text),
                 p.brush(c.unwrap_or(self.default)),
                 mode,
             )
@@ -543,6 +544,10 @@ impl TextLayout {
             Some(m) => m.get(u as usize).map_or(self.len, |v| *v as usize),
             None => (u as usize).min(self.len),
         }
+    }
+    /// The DirectWrite layout, for exporters that need its glyph runs.
+    pub fn raw(&self) -> &IDWriteTextLayout {
+        &self.inner
     }
     pub fn lines(&self) -> &[Line] {
         &self.lines

@@ -152,6 +152,10 @@ impl Mem {
     pub fn captured(&self) -> bool {
         self.active != 0
     }
+    /// Where the current press began, while a button is down.
+    pub fn active_press(&self) -> Option<Point> {
+        (self.active != 0).then_some(self.press)
+    }
     pub fn popup_open(&self) -> bool {
         !self.popups.is_empty()
     }
@@ -1761,9 +1765,13 @@ impl<'a> Ui<'a> {
                             } else {
                                 used = false
                             }
+                        } else if k == fwd {
+                            used = false
                         }
                     }
                     Event::Key(k) if k == back && ui.z % 100 > 1 => ui.close_popup(id),
+                    // A menu bar moves to the next menu with these.
+                    Event::Key(key::LEFT | key::RIGHT) => used = false,
                     Event::Key(_) => {}
                     _ => used = false,
                 }

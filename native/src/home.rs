@@ -1,752 +1,652 @@
-//! Warraq start surface. Real button controls retain keyboard and UI Automation support.
-use std::ptr::null_mut as nil;
-use windows_sys::{
-    core::w,
-    Win32::{
-        Foundation::*,
-        Graphics::Gdi::*,
-        System::LibraryLoader::GetModuleHandleW,
-        UI::{
-            Controls::{BST_HOT, DRAWITEMSTRUCT, ODS_FOCUS, ODS_SELECTED},
-            HiDpi::GetDpiForWindow,
-            Input::KeyboardAndMouse::*,
-            Shell::{DefSubclassProc, SetWindowSubclass},
-            WindowsAndMessaging::*,
-        },
-    },
-};
-const IDS: [i32; 12] = [3, 103, 2, 13, 14, 1, 12, 70, 71, 72, 73, 74];
-const TOOLS: [(&str, &str, &str, &str, u32); 4] = [
-    ("Qalam", "قلم", "Open PDF", "فتح PDF", 0xbf3b24),
-    (
-        "Daftar",
-        "دفتر",
-        "New spreadsheet",
-        "جديد · جدول بيانات",
-        0x1b7a53,
-    ),
-    ("Midad", "مداد", "New document", "جديد · مستند", 0x2d5fa8),
-    (
-        "Minbar",
-        "منبر",
-        "New presentation",
-        "جديد · عرض تقديمي",
-        0xb8620a,
-    ),
-];
-const PAPER: u32 = 0xfbf8f1;
-const INK: u32 = 0x17262e;
-const LINE: u32 = 0xdedad0;
-const SUB: u32 = 0x4b5b63;
-fn color(rgb: u32) -> u32 {
-    rgb.swap_bytes() >> 8
+//! Start page: open area, the four tools and recent files.
+use crate::{editors, settings, shell::Do};
+use std::path::PathBuf;
+use warraq_ui::{edit::TextEdit, gfx::*, text::*, theme::*, ui::*};
+#[derive(Default)]
+pub struct Home {
+    pub search: TextEdit,
+    art: Option<Image>,
+    menu: usize,
 }
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain([0]).collect()
-}
-fn label(id: i32, ar: bool) -> String {
-    match id {
-        70..=74 => String::new(),
-        3 => if ar { "فتح ملف" } else { "Open file" }.into(),
-        1 => if ar { "نص جديد" } else { "New text" }.into(),
-        12 => if ar { "English" } else { "العربية" }.into(),
-        _ => {
-            let t = TOOLS[IDS.iter().position(|&v| v == id).unwrap_or(1) - 1];
-            if ar {
-                format!("{} · {}", t.1, t.3)
-            } else {
-                format!("{} · {}", t.0, t.2)
-            }
-        }
-    }
-}
-fn rect(x: i32, y: i32, w: i32, h: i32) -> RECT {
-    RECT {
-        left: x,
-        top: y,
-        right: x + w,
-        bottom: y + h,
-    }
-}
-struct Layout {
-    w: i32,
-    h: i32,
-    x: i32,
-    y: i32,
-    width: i32,
-    top: i32,
-    bottom: i32,
-    cols: i32,
-    scale: f32,
-    ar: bool,
-    recent: bool,
-}
-impl Layout {
-    fn new(w: i32, h: i32, dpi: u32, ar: bool) -> Self {
-        let scale = (dpi as f32 / 96.)
-            .min(w as f32 / 300.)
-            .min(h as f32 / 212.)
-            .max(0.25);
-        let u = |v: i32| (v as f32 * scale).round() as i32;
-        let width = (w - w / 10).min(u(1100));
-        let x = (w - width) / 2;
-        let y = (h / 20).clamp(u(10), u(64));
-        let cols = if w > u(820) { 4 } else { 2 };
-        let compact = h < u(350);
-        let top = y + if compact { u(52) } else { u(84) };
-        let bottom = top
-            + if compact {
-                u(94)
-            } else if cols == 4 {
-                u(100)
-            } else {
-                u(166)
-            };
-        Self {
-            w,
-            h,
-            x,
-            y,
-            width,
-            top,
-            bottom,
-            cols,
-            scale,
-            ar,
-            recent: false,
-        }
-    }
-    fn u(&self, v: i32) -> i32 {
-        (v as f32 * self.scale).round() as i32
-    }
-    fn area(&self, offset: i32, y: i32, w: i32, h: i32) -> RECT {
-        rect(
-            if self.ar {
-                self.w - self.x - offset - w
-            } else {
-                self.x + offset
-            },
-            y,
-            w,
-            h,
-        )
-    }
-    fn fits(&self, i: i32) -> bool {
-        i < 7
-            || (self.h >= self.bottom + self.u(184)
-                && self.item(i).bottom <= self.h - self.y - self.u(35))
-    }
-    fn item(&self, i: i32) -> RECT {
-        let small = self.w < self.u(540);
-        let btn = if small { self.u(88) } else { self.u(124) };
-        let h = self.u(40);
-        match i {
-            7..=11 => self.area(
-                0,
-                self.bottom + self.u(108 + (i - 7) * 42),
-                self.width,
-                self.u(40),
-            ),
-            0 => self.area(self.width - btn, self.y, btn, h),
-            5 => self.area(0, self.bottom + self.u(9), btn, h),
-            6 => self.area(self.width - btn, self.bottom + self.u(9), btn, h),
-            _ => {
-                let w = self.width / self.cols;
-                let h = (self.bottom - self.top) / (4 / self.cols);
-                let gap = if h < self.u(60) {
-                    self.u(2)
-                } else {
-                    self.u(10)
-                };
-                self.area(
-                    (i - 1) % self.cols * w,
-                    self.top + (i - 1) / self.cols * h + gap,
-                    w - self.u(3),
-                    h - 2 * gap,
-                )
-            }
-        }
-    }
-}
-unsafe fn layout(h: HWND) -> Layout {
-    let mut r = RECT::default();
-    GetClientRect(h, &mut r);
-    let mut l = Layout::new(
-        r.right,
-        r.bottom,
-        GetDpiForWindow(h),
-        GetWindowLongPtrW(h, GWLP_USERDATA) != 0,
+/// The caret mark, drawn in a 20 by 13 box.
+pub fn mark(p: &Painter, r: Rect, c: Color, width: f32) {
+    let g = pt(r.x + r.w / 2., r.y);
+    let d = format!(
+        "M{} {} L{} {} L{} {}",
+        r.x,
+        r.bottom(),
+        g.x,
+        g.y,
+        r.right(),
+        r.bottom()
     );
-    l.recent = GetWindowTextLengthW(GetDlgItem(h, 70)) > 0;
-    l
+    p.path(&d, None, Some((c, width, Dash::Solid)));
 }
-unsafe fn arrange(h: HWND) {
-    let l = layout(h);
-    for (i, id) in IDS.iter().enumerate() {
-        let r = l.item(i as i32);
-        if i >= 7 {
-            let button = GetDlgItem(h, *id);
-            ShowWindow(
-                button,
-                if l.fits(i as i32) && GetWindowTextLengthW(button) > 0 {
-                    SW_SHOWNA
-                } else {
-                    SW_HIDE
+pub fn date(when: u64, ar: bool) -> String {
+    use windows::{
+        core::{w, PCWSTR},
+        Win32::{
+            Foundation::{FILETIME, SYSTEMTIME},
+            Globalization::*,
+            System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime},
+        },
+    };
+    if when == 0 {
+        return String::new();
+    }
+    let local = |s: u64| {
+        let t = (s + 11_644_473_600) * 10_000_000;
+        let f = FILETIME {
+            dwLowDateTime: t as u32,
+            dwHighDateTime: (t >> 32) as u32,
+        };
+        let (mut a, mut b) = (SYSTEMTIME::default(), SYSTEMTIME::default());
+        unsafe {
+            let _ = FileTimeToSystemTime(&f, &mut a);
+            let _ = SystemTimeToTzSpecificLocalTime(None, &a, &mut b);
+        }
+        b
+    };
+    let (d, now) = (local(when), settings::now());
+    let same = |x: SYSTEMTIME| (x.wYear, x.wMonth, x.wDay) == (d.wYear, d.wMonth, d.wDay);
+    let time = digits(format!("{:02}:{:02}", d.wHour, d.wMinute), false);
+    if same(local(now)) {
+        return if ar {
+            format!("اليوم {time}")
+        } else {
+            format!("Today {time}")
+        };
+    }
+    if same(local(now.saturating_sub(86400))) {
+        return if ar { "أمس" } else { "Yesterday" }.into();
+    }
+    let mut b = [0u16; 64];
+    let n = unsafe {
+        GetDateFormatEx(
+            if ar { w!("ar-EG") } else { w!("en-GB") },
+            ENUM_DATE_FORMATS_FLAGS(0),
+            Some(&d),
+            w!("d MMM yyyy"),
+            Some(&mut b),
+            PCWSTR::null(),
+        )
+    };
+    String::from_utf16_lossy(&b[..(n.max(1) - 1) as usize])
+}
+fn art(ui: &mut Ui, tool: Tool, c: Point, k: f32, img: &mut Option<Image>) {
+    let color = Theme::get(tool, false).accent;
+    let ink = rgb(0x17262e);
+    let deg = match tool {
+        Tool::Qalam => 5.,
+        Tool::Daftar => -5.,
+        Tool::Midad => 3.,
+        _ => -3.,
+    };
+    let img = img.get_or_insert_with(|| {
+        Image::decode(include_bytes!("../assets/alula-card.jpg"), 640)
+            .unwrap_or_else(|| Image::from_bgra(1, 1, vec![200, 220, 230, 255]))
+    });
+    let m = then(
+        scale(k, k),
+        then(rotate(deg, pt(0., 0.)), translate(c.x, c.y)),
+    );
+    ui.p.with(m, |p| {
+        let r = rect(-78., -74., 156., 148.);
+        p.shadow(
+            r.offset(0., 4.),
+            2.,
+            12.,
+            Color::BLACK.alpha(if ui.t.dark { 0.35 } else { 0.1 }),
+        );
+        p.fill(r, rgb(0xfffdf7));
+        p.stroke(r, rgb(0xe7e1d2), 1.);
+        let b = r.inset(15., 14.);
+        let text = |s: &str, r: Rect, f: &str, z: f32, w: u16, c: Color, a: Align| {
+            let l = TextLayout::plain(
+                s,
+                &Style {
+                    weight: w,
+                    ..Style::new(f, z)
+                },
+                &Para {
+                    width: r.w,
+                    align: a,
+                    ..Default::default()
                 },
             );
-        }
-        MoveWindow(
-            GetDlgItem(h, *id),
-            r.left,
-            r.top,
-            r.right - r.left,
-            r.bottom - r.top,
-            1,
-        );
-    }
-    InvalidateRect(h, nil(), 0);
-}
-unsafe fn fill(dc: HDC, r: RECT, c: u32) {
-    let brush = CreateSolidBrush(color(c));
-    FillRect(dc, &r, brush);
-    DeleteObject(brush);
-}
-unsafe fn panel(dc: HDC, r: RECT, background: u32, edge: u32, radius: i32) {
-    let pen = CreatePen(PS_SOLID, 1, color(edge));
-    let brush = CreateSolidBrush(color(background));
-    let old = SelectObject(dc, pen);
-    let prior = SelectObject(dc, brush);
-    RoundRect(dc, r.left, r.top, r.right, r.bottom, radius, radius);
-    SelectObject(dc, prior);
-    SelectObject(dc, old);
-    DeleteObject(brush);
-    DeleteObject(pen);
-}
-unsafe fn line(dc: HDC, c: u32, width: i32, points: &[(i32, i32)]) {
-    let pen = CreatePen(PS_SOLID, width.max(1), color(c));
-    let old = SelectObject(dc, pen);
-    let p: Vec<_> = points.iter().map(|&(x, y)| POINT { x, y }).collect();
-    Polyline(dc, p.as_ptr(), p.len() as i32);
-    SelectObject(dc, old);
-    DeleteObject(pen);
-}
-unsafe fn text(dc: HDC, mut r: RECT, s: &str, size: i32, weight: i32, c: u32, flags: u32) {
-    let face = match s {
-        "وَرَّاق" => w!("Amiri"),
-        "Warraq" => w!("Tinos"),
-        _ if weight == 600 => w!("IBM Plex Sans Arabic SemiBold"),
-        _ => w!("IBM Plex Sans Arabic"),
-    };
-    let f = CreateFontW(
-        -size,
-        0,
-        0,
-        0,
-        weight,
-        0,
-        0,
-        0,
-        DEFAULT_CHARSET as u32,
-        0,
-        0,
-        CLEARTYPE_QUALITY as u32,
-        0,
-        face,
-    );
-    let old = SelectObject(dc, f);
-    SetBkMode(dc, TRANSPARENT as i32);
-    SetTextColor(dc, color(c));
-    let mut s = wide(s);
-    DrawTextW(
-        dc,
-        s.as_mut_ptr(),
-        -1,
-        &mut r,
-        DT_NOPREFIX | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | flags,
-    );
-    SelectObject(dc, old);
-    DeleteObject(f);
-}
-unsafe fn paint_home(dc: HDC, l: &Layout) {
-    let u = |v| l.u(v);
-    fill(dc, rect(0, 0, l.w, l.h), PAPER);
-    let align = if l.ar { DT_RTLREADING | DT_RIGHT } else { 0 };
-    let r = l.area(0, l.y, u(28), u(40));
-    line(
-        dc,
-        INK,
-        u(4),
-        &[
-            (r.left + u(3), r.top + u(27)),
-            (r.left + u(14), r.top + u(12)),
-            (r.left + u(25), r.top + u(27)),
-        ],
-    );
-    text(
-        dc,
-        l.area(u(40), l.y - u(10), l.width - u(140), u(60)),
-        if l.ar { "وَرَّاق" } else { "Warraq" },
-        u(if l.w < u(540) { 30 } else { 40 }),
-        400,
-        INK,
-        align,
-    );
-    for y in [l.top, l.bottom] {
-        fill(dc, l.area(0, y, l.width, 1), LINE)
-    }
-    if l.recent && l.h >= l.bottom + u(184) {
-        text(
-            dc,
-            l.area(0, l.bottom + u(65), l.width, u(34)),
-            if l.ar {
-                "الملفات الأخيرة"
-            } else {
-                "Recent files"
-            },
-            u(18),
-            600,
-            INK,
-            align,
-        );
-    } else if l.h >= l.bottom + u(139) {
-        let y = l.bottom + u(80);
-        text(
-            dc,
-            l.area(0, y, l.width, u(28)),
-            if l.ar {
-                "اسحب الملفات إلى النافذة لفتحها"
-            } else {
-                "Drop files here to open them"
-            },
-            u(17),
-            600,
-            INK,
-            align,
-        );
-        text(
-            dc,
-            l.area(0, y + u(30), l.width, u(26)),
-            "PDF   ·   DOCX   ·   XLSX   ·   PPTX   ·   RTF   ·   CSV   ·   TXT",
-            u(13),
-            400,
-            SUB,
-            if l.ar { DT_RIGHT } else { 0 },
-        );
-    }
-    if l.h >= l.bottom + u(210) {
-        let y = l.h - l.y - u(25);
-        text(
-            dc,
-            l.area(0, y, l.width, u(25)),
-            if l.ar {
-                "فتح ملف  Ctrl+O      ·      نص جديد  Ctrl+N      ·      جدول بيانات  Ctrl+Shift+N"
-            } else {
-                "Ctrl+O   Open file       ·       Ctrl+N   New text       ·       Ctrl+Shift+N   New spreadsheet"
-            },
-            u(13),
-            400,
-            SUB,
-            align,
-        );
-    }
-}
-unsafe fn icon(dc: HDC, id: i32, x: i32, y: i32, size: i32, c: u32) {
-    let u = |v| v * size / 32;
-    let white = 0xffffff;
-    panel(dc, rect(x, y, size, size), c, c, u(13));
-    let stroke = |points: &[(i32, i32)], weight: i32, color| {
-        line(
-            dc,
-            color,
-            u(weight),
-            &points
-                .iter()
-                .map(|&(a, b)| (x + u(a), y + u(b)))
-                .collect::<Vec<_>>(),
-        )
-    };
-    match id {
-        103 => {
-            stroke(&[(10, 22), (23, 9)], 7, white);
-            stroke(&[(8, 20), (6, 26), (12, 24)], 1, white);
-            stroke(&[(17, 9), (23, 15)], 2, c);
-        }
-        2 => {
-            stroke(&[(6, 6), (26, 6), (26, 26), (6, 26), (6, 6)], 2, white);
-            fill(dc, rect(x + u(6), y + u(6), u(20), u(6)), white);
-            stroke(&[(13, 12), (13, 26)], 2, white);
-            stroke(&[(6, 19), (26, 19)], 2, white);
-        }
-        13 => {
-            stroke(
-                &[(8, 6), (19, 6), (25, 12), (25, 26), (8, 26), (8, 6)],
-                2,
-                white,
-            );
-            stroke(&[(19, 6), (19, 12), (25, 12)], 2, white);
-            for b in [16, 21] {
-                stroke(&[(12, b), (21, b)], 2, white)
+            p.text(&l, pt(r.x, r.y + (r.h - l.height) / 2.), c)
+        };
+        match tool {
+            Tool::Qalam => {
+                text("AlUla", b.top(28.).0, SERIF, 23., 400, ink, Align::Left);
+                p.image(img, rect(b.x, b.y + 32., b.w, b.w * 149. / 320.));
+                text(
+                    "بين جبال الحجر الرملي",
+                    b.bottom_strip(24.).0,
+                    UI_FONT,
+                    11.,
+                    400,
+                    ink,
+                    Align::Center,
+                );
+            }
+            Tool::Daftar => {
+                text("∑", b.top(28.).0, SERIF, 24., 400, color, Align::Left);
+                let g = rect(b.x, b.y + 34., b.w, 60.);
+                for i in 0..4 {
+                    let y = g.y + i as f32 * 15.;
+                    p.line(pt(g.x, y), pt(g.right(), y), color.alpha(0.18), 1.)
+                }
+                for (i, h) in [20., 42., 30., 44., 54.].into_iter().enumerate() {
+                    p.fill(
+                        rect(g.x + 2. + i as f32 * 25.5, g.bottom() - h, 18., h),
+                        if i % 2 == 0 { color } else { color.alpha(0.5) },
+                    )
+                }
+                p.line(
+                    pt(g.x, g.bottom()),
+                    pt(g.right(), g.bottom()),
+                    color.alpha(0.7),
+                    1.,
+                );
+                text(
+                    "=SUM(B2:B6)",
+                    b.bottom_strip(22.).0,
+                    UI_FONT,
+                    11.5,
+                    400,
+                    color,
+                    Align::Center,
+                );
+            }
+            Tool::Midad => {
+                text("مداد", b.top(36.).0, NASKH, 26., 700, color, Align::Center);
+                let y = b.y + 42.;
+                let x = b.center().x;
+                p.line(pt(b.x + 18., y), pt(x - 8., y), color.alpha(0.5), 1.);
+                p.line(pt(x + 8., y), pt(b.right() - 18., y), color.alpha(0.5), 1.);
+                p.path(
+                    &format!("M{} {y} l4 -4 l4 4 l-4 4z", x - 4.),
+                    Some(color),
+                    None,
+                );
+                for (i, w) in [1., 0.78, 0.9, 0.72].into_iter().enumerate() {
+                    let q = rect(b.right() - b.w * w, b.y + 55. + i as f32 * 12., b.w * w, 2.);
+                    if i == 1 {
+                        p.fill(q.inset(0., -3.), rgb(0xffe27a))
+                    } else {
+                        p.fill(q, color.alpha(0.3))
+                    }
+                }
+                text(
+                    "حبرٌ على ورق",
+                    b.bottom_strip(20.).0,
+                    NASKH,
+                    12.,
+                    400,
+                    color,
+                    Align::Center,
+                );
+            }
+            _ => {
+                text("منبر", b.top(36.).0, NASKH, 26., 700, color, Align::Center);
+                p.round(rect(b.center().x - 21., b.y + 41., 42., 3.), 1.5, color);
+                for (i, w) in [0.82, 0.7, 0.55].into_iter().enumerate() {
+                    let y = b.y + 60. + i as f32 * 15.;
+                    p.ellipse(rect(b.right() - 6., y - 3., 6., 6.), color.alpha(0.45));
+                    p.fill(
+                        rect(b.right() - 14. - b.w * w, y - 1., b.w * w, 2.),
+                        color.alpha(0.35),
+                    )
+                }
+                for i in 0..3 {
+                    p.ellipse(
+                        rect(b.center().x - 14. + i as f32 * 11., b.bottom() - 6., 6., 6.),
+                        color.alpha(if i == 2 { 1. } else { 0.3 }),
+                    )
+                }
             }
         }
-        _ => {
-            stroke(&[(6, 7), (26, 7), (26, 21), (6, 21), (6, 7)], 2, white);
-            stroke(&[(16, 21), (16, 26)], 2, white);
-            stroke(&[(11, 26), (21, 26)], 2, white);
-            stroke(&[(10, 12), (17, 12)], 2, white);
-            stroke(&[(10, 16), (22, 16)], 2, white);
-        }
-    }
+    })
 }
-unsafe fn draw(h: HWND, item: &DRAWITEMSTRUCT) {
-    let l = layout(h);
-    let dc = item.hDC;
-    let r = item.rcItem;
-    let id = item.CtlID as i32;
-    let u = |v| l.u(v);
-    let hot = item.itemState & ODS_SELECTED != 0
-        || SendMessageW(item.hwndItem, BM_GETSTATE, 0, 0) as u32 & BST_HOT != 0;
-    let focus = item.itemState & ODS_FOCUS != 0 || GetFocus() == item.hwndItem;
-    let bg = if id == 3 {
-        INK
-    } else if hot {
-        0xf1ece0
-    } else {
-        PAPER
-    };
-    fill(dc, r, PAPER);
-    let edge = if focus {
-        INK
-    } else if matches!(id, 1 | 12) {
-        LINE
-    } else {
-        bg
-    };
-    panel(dc, r, bg, edge, u(12));
-    if id == 3 && focus {
-        panel(
-            dc,
-            rect(u(3), u(3), r.right - u(6), r.bottom - u(6)),
-            bg,
-            PAPER,
-            u(8),
-        )
-    }
-    if (70..=74).contains(&id) {
-        let path = super::get(item.hwndItem);
-        let p = std::path::Path::new(&path);
-        let name = p.file_name().unwrap_or_default().to_string_lossy();
-        let tag = super::ext(p).to_ascii_uppercase();
-        let c = match tag.as_str() {
-            "PDF" => TOOLS[0].4,
-            "CSV" | "TSV" | "XLSX" => TOOLS[1].4,
-            "PPTX" | "MINBAR" => TOOLS[3].4,
-            _ => TOOLS[2].4,
+impl Home {
+    pub fn ui(
+        &mut self,
+        ui: &mut Ui,
+        area: Rect,
+        s: &settings::Settings,
+        drafts: usize,
+    ) -> Vec<Do> {
+        let mut out = vec![];
+        let t = ui.t;
+        let pad = if area.w > 900. { 48. } else { 20. };
+        let w = (area.w - pad * 2.).min(1080.);
+        let wide = w >= 720.;
+        let q = self.search.text.trim().to_lowercase();
+        let list: Vec<(usize, &settings::Recent)> = s
+            .recent
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| q.is_empty() || r.path.to_string_lossy().to_lowercase().contains(&q))
+            .collect();
+        let (pinned, rest): (Vec<_>, Vec<_>) = list.into_iter().partition(|x| x.1.pinned);
+        let rows: Vec<_> = pinned.into_iter().chain(rest).collect();
+        let note = if drafts > 0 { 64. } else { 0. };
+        let hero = if wide { 204. } else { 320. };
+        let cards = if wide { 2. * 160. + 14. } else { 4. * 172. };
+        let body = if s.recent.is_empty() || rows.is_empty() {
+            90.
+        } else {
+            rows.len() as f32 * 48. + 8.
         };
-        let x = if l.ar { r.right - u(77) } else { u(6) };
-        text(
-            dc,
-            rect(x, 0, u(70), r.bottom),
-            &tag,
-            u(12),
-            700,
-            c,
-            DT_CENTER,
-        );
-        let offset = if l.ar { u(8) } else { u(84) };
-        let space = r.right - u(95);
-        let width = if space > u(560) { space / 2 } else { space };
-        let flags = if l.ar { DT_RIGHT } else { 0 };
-        text(
-            dc,
-            rect(
-                if l.ar { offset + space - width } else { offset },
-                0,
-                width,
-                r.bottom,
-            ),
-            &name,
-            u(15),
-            600,
-            INK,
-            flags,
-        );
-        if width < space {
-            text(
-                dc,
+        let total = 28. + note + hero + 50. + cards + 58. + body + 40.;
+        ui.p.fill(area, t.paper);
+        ui.scroll("home", area, total, |ui, a| {
+            let x = a.x + (a.w - w) / 2.;
+            let mut y = a.y + 28.;
+            if drafts > 0 {
+                let r = rect(x, y, w, 48.);
+                ui.p.round(r, 8., t.warn.alpha(0.12));
+                ui.p.round_stroke(r, 8., t.warn.alpha(0.5), 1.);
+                let (i, tr) = r.start(48., ui.ar);
+                ui.p.icon("history", i, 20., t.warn);
+                let label = ui.tr("Review", "مراجعة").to_owned();
+                let bw = ui.button_width(&label, "");
+                let (b, tr) = tr.end(bw + 10., ui.ar);
+                let msg = if ui.ar {
+                    match drafts {
+                        1 => "بقي عمل غير محفوظ من الجلسة السابقة.".into(),
+                        n => format!("بقيت أعمال غير محفوظة من الجلسة السابقة ({n})."),
+                    }
+                } else if drafts == 1 {
+                    "Unsaved work is left from an earlier session.".into()
+                } else {
+                    format!("Unsaved work from {drafts} documents is left from an earlier session.")
+                };
+                ui.label(tr, &msg, 13.5, 500, t.ink, Align::Start);
+                if ui.button(b.start(bw, ui.ar).0.inset(0., 8.), &label, "", false, true) {
+                    out.push(Do::Recovery)
+                }
+                y += note;
+            }
+            // Headline and open area
+            let top = rect(x, y, w, hero);
+            let (txt, drop) = if wide {
+                let (a, b) = top.start(w * 0.56, ui.ar);
+                (a, b)
+            } else {
+                top.top(182.)
+            };
+            let z = if w > 960. { 52. } else { 40. };
+            let (a1, a2) = if ui.ar {
+                ("أدوات مكتبية", "للعربية والإنجليزية.")
+            } else {
+                ("Office tools for", "Arabic & English.")
+            };
+            let fam = if ui.ar { NASKH } else { SERIF };
+            let line = if ui.ar { z * 1.3 } else { z * 1.12 };
+            let z = if ui.ar { z * 0.9 } else { z };
+            ui.styled(
+                rect(txt.x, txt.y, txt.w, line),
+                a1,
+                &Style::new(fam, z),
+                t.ink,
+                Align::Start,
+            );
+            ui.styled(
+                rect(txt.x, txt.y + line, txt.w, line),
+                a2,
+                &Style {
+                    italic: !ui.ar,
+                    ..Style::new(fam, z)
+                },
+                t.ink,
+                Align::Start,
+            );
+            let lede = ui
+                .tr(
+                    "Edit PDFs, documents, spreadsheets and slides on your device. No account required.",
+                    "حرّر ملفات PDF والمستندات وجداول البيانات والعروض على جهازك دون إنشاء حساب.",
+                )
+                .to_owned();
+            let lw = txt.w.min(430.);
+            ui.paragraph(
                 rect(
-                    if l.ar { offset } else { offset + width + u(14) },
-                    0,
-                    space - width - u(14),
-                    r.bottom,
+                    if ui.ar { txt.right() - lw } else { txt.x },
+                    txt.y + line * 2. + 12.,
+                    lw,
+                    60.,
                 ),
-                &p.parent()
-                    .unwrap_or(std::path::Path::new(""))
-                    .to_string_lossy(),
-                u(13),
+                &lede,
+                15.,
+                t.ink2,
+            );
+            let d = if wide {
+                drop.end(drop.w - 24., ui.ar).0.top(160.).0
+            } else {
+                rect(drop.x, drop.y + 6., drop.w, 130.)
+            };
+            ui.p.round(d, 12., t.raised.alpha(0.5));
+            ui.clip(d.inset(6., 6.), |ui| {
+                let mut gy = d.y + 12.;
+                while gy < d.bottom() {
+                    let mut gx = d.x + 12.;
+                    while gx < d.right() {
+                        ui.p.fill(rect(gx, gy, 1.5, 1.5), t.line);
+                        gx += 16.
+                    }
+                    gy += 16.
+                }
+            });
+            ui.p.round_dash(d, 12., t.line_strong, 1., Dash::Dash);
+            let open = ui.tr("Open a file", "فتح ملف").to_owned();
+            let bw = ui.button_width(&open, "upload") + 26.;
+            let top = d.y + (d.h - 106.) / 2.;
+            if ui.button(
+                rect(d.center().x - bw / 2., top, bw, 46.),
+                &open,
+                "upload",
+                true,
+                true,
+            ) {
+                out.push(Do::Open)
+            }
+            let hint = ui.tr("or drop it here", "أو أفلت الملف هنا").to_owned();
+            ui.label(
+                rect(d.x, top + 52., d.w, 24.),
+                &hint,
+                13.,
                 400,
-                SUB,
-                flags,
+                t.ink2,
+                Align::Center,
             );
-        }
-        return;
-    }
-    if matches!(id, 1 | 3 | 12) {
-        text(
-            dc,
-            r,
-            &label(id, l.ar),
-            u(15),
-            600,
-            if id == 3 { PAPER } else { INK },
-            DT_CENTER,
-        );
-        return;
-    }
-    let Some(index) = IDS[1..5].iter().position(|&v| v == id) else {
-        return;
-    };
-    let (en, ar, sub, sub_ar, c) = TOOLS[index];
-    let small = l.w < u(540) || r.bottom < u(55);
-    let size = if l.cols == 2 { u(30) } else { u(40) };
-    let pad = if small { u(6) } else { u(12) };
-    icon(
-        dc,
-        id,
-        if l.ar { r.right - pad - size } else { pad },
-        (r.bottom - size) / 2,
-        size,
-        c,
-    );
-    let start = size + pad * 2;
-    let flags = if l.ar { DT_RIGHT | DT_RTLREADING } else { 0 };
-    let area = |y, h| rect(if l.ar { pad } else { start }, y, r.right - start - pad, h);
-    let mid = r.bottom / 2;
-    text(
-        dc,
-        area(mid - u(if small { 16 } else { 26 }), u(32)),
-        if l.ar { ar } else { en },
-        u(if small { 16 } else { 19 }),
-        700,
-        c,
-        flags,
-    );
-    if !small {
-        text(
-            dc,
-            area(mid + u(2), u(24)),
-            if l.ar { sub_ar } else { sub },
-            u(13),
-            400,
-            SUB,
-            flags,
-        )
-    }
-}
-unsafe extern "system" fn key(h: HWND, m: u32, w: usize, l: isize, _: usize, i: usize) -> isize {
-    if m == WM_KEYDOWN {
-        let parent = GetParent(h);
-        let g = layout(parent);
-        let dir = if g.ar { -1 } else { 1 };
-        let step = match w as u16 {
-            VK_TAB => {
-                if GetKeyState(VK_SHIFT as i32) < 0 {
-                    -1
-                } else {
-                    1
+            ui.label(
+                rect(d.x, top + 80., d.w, 22.),
+                "PDF · DOCX · PPTX · XLSX · CSV · TSV",
+                11.5,
+                400,
+                t.ink2,
+                Align::Center,
+            );
+            y += hero;
+            let h = ui.tr("Create something new", "ابدأ مستندًا جديدًا").to_owned();
+            ui.label(rect(x, y + 10., w, 30.), &h, 16., 600, t.ink, Align::Start);
+            y += 50.;
+            let (cw, ch) = if wide { ((w - 14.) / 2., 160.) } else { (w, 160.) };
+            for (i, tool) in Tool::EDITORS.into_iter().enumerate() {
+                let (col, row) = if wide { (i % 2, i / 2) } else { (0, i) };
+                let col = if ui.ar && wide { 1 - col } else { col };
+                let r = rect(
+                    x + col as f32 * (cw + 14.),
+                    y + row as f32 * if wide { ch + 14. } else { ch + 12. },
+                    cw,
+                    ch,
+                );
+                if self.card(ui, r, tool) {
+                    out.push(Do::New(tool))
                 }
             }
-            VK_LEFT => -dir,
-            VK_RIGHT => dir,
-            VK_UP | VK_DOWN => {
-                let n = if (1..=4).contains(&i) { g.cols } else { 1 };
-                if w == VK_UP as usize {
-                    -n
+            y += cards;
+            let (hd, end) = (rect(x, y + 18., w, 36.), w.min(260.) * 0.95);
+            let h = ui.tr("Recent files", "الملفات الأخيرة").to_owned();
+            ui.label(hd, &h, 16., 600, t.ink, Align::Start);
+            y += 58.;
+            if !s.recent.is_empty() {
+                let (l, hint) = if ui.ar {
+                    ("بحث في الملفات الأخيرة", "ابحث باسم الملف أو المجلد")
                 } else {
-                    n
+                    ("Search recent files", "Search by file or folder name")
+                };
+                ui.text_box("search", hd.end(end, ui.ar).0, l, hint, &mut self.search);
+            }
+            if rows.is_empty() {
+                let m = if s.recent.is_empty() {
+                    ui.tr(
+                        "Files you open will be listed here. The list stays on this device.",
+                        "ستظهر هنا الملفات التي تفتحها. تبقى القائمة على هذا الجهاز.",
+                    )
+                } else {
+                    ui.tr("No matching files.", "لا توجد ملفات مطابقة.")
                 }
+                .to_owned();
+                ui.label(rect(x, y, w, 60.), &m, 13.5, 400, t.ink2, Align::Start);
             }
-            VK_RETURN => {
-                SendMessageW(h, BM_CLICK, 0, 0);
-                return 0;
+            for (n, (i, r)) in rows.iter().enumerate() {
+                let q = rect(x, y + n as f32 * 48., w, 46.);
+                if q.bottom() < area.y || q.y > area.bottom() {
+                    continue;
+                }
+                self.row(ui, q, *i, r, wide, &mut out);
             }
-            _ => return DefSubclassProc(h, m, w, l),
+        });
+        out
+    }
+    fn card(&mut self, ui: &mut Ui, r: Rect, tool: Tool) -> bool {
+        let t = Theme {
+            accent: if ui.t.accent == ui.t.accent_line {
+                ui.t.accent
+            } else {
+                Theme::get(tool, ui.t.dark).accent
+            },
+            ..ui.t
         };
-        let mut next = i as i32;
-        for _ in 0..IDS.len() {
-            next = (next + step).rem_euclid(IDS.len() as i32);
-            let b = GetDlgItem(parent, IDS[next as usize]);
-            if GetWindowLongW(b, GWL_STYLE) as u32 & WS_VISIBLE != 0 {
-                SetFocus(b);
-                break;
-            }
+        let id = ui.id(("card", tool));
+        let (role, desc) = editors::role(tool, ui.ar);
+        let name = tool.name(ui.ar);
+        let label = if ui.ar {
+            format!("{name}، {role}، جديد")
+        } else {
+            format!("New {role} file in {name}")
+        };
+        let o = ui.interact(id, r, Role::Button, &label, true);
+        let a = ui.anim(id, o.hovered);
+        if a > 0. {
+            ui.p.shadow(r.offset(0., 3. * a), 12., 14., Color::BLACK.alpha(0.1 * a))
         }
-        return 0;
-    }
-    DefSubclassProc(h, m, w, l)
-}
-unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
-    match m {
-        WM_ERASEBKGND => return 1,
-        WM_SIZE | WM_DPICHANGED_AFTERPARENT => arrange(h),
-        WM_SETFOCUS => {
-            SetFocus(GetDlgItem(h, 3));
+        ui.p.round(r, 12., t.raised);
+        ui.p.round_stroke(r, 12., t.line.mix(t.accent, a * 0.7), 1.);
+        if o.focused && ui.mem.key_nav {
+            ui.p.round_stroke(r.inset(-3., -3.), 14., t.accent, 2.)
         }
-        WM_COMMAND if w >> 16 == 0 => {
-            let id = w as i32;
-            if IDS.contains(&id) {
-                PostMessageW(GetParent(h), WM_COMMAND, if id == 103 { 3 } else { w }, 0);
-            }
+        if o.hovered {
+            ui.cursor(Cursor::Hand)
         }
-        WM_DRAWITEM if l != 0 => {
-            draw(h, &*(l as *const DRAWITEMSTRUCT));
-            return 1;
-        }
-        WM_PRINTCLIENT => paint_home(w as HDC, &layout(h)),
-        WM_PAINT => {
-            let mut ps = PAINTSTRUCT::default();
-            let dc = BeginPaint(h, &mut ps);
-            paint_home(dc, &layout(h));
-            EndPaint(h, &ps);
-        }
-        _ => return DefWindowProcW(h, m, w, l),
-    }
-    0
-}
-pub unsafe fn recent(h: HWND, paths: &[std::path::PathBuf]) {
-    for (i, id) in IDS[7..].iter().enumerate() {
-        super::set(
-            GetDlgItem(h, *id),
-            paths.get(i).and_then(|p| p.to_str()).unwrap_or(""),
-        )
-    }
-    arrange(h);
-}
-pub unsafe fn language(h: HWND, ar: bool) {
-    if h.is_null() {
-        return;
-    }
-    SetWindowLongPtrW(h, GWLP_USERDATA, ar as isize);
-    for id in IDS[..7].iter().copied() {
-        let child = GetDlgItem(h, id);
-        SetWindowTextW(child, wide(&label(id, ar)).as_ptr());
-        InvalidateRect(child, nil(), 0);
-    }
-    arrange(h);
-}
-/// Process-private font registrations live until Windows tears down the app.
-/// Windows copies the font bytes, and no user fonts or files are changed.
-pub unsafe fn fonts() {
-    static REGISTER: std::sync::Once = std::sync::Once::new();
-    REGISTER.call_once(|| {
-        let faces: &[&[u8]] = &[
-            include_bytes!("../../fonts/plexar-400.ttf"),
-            include_bytes!("../../fonts/plexar-600.ttf"),
-            include_bytes!("../../fonts/plexar-700.ttf"),
-            include_bytes!("../../fonts/tinos-400.ttf"),
-            include_bytes!("../../fonts/amiri-400.ttf"),
-        ];
-        for face in faces {
-            let mut count = 0u32;
-            let handle = AddFontMemResourceEx(
-                face.as_ptr().cast(),
-                face.len() as u32,
-                nil(),
-                &raw mut count,
-            );
-            debug_assert!(!handle.is_null() && count > 0);
-        }
-    });
-}
-pub unsafe fn create(parent: HWND, ar: bool) -> HWND {
-    let instance = GetModuleHandleW(nil());
-    let class = w!("Warraq.Home");
-    RegisterClassW(&WNDCLASSW {
-        lpfnWndProc: Some(proc),
-        hInstance: instance,
-        hCursor: LoadCursorW(nil(), IDC_ARROW),
-        lpszClassName: class,
-        ..Default::default()
-    });
-    let h = CreateWindowExW(
-        0,
-        class,
-        w!("Warraq"),
-        WS_CHILD | WS_CLIPCHILDREN,
-        0,
-        0,
-        0,
-        0,
-        parent,
-        nil(),
-        instance,
-        nil(),
-    );
-    if h.is_null() {
-        return h;
-    }
-    for (i, id) in IDS.iter().enumerate() {
-        let b = CreateWindowExW(
-            0,
-            w!("BUTTON"),
-            nil(),
-            WS_VISIBLE | WS_CHILD | WS_TABSTOP | BS_OWNERDRAW as u32,
-            0,
-            0,
-            0,
-            0,
-            h,
-            *id as HMENU,
-            instance,
-            nil(),
+        let (tx, pic) = r.inset(22., 16.).start((r.w - 44.) * 0.6, ui.ar);
+        let (bar, nm) = tx.top(34.).0.start(14., ui.ar);
+        let (bar, _) = bar.start(4., ui.ar);
+        ui.p.round(rect(bar.x, bar.center().y - 7., 4., 15.), 1.5, t.accent);
+        ui.label(nm, name, 23., 600, t.ink, Align::Start);
+        let nw = ui.measure(name, 23., 600) + 10.;
+        ui.label(
+            nm.start(nw, ui.ar).1.offset(0., 3.),
+            tool.name(!ui.ar),
+            13.5,
+            400,
+            t.ink2,
+            Align::Start,
         );
-        if b.is_null() {
-            DestroyWindow(h);
-            return nil();
+        ui.label(
+            rect(tx.x, tx.y + 34., tx.w, 22.),
+            role,
+            13.,
+            500,
+            t.ink,
+            Align::Start,
+        );
+        ui.paragraph(rect(tx.x, tx.y + 57., tx.w, 44.), desc, 13., t.ink2);
+        let go = rect(tx.x, tx.bottom() - 21., tx.w, 22.);
+        let new = ui.tr("New", "جديد").to_owned();
+        ui.label(go, &new, 13., 600, t.accent, Align::Start);
+        let gx = ui.measure(&new, 13., 600) + 7. + 4. * a;
+        let q = go.start(gx, ui.ar).1.start(15., ui.ar).0;
+        let (x0, x1, d, y) = if ui.ar {
+            (q.right(), q.x, 5., q.center().y)
+        } else {
+            (q.x, q.right(), -5., q.center().y)
+        };
+        ui.p.path(
+            &format!(
+                "M{x0} {y} L{x1} {y} M{} {} L{x1} {y} L{} {}",
+                x1 + d,
+                y - 5.,
+                x1 + d,
+                y + 5.
+            ),
+            None,
+            Some((t.accent, 1.6, Dash::Solid)),
+        );
+        if pic.w > 90. {
+            let k = (pic.h / 158.).min(pic.w / 170.).min(1.);
+            let c = pt(pic.center().x + if ui.ar { -8. } else { 8. }, r.center().y);
+            art(ui, tool, c, k, &mut self.art);
         }
-        SetWindowSubclass(b, Some(key), 1, i);
+        o.clicked
     }
-    language(h, ar);
-    h
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn buttons_fit_and_mirror() {
-        for dpi in [96, 120, 144, 192] {
-            for (w, h) in [
-                (320, 240),
-                (360, 640),
-                (580, 240),
-                (768, 460),
-                (1280, 800),
-                (1920, 1080),
-            ] {
-                let l = Layout::new(w, h, dpi, false);
-                let r = Layout::new(w, h, dpi, true);
-                for i in 0..IDS.len() as i32 {
-                    assert_eq!(l.fits(i), r.fits(i));
-                    if !l.fits(i) {
-                        assert!(i >= 7);
-                        continue;
-                    }
-                    let a = l.item(i);
-                    let b = r.item(i);
-                    assert_eq!(a.left, w - b.right);
-                    assert_eq!(a.right, w - b.left);
-                    assert!(a.left >= 0 && a.right <= w && a.top >= 0 && a.bottom <= h);
-                    for j in 0..i {
-                        let c = l.item(j);
-                        assert!(
-                            a.left >= c.right
-                                || a.right <= c.left
-                                || a.top >= c.bottom
-                                || a.bottom <= c.top
-                        );
-                    }
-                }
+    fn row(
+        &mut self,
+        ui: &mut Ui,
+        q: Rect,
+        i: usize,
+        r: &settings::Recent,
+        wide: bool,
+        out: &mut Vec<Do>,
+    ) {
+        let t = ui.t;
+        let name = r
+            .path
+            .file_name()
+            .unwrap_or(r.path.as_os_str())
+            .to_string_lossy()
+            .into_owned();
+        // The pin sits above the row, so ask it first.
+        let (pin, body) = q.end(44., ui.ar);
+        let tip = if r.pinned {
+            ui.tr("Unpin", "إلغاء التثبيت")
+        } else {
+            ui.tr("Pin to the top", "تثبيت في الأعلى")
+        }
+        .to_owned();
+        let id = ui.id(("recent", &r.path));
+        let hot = ui.over(q);
+        if hot {
+            ui.p.round(q, 8., t.paper2)
+        }
+        let o = ui.interact(id, body, Role::Button, &name, true);
+        let folder = r
+            .path
+            .parent()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        ui.describe(None, Some(folder.clone()));
+        if o.focused && ui.mem.key_nav {
+            ui.p.round_stroke(q, 8., t.accent, 2.)
+        }
+        let tool = editors::for_name(&name).map_or(Tool::Warraq, |k| k.0.tool);
+        let (ic, rest) = body.start(48., ui.ar);
+        file_icon(
+            ui,
+            rect(ic.center().x - 12., ic.center().y - 15., 24., 30.),
+            tool,
+        );
+        let when = date(r.when, ui.ar);
+        let (dw, rest) = rest.end(if wide { 130. } else { 0. }, ui.ar);
+        ui.label(dw, &when, 12.5, 400, t.ink2, Align::End);
+        let nr = rect(rest.x, rest.y + 3., rest.w, 22.);
+        side(ui, nr, &shown(&name), 14., 500, t.ink);
+        side(
+            ui,
+            rect(rest.x, rest.y + 23., rest.w, 19.),
+            &folder,
+            12.,
+            400,
+            t.ink2,
+        );
+        let menu = ui.id("recent menu");
+        if o.clicked {
+            out.push(Do::Path(r.path.clone()))
+        }
+        if o.right {
+            self.menu = i;
+            ui.open_menu_at_pointer(menu)
+        }
+        if (hot || r.pinned || ui.mem.key_nav)
+            && ui
+                .icon_button(
+                    ("pin", &r.path),
+                    pin.inset(6., 7.),
+                    "pin",
+                    &tip,
+                    r.pinned,
+                    true,
+                )
+                .clicked
+        {
+            out.push(Do::Pin(r.path.clone()))
+        }
+        if self.menu == i {
+            let l = |a: &'static str, b: &'static str| if ui.ar { b } else { a };
+            let items = [
+                item("open", l("Open", "فتح")).icon("folder"),
+                item("pin", &*tip).icon("pin"),
+                item("show", l("Show in folder", "إظهار في المجلد")).icon("search"),
+                separator(),
+                item("forget", l("Remove from this list", "إزالة من القائمة")).icon("trash"),
+            ];
+            let p: PathBuf = r.path.clone();
+            if let Some(c) = ui.menu(menu, &items, 200.) {
+                out.push(match c.cmd.as_str() {
+                    "open" => Do::Path(p),
+                    "pin" => Do::Pin(p),
+                    "show" => Do::Show(p),
+                    _ => Do::Forget(p),
+                })
             }
         }
     }
+}
+/// A file name for display: the extension stays in one piece after an Arabic name.
+pub fn shown(name: &str) -> String {
+    match name.rfind('.') {
+        Some(i) if i > 0 && name.len() - i < 14 && first_strong(name) == Some(true) => {
+            format!("{}\u{2066}{}\u{2069}", &name[..i], &name[i..])
+        }
+        _ => name.into(),
+    }
+}
+/// User text with its own direction, aligned to the interface side.
+pub fn side(ui: &mut Ui, r: Rect, s: &str, size: f32, weight: u16, c: Color) {
+    let l = ui.layout(
+        s,
+        &Style::ui(size, weight),
+        &Para {
+            width: r.w,
+            align: if ui.ar { Align::Right } else { Align::Left },
+            rtl: first_strong(s).unwrap_or(false),
+            ellipsis: true,
+            ..Default::default()
+        },
+    );
+    ui.p.text(&l, pt(r.x, r.y + (r.h - l.height) / 2.), c)
+}
+pub fn file_icon(ui: &Ui, r: Rect, tool: Tool) {
+    let c = Theme::get(tool, ui.t.dark).accent;
+    let k = r.w / 24.;
+    let d = format!(
+        "M{x} {y} h{a} l{f} {f} v{b} h-{w} z",
+        x = r.x,
+        y = r.y,
+        a = 16. * k,
+        f = 8. * k,
+        b = r.h - 8. * k,
+        w = r.w
+    );
+    ui.p.path(&d, Some(ui.t.raised), Some((c, 1.4, Dash::Solid)));
+    let name = match tool {
+        Tool::Qalam => "pen",
+        Tool::Daftar => "table",
+        Tool::Midad => "alignAuto",
+        Tool::Minbar => "present",
+        _ => "file",
+    };
+    ui.p.icon(name, r.offset(0., 3. * k), 14. * k, c)
 }

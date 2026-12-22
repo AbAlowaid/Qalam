@@ -445,6 +445,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "qrcodegen"
+version = "1.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4339fc7a1021c9c1621d87f5e3505f2805c8c105420ba2f2a4df86814590c142"
+
+[[package]]
 name = "quick-xml"
 version = "0.38.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -753,9 +759,9 @@ name = "warraq-chart"
 version = "0.3.0"
 dependencies = [
  "serde",
- "serde_json",
  "warraq-ooxml",
  "warraq-ui",
+ "windows",
 ]
 
 [[package]]
@@ -774,10 +780,9 @@ dependencies = [
 name = "warraq-midad"
 version = "0.3.0"
 dependencies = [
- "serde",
- "serde_json",
  "warraq-ooxml",
  "warraq-ui",
+ "windows",
 ]
 
 [[package]]
@@ -793,16 +798,14 @@ dependencies = [
 
 [[package]]
 name = "warraq-native"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
- "lopdf",
- "quick-xml",
+ "serde",
  "serde_json",
  "tempfile",
+ "warraq-ui",
  "windows",
- "windows-sys 0.61.2",
  "winresource",
- "zip",
 ]
 
 [[package]]
@@ -817,8 +820,12 @@ dependencies = [
 name = "warraq-output"
 version = "0.3.0"
 dependencies = [
+ "flate2",
+ "lopdf",
  "warraq-ui",
  "windows",
+ "windows-core",
+ "windows-numerics",
 ]
 
 [[package]]
@@ -826,10 +833,14 @@ name = "warraq-qalam"
 version = "0.3.0"
 dependencies = [
  "lopdf",
+ "qrcodegen",
  "serde",
  "serde_json",
  "warraq-ui",
  "windows",
+ "windows-core",
+ "windows-numerics",
+ "zip",
 ]
 
 [[package]]
