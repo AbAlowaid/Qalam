@@ -56,7 +56,8 @@ export class App {
     this.meta.edited = Date.now();
     this.meta.pristine = false;
     this.setState('dirty');
-    this.autosave();
+    if (this.desktop) this.desktop.changed(this.meta.name);
+    else this.autosave();
   }
   setName(name) {
     if (!this.meta) return;
@@ -66,7 +67,8 @@ export class App {
     this.meta.pristine = false;
     this.setState('dirty');
     this.emit('doc');
-    this.autosave();
+    if (this.desktop) this.desktop.changed(this.meta.name);
+    else this.autosave();
   }
 
   // ---- opening ----
@@ -105,6 +107,9 @@ export class App {
     if (this.meta && this.meta.id === id) return true;
     const rec = await loadDoc(id);
     if (my !== this.token || !rec || typeof rec.html !== 'string') return false;
+    return this.restoreRecord(rec);
+  }
+  restoreRecord(rec) {
     const images = new Images();
     for (const i of Array.isArray(rec.images) ? rec.images : []) {
       if (i && typeof i.id === 'string' && i.blob instanceof Blob && /^image\/(png|jpeg|gif|webp)$/.test(i.blob.type)) images.put(i.id, i.blob, +i.w || 0, +i.h || 0);
@@ -129,19 +134,23 @@ export class App {
   }
 
   // ---- saving ----
-  async persist() {
-    const m = this.meta;
-    if (!m) return true;
-    this.autosave.cancel();
-    const ed = this.ed, rev = this.rev;
-    ed.commit();
-    this.setState('saving');
+  record() {
+    const m = this.meta, ed = this.ed;
     const html = ed.serialize();
     const used = new Set([...html.matchAll(/ data-id="([^"]+)"/g)].map(x => x[1]));
     const images = [];
     for (const id of used) { const e = ed.images.get(id); if (e) images.push({ id, blob: e.blob, w: e.w, h: e.h }); }
     const text = plainText(ed.page);
-    const rec = { id: m.id, name: m.name, created: m.created, updated: Date.now(), edited: m.edited, source: m.source, html, settings: ed.settings, images, words: countWords(text), preview: text.replace(/\s+/g, ' ').trim().slice(0, 140) };
+    return { id: m.id, name: m.name, created: m.created, updated: Date.now(), edited: m.edited, source: m.source, html, settings: ed.settings, images, words: countWords(text), preview: text.replace(/\s+/g, ' ').trim().slice(0, 140) };
+  }
+  async persist() {
+    const m = this.meta;
+    if (!m || this.desktop) return true;
+    this.autosave.cancel();
+    const rev = this.rev;
+    this.ed.commit();
+    this.setState('saving');
+    const rec = this.record();
     const ok = await saveDoc(rec);
     // The write covers only what was serialized above. If the person kept typing, a later save is still due.
     if (this.meta !== m) return ok;

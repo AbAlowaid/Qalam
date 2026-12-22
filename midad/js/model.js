@@ -344,7 +344,9 @@ function blockAttrsOf(el, inherit, opts) {
 
 // Turn an HTML string into blocks. keepFonts: trust font names (a Word file); otherwise only known names pass.
 export function convertHtml(html, opts = {}) {
-  const doc = new DOMParser().parseFromString(String(html).slice(0, 8e6), 'text/html');
+  // Template contents stay inert, even when a pasted image points at a remote URL.
+  const tpl = document.createElement('template');
+  tpl.innerHTML = String(html).slice(0, 8e6);
   const ctx = { out: [], cur: null, attrs: {}, opts, kind: 'p', pre: false, list: null, depth: 0, images: opts.images };
   const open = () => {
     if (ctx.cur) return ctx.cur;
@@ -463,7 +465,7 @@ export function convertHtml(html, opts = {}) {
     if (rows[0].querySelector('th')) tb.setAttribute('data-hdr', '1');
     return tb;
   };
-  walkChildren(doc.body, {});
+  walkChildren(tpl.content, {});
   flush();
   return ctx.out;
 }
@@ -523,7 +525,7 @@ function cleanStyle(css, kind) {
   return out.join(';');
 }
 function setAttrs(el, allowed) {
-  for (const a of [...el.attributes]) if (!(a.name in allowed) || !allowed[a.name](a.value, el)) el.removeAttribute(a.name);
+  for (const a of [...el.attributes]) if (!Object.hasOwn(allowed, a.name) || !allowed[a.name](a.value, el)) el.removeAttribute(a.name);
 }
 const dirOk = v => /^(rtl|ltr|auto)$/.test(v);
 const BLOCK_ATTRS = {
@@ -542,9 +544,9 @@ function scrubInline(parent, images) {
     if (n.nodeType !== 1) { n.remove(); continue; }
     const t = n.localName;
     if (DROP.has(t)) { n.remove(); continue; }
-    if (!INLINE_OK.has(t)) { unwrap(n); continue; }
+    if (!INLINE_OK.has(t)) { scrubInline(n, images); unwrap(n); continue; }
     if (t === 'font') {
-      const span = document.createElement('span');
+      const span = n.ownerDocument.createElement('span');
       const css = [];
       const c = normColor(n.getAttribute('color')); if (c) css.push('color:' + c);
       const f = cleanFont(n.getAttribute('face')); if (f) css.push('font-family:' + f);
@@ -566,7 +568,7 @@ function scrubInline(parent, images) {
     }
     if (t === 'a') {
       const h = safeHref(n.getAttribute('href'));
-      if (!h) { unwrap(n); continue; }
+      if (!h) { scrubInline(n, images); unwrap(n); continue; }
       setAttrs(n, { href: () => true }); n.setAttribute('href', h); scrubInline(n, images); continue;
     }
     if (t === 'span') setAttrs(n, { style: styleInline }); else setAttrs(n, {});
@@ -575,7 +577,7 @@ function scrubInline(parent, images) {
 }
 const styleInline = (v, el) => { const s = cleanStyle(parseStyle(v), 'inline'); if (s) { el.setAttribute('style', s); return true; } return false; };
 function unwrap(el) {
-  const frag = document.createDocumentFragment();
+  const frag = el.ownerDocument.createDocumentFragment();
   while (el.firstChild) frag.append(el.firstChild);
   el.replaceWith(frag);
 }
@@ -611,7 +613,7 @@ function scrubContainer(root, images, cell) {
     }
     if (t === 'ul' || t === 'ol') { const blocks = convertHtml(n.outerHTML, { images }); n.replaceWith(...blocks); run = null; continue; }
     if (n.nodeType === 3 && !n.nodeValue.trim() && !run) { n.remove(); continue; }
-    if (!run) { run = document.createElement('p'); root.insertBefore(run, n); made.push(run); }
+    if (!run) { run = root.ownerDocument.createElement('p'); root.insertBefore(run, n); made.push(run); }
     run.append(n);
   }
   for (const p of made) scrubBlock(p, images);
@@ -627,7 +629,7 @@ function scrubTable(t, images) {
     for (const c of [...r.children]) {
       if (c.localName !== 'td' && c.localName !== 'th') { c.remove(); continue; }
       let td = c;
-      if (c.localName === 'th') { td = document.createElement('td'); td.append(...c.childNodes); td.setAttribute('style', c.getAttribute('style') || ''); c.replaceWith(td); }
+      if (c.localName === 'th') { td = c.ownerDocument.createElement('td'); td.append(...c.childNodes); td.setAttribute('style', c.getAttribute('style') || ''); c.replaceWith(td); }
       const span = k => Math.max(1, Math.min(50, parseInt(td.getAttribute(k)) || 1));
       const cs = span('colspan'), rs = span('rowspan');
       setAttrs(td, { style: (v, el) => { const s = cleanStyle(parseStyle(v), 'cell'); if (s) { el.setAttribute('style', s); return true; } return false; } });
@@ -673,7 +675,7 @@ export function load(root, html, images) {
   const tpl = document.createElement('template');
   tpl.innerHTML = html;
   const frag = tpl.content;
-  const holder = document.createElement('div');
+  const holder = frag.ownerDocument.createElement('div');
   holder.append(frag);
   scrub(holder, images);
   root.replaceChildren(...holder.childNodes);

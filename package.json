@@ -1,0 +1,20 @@
+{
+  "name": "warraq-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "web": "node tests/server.mjs 8099",
+    "stage": "node desktop/build.mjs",
+    "dev": "tauri dev",
+    "release": "tauri build --no-bundle",
+    "package": "tauri build",
+    "test": "node tests/suite.mjs",
+    "native": "node tests/desktop.mjs",
+    "bench": "node tests/bench-large.mjs --budget"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.1",
+    "playwright": "1.66.1",
+    "@axe-core/playwright": "^4.10.2"
+  }
+}

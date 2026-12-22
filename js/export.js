@@ -6,7 +6,7 @@
 // Text is painted line by line from the browser's own layout (see textlayout.js).
 
 import * as pdfjs from '../vendor/pdf.min.mjs';
-import { state } from './store.js';
+import { state as live } from './store.js';
 import { familyForText } from './fonts.js';
 import { FontEmbedder, shapeLine, lineOps } from './textengine.js';
 import { layoutText, effectiveDir, physicalAlign } from './textlayout.js';
@@ -63,13 +63,13 @@ const overlapArea = (b, r) => {
 };
 
 // A name the user typed is used as is; otherwise the original name gets "-edited" so it never overwrites the source.
-export function pdfFileName() {
+export function pdfFileName(state = live) {
   const base = (state.name || 'document').replace(/\.pdf$/i, '');
   return state.nameCustom ? `${base}.pdf` : `${base}-edited.pdf`;
 }
 
 // opts.pages: indices into state.pages to include (default all). opts.level: 'balanced' | 'strong' to shrink pictures.
-export async function exportPdf(opts = {}) {
+export async function exportPdf(opts = {}, state = live) {
   const pages = opts.pages ? opts.pages.map(i => state.pages[i]).filter(Boolean) : state.pages;
   const out = await PDFDocument.create();
   // Native PDF print viewers can honor these presets. Printer paper size
@@ -236,7 +236,7 @@ export async function exportPdf(opts = {}) {
         if (body.length) withLocal(o, body);
         if (o.link && o.text && o.text.trim()) addLinkAnnot(out, page, { ...o, url: o.link }, base2pdf);
       } else if (o.type === 'image') {
-        const name = await imageName(out, page, o);
+        const name = await imageName(out, page, o, state.assets);
         if (!name) continue;
         const body = [];
         if ((o.opacity ?? 1) < 1) body.push(`${gsName(o.opacity, null)} gs`);
@@ -334,8 +334,8 @@ async function textBody(o, emb, page, gsName, warnings) {
 }
 
 const imageCache = new WeakMap();
-async function imageName(out, page, o) {
-  const asset = state.assets.get(o.asset);
+async function imageName(out, page, o, assets) {
+  const asset = assets.get(o.asset);
   if (!asset) return null;
   if (!imageCache.has(out)) imageCache.set(out, new Map());
   const cache = imageCache.get(out);

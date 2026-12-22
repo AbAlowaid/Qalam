@@ -32,6 +32,7 @@ for (const strip of [dom.toolbar, dom.menubar]) {
   }, { passive: false });
 }
 lockPageZoom('#stage');
+const desktop = window.warraqDesktop && await import('../../sheets/js/desktop.js');
 const app = new App(dom);
 // Keep zoom shortcuts scoped to the grid even when a toolbar input has focus.
 document.addEventListener('keydown', e => {
@@ -42,6 +43,7 @@ document.addEventListener('keydown', e => {
   if (dom.app.dataset.view === 'editor' && !document.querySelector('.veil')) app.run(action);
 }, true); window.daftar = app;
 registerCommands(app);
+if (desktop) desktop.configure(app, app.commands, 'downloadXlsx');
 app.objects = new ObjectsLayer(app); app.marks = new Marks(app);
 import('./viewport.js').then(m => m.bindKeyboard(app));
 document.addEventListener('daftar:geo', () => app.objects.refreshData());
@@ -56,11 +58,12 @@ Object.assign(app, {
     dom.app.dataset.view = 'editor';
     dom.top.querySelector('.tool-label').disabled = false;
     const hash = '#/doc/' + this.meta.id;
-    if (push && location.hash !== hash) history.pushState(null, '', hash);
+    if (!desktop && push && location.hash !== hash) history.pushState(null, '', hash);
     document.title = (this.meta.name || t('Untitled spreadsheet', 'جدول بلا عنوان')) + ' · ' + t('Daftar', 'دفتر');
     requestAnimationFrame(() => { this.grid.resize(); this.grid.focus({ preventScroll: true }); });
   },
   async goHome(push = true) {
+    if (desktop) return app.desktop.home();
     if (!await this.prepareSwitch()) return;
     this.objects.select(null);
     dom.app.dataset.view = 'home';
@@ -173,13 +176,15 @@ function buildTop() {
   const more = el('button', { class: 'btn icon quiet compact-menu', type: 'button', 'aria-label': t('More options', 'خيارات إضافية'), 'aria-haspopup': 'menu', html: icon('more'),
     onclick: e => showMenu(e.currentTarget, [it('palette'), it('zoomSelection'), it('docInfo'), it('theme'), it('lang'), it('settings'), it('home')], { align: 'end' }) });
   top.append(brand, toolLabel, dom.docName, dom.saveState, el('span', { class: 'grow' }), cmdBtn, themeBtn, langBtn, more, dl);
-  attachSwitcher(toolLabel, 'sheets');
+  if (desktop) desktop.topBar(brand, toolLabel, dl, dom.saveState);
+  else attachSwitcher(toolLabel, 'sheets');
   updateSaveState();
 }
 const it = (id, extra = {}) => { const c = app.commands.get(id); return { label: app.cmdLabel(c), icon: c.icon, keys: c.keys, disabled: c.enabled ? !c.enabled(app) : false, run: () => app.run(id), ...extra }; };
 const sub = (label, items, extra = {}) => ({ label, submenu: items, ...extra });
 const subI = (name, label, items, extra = {}) => sub(label, items, { icon: name, ...extra });
 function updateSaveState() {
+  if (desktop) return;
   const s = app.saveState || 'saved'; const n = dom.saveState; if (!n) return;
   const map = { saved: [t('Saved on this device', 'محفوظ على هذا الجهاز'), 'cloud'], saving: [t('Saving…', 'جارٍ الحفظ…'), 'clock'], dirty: [t('Unsaved changes', 'تغييرات غير محفوظة'), 'clock'], error: [t('Could not save here', 'تعذّر الحفظ هنا'), 'warn'] };
   const [text, ic] = map[s] || map.saved; n.title = text; n.className = 'save-state ' + s; n.replaceChildren(el('span', { html: icon(ic, '', 15) }), el('span', { class: 'ss-text', text }));
@@ -189,7 +194,7 @@ function updateSaveState() {
 function menuDefs() {
   const c = id => it(id); const hasSel = true;
   return [
-    [t('File', 'ملف'), () => [c('new'), c('open'), { sep: true }, sub(t('Download', 'تنزيل'), [c('downloadXlsx'), c('downloadCsv'), c('downloadTsv'), c('downloadJson')], { icon: 'download' }), c('print'), c('pdf'), { sep: true }, c('rename'), c('copyDoc'), c('docInfo'), { sep: true }, c('home'), c('deleteDoc'), ...(canInstall() ? [{ sep: true }, c('install')] : [])]],
+    [t('File', 'ملف'), () => [c('new'), c('open'), { sep: true }, sub(desktop ? t('Save and export', 'حفظ وتصدير') : t('Download', 'تنزيل'), [c('downloadXlsx'), c('downloadCsv'), c('downloadTsv'), c('downloadJson')], { icon: 'download' }), c('print'), c('pdf'), { sep: true }, c('rename'), c('copyDoc'), c('docInfo'), { sep: true }, c('home'), ...(desktop ? [] : [c('deleteDoc')]), ...(!desktop && canInstall() ? [{ sep: true }, c('install')] : [])]],
     [t('Edit', 'تحرير'), () => [c('undo'), c('redo'), { sep: true }, c('cut'), c('copy'), c('paste'), subI('paste', t('Paste special', 'لصق خاص'), [c('pasteValues'), c('pasteFormulas'), c('pasteFormats'), c('pasteTranspose'), c('pasteWidths'), { sep: true }, c('pasteSpecial')]), { sep: true }, c('selectAll'), c('find'), c('replace'), c('goto'), { sep: true }, subI('trash', t('Delete', 'حذف'), [c('clearValues'), c('clearFormats'), c('clearAll'), { sep: true }, c('deleteRows'), c('deleteCols')]), subI('fillDown', t('Fill', 'تعبئة'), [c('fillDown'), c('fillRight'), c('fillSeries')])]],
     [t('View', 'عرض'), () => [subI('freeze', t('Freeze', 'تجميد'), [c('freezeNone'), c('freezeRow1'), c('freezeRow2'), c('freezeCol1'), c('freezeCol2'), c('freezeHere')]), { sep: true }, { ...c('gridlines'), checked: app.commands.get('gridlines').active() }, { ...c('headers'), checked: app.commands.get('headers').active() }, { ...c('formulaBar'), checked: app.commands.get('formulaBar').active() }, { ...c('rtl'), checked: !!app.sheet.rtl }, subI('sun', t('Sheet appearance', 'مظهر الجدول'), [{ ...c('sheetMatch'), checked: getSheetMode() === 'match' }, { ...c('sheetLight'), checked: getSheetMode() === 'light' }, { ...c('sheetDark'), checked: getSheetMode() === 'dark' }]), { sep: true }, subI('zoom', t('Zoom', 'التكبير'), [c('zoomIn'), c('zoomOut'), c('zoom100'), c('zoomSelection'), { sep: true }, ...[50, 75, 90, 100, 125, 150, 200].map(z => ({ label: z + '%', checked: Math.round(app.sheet.zoom * 100) === z, run: () => app.setZoom(z / 100) }))]), c('density'), c('fullscreen')]],
     [t('Insert', 'إدراج'), () => [c('insertRowAbove'), c('insertRowBelow'), c('insertColLeft'), c('insertColRight'), { sep: true }, subI('chart', t('Chart', 'رسم بياني'), chartMenu()), c('sparkline'), c('sparklineClear'), c('picture'), c('streetMap'), c('link'), c('note'), { sep: true }, c('dropdown'), c('checkbox'), { sep: true }, c('insertFunction'), subI('sigma', t('Quick function', 'دالة سريعة'), ['sum', 'average', 'count', 'max', 'min'].map(c)), { sep: true }, c('today'), c('now'), c('addSheet')]],
@@ -402,7 +407,7 @@ async function route() {
   const tpl = /^#\/new(?:\/(\w+))?/.exec(h); if (tpl) { history.replaceState(null, '', location.pathname); await app.newDocument(tpl[1] || 'blank'); return; }
   await app.goHome(false);
 }
-addEventListener('popstate', () => route());
+if (!desktop) addEventListener('popstate', () => route());
 if ('launchQueue' in window) window.launchQueue.setConsumer(async p => { if (p.files && p.files.length) { try { F.importFile(app, await p.files[0].getFile()); } catch { /* ignore */ } } });
 
 // Rebuild text-bearing chrome when the language changes
@@ -447,10 +452,13 @@ app.on('doc', () => { if (dom.docName && document.activeElement !== dom.docName)
 app.on('selection', () => app.refreshBar());
 
 // Offline support and install
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) { const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname); if (!local || /[?&]sw\b/.test(location.search)) addEventListener('load', () => navigator.serviceWorker.register(new URL('../../sw.js', import.meta.url).href).catch(() => {})); }
+if (!desktop && 'serviceWorker' in navigator && location.protocol.startsWith('http')) { const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname); if (!local || /[?&]sw\b/.test(location.search)) addEventListener('load', () => navigator.serviceWorker.register(new URL('../../sw.js', import.meta.url).href).catch(() => {})); }
 
 buildChrome(); hydrate();
 followPreferences(toggleLang, toggleTheme);
 dom.app.dataset.view = 'home';
-route().finally(() => revealWhenFontsReady());
+if (desktop) {
+  desktop.register('sheets', app, F, template => app.newDocument(template), () => app.run('print'), { toJSON, fromJSON, newId });
+  revealWhenFontsReady();
+} else route().finally(() => revealWhenFontsReady());
 void isMac; void getLang; void download; void fromJSON; void toJSON; void Doc; void rangeName; void parseRange; void colName; void clamp; void closePops; void dialog; void saveDoc; void loadDoc; void listDocs; void fontStack;

@@ -66,14 +66,19 @@ async function fitColumns(app, doc) {
 }
 
 const fname = app => (app.meta.name || t('Untitled spreadsheet', 'جدول بلا عنوان'));
+export async function officeFile(app) {
+  const name = fname(app) + '.xlsx';
+  const bytes = await writeXlsx(app.doc, need());
+  return new File([bytes], name, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+}
 export async function exportXlsx(app) {
   if (!app.commitActive()) return;
-  try { const bytes = await writeXlsx(app.doc, need()); download(fname(app) + '.xlsx', new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); toast(t('Downloaded ' + fname(app) + '.xlsx', 'تم تنزيل ' + fname(app) + '.xlsx'), { ms: 2200 }); }
+  try { const file = await officeFile(app); download(file.name, file); toast(t('Downloaded ' + fname(app) + '.xlsx', 'تم تنزيل ' + fname(app) + '.xlsx'), { ms: 2200 }); }
   catch (e) { console.error(e); toast(t('Could not create the Excel file.', 'تعذّر إنشاء ملف Excel.'), { kind: 'bad' }); }
 }
 export function exportCsv(app, delim) {
   if (!app.commitActive()) return; const text = toCsv(app.doc, app.sheet, { delimiter: delim, formatted: true });
-  download(fname(app) + (delim === '\t' ? '.tsv' : '.csv'), new Blob([text], { type: 'text/csv;charset=utf-8' })); toast(t('Downloaded this sheet.', 'تم تنزيل هذه الورقة.'), { ms: 2200 });
+  download(fname(app) + (delim === '\t' ? '.tsv' : '.csv'), new Blob([text], { type: 'text/csv;charset=utf-8' })); if (!app.desktop) toast(t('Downloaded this sheet.', 'تم تنزيل هذه الورقة.'), { ms: 2200 });
 }
 export function exportBackup(app) { if (!app.commitActive()) return; app.grid.saveSel(); download(fname(app) + '.daftar.json', new Blob([JSON.stringify({ app: 'daftar', version: 1, name: fname(app), data: toJSON(app.doc) })], { type: 'application/json' })); }
 export async function makeCopy(app) {

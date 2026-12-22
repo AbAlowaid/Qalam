@@ -852,6 +852,28 @@ const STR = {
   },
 };
 
+if (globalThis.warraqDesktop) {
+  Object.assign(STR.en, {
+    download: 'Save PDF', 'keys.save': 'Save PDF', 'dl.quick': 'Save PDF', 'dl.more': 'Export options',
+    'dl.title': 'Export options', 'dl.go': 'Export', saved: 'Saved {name}.',
+    renameHint: 'Choose a name for the exported PDF. Suggested name: {name}.',
+    renameSet: 'Export as {name}. Click to rename.', renameDone: 'Export name changed to {name}.',
+    privacyNote: 'Drop a file here. Your documents stay on this device.',
+    emptyBody: 'Change text, mark up pages and sign documents on this device.',
+    dropOpenSub: 'The file opens locally. Nothing is uploaded.',
+  });
+  Object.assign(STR.ar, {
+    download: 'حفظ PDF', 'keys.save': 'حفظ PDF', 'dl.quick': 'حفظ PDF', 'dl.more': 'خيارات التصدير',
+    'dl.title': 'خيارات التصدير', 'dl.go': 'تصدير', saved: 'حُفظ {name}.',
+    'dl.savedSize': 'حُفظ {name} ({size}).', 'dl.savedSmall': 'حُفظ {name} ({size}) ووفّر الضغط {saved}.',
+    renameHint: 'اختر اسمًا لملف PDF المُصدَّر. الاسم المقترح {name}.',
+    renameSet: 'يُصدَّر باسم {name}. اضغط لتغيير الاسم.', renameDone: 'تغيّر اسم التصدير إلى {name}.',
+    privacyNote: 'أفلت الملف هنا. تبقى مستنداتك على هذا الجهاز.',
+    emptyBody: 'عدّل النصوص وأضف الملاحظات ووقّع المستندات على هذا الجهاز.',
+    dropOpenSub: 'يُفتح الملف محليًا ولا يُرفع إلى أي خادم.',
+  });
+}
+
 let lang = 'en';
 const listeners = new Set();
 

@@ -82,13 +82,19 @@ export async function importFile(app, file) {
 }
 
 const fname = app => (app.meta.name || t('Untitled document', 'مستند بلا عنوان'));
+export async function officeFile(app) {
+  const name = fname(app) + '.docx';
+  const ed = app.ed;
+  const bytes = await writeDocx(ed.page, ed.settings, ed.images, need(), { title: app.meta.name });
+  return new File([bytes], name, { type: DOCX });
+}
 export async function exportDocx(app) {
   if (!app.meta) return false;
   const ed = app.ed;
   ed.commit();
   try {
-    const bytes = await writeDocx(ed.page, ed.settings, ed.images, need(), { title: app.meta.name });
-    download(fname(app) + '.docx', new Blob([bytes], { type: DOCX }));
+    const file = await officeFile(app);
+    download(file.name, file);
     toast(t('Downloaded ' + fname(app) + '.docx', 'تم تنزيل ' + fname(app) + '.docx'), { ms: 2200 });
     return true;
   } catch (e) { console.error(e); toast(t('Could not create the Word file.', 'تعذّر إنشاء ملف Word.'), { kind: 'bad' }); return false; }

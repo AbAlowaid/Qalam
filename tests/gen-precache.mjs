@@ -10,7 +10,7 @@ const files = [
   'icons/apple-touch-icon.png', 'icons/favicon-32.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/icon-mono-512.png', 'icons/qalam-192.png', 'icons/daftar-192.png', 'icons/midad-192.png', 'icons/midad.svg', 'icons/minbar-192.png', 'icons/minbar.svg', 'icons/daftar.svg', 'icons/qalam.svg', 'icons/warraq.svg',
   'fonts/plexar-400.ttf', 'fonts/plexar-500.ttf', 'fonts/plexar-600.ttf', 'fonts/plexar-700.ttf',
   'fonts/amiri-400.ttf', 'fonts/tinos-400.ttf', 'fonts/tinos-400i.ttf', 'fonts/arimo-400.ttf',
-].filter(f => fs.existsSync(f));
+].filter(f => f !== 'sheets/js/desktop.js' && fs.existsSync(f));
 
 const unique = [...new Set(files)];
 let sw = fs.readFileSync('sw.js', 'utf8');

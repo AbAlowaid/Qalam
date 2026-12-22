@@ -23,6 +23,7 @@ const ed = new Editor(dom.canvas);
 const app = new App(ed);
 window.midad = app;
 lockPageZoom('#canvas');
+const desktop = window.warraqDesktop && await import('../../sheets/js/desktop.js');
 const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+';
 const coarse = matchMedia('(pointer: coarse)');
 const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -464,10 +465,12 @@ function buildTop() {
   const more = el('button', { class: 'btn icon quiet compact-menu', type: 'button', 'aria-label': t('More options', 'خيارات إضافية'), 'aria-haspopup': 'menu', html: icon('more'),
     onclick: e => showMenu(e.currentTarget, [it('palette'), it('find'), it('pageSetup'), it('docInfo'), { sep: true }, { label: t('Light or dark', 'فاتح أو داكن'), icon: getTheme() === 'dark' ? 'sun' : 'moon', run: toggleTheme }, { label: isAr() ? 'English' : 'العربية', icon: 'lang', run: toggleLang }, { sep: true }, it('home')], { align: 'end' }) });
   top.append(brand, toolLabel, docNameInput, saveStateEl, el('span', { class: 'grow' }), search, themeBtn, langBtn, more, dl);
-  attachSwitcher(toolLabel, 'midad');
+  if (desktop) desktop.topBar(brand, toolLabel, dl, saveStateEl);
+  else attachSwitcher(toolLabel, 'midad');
   updateSaveState();
 }
 function updateSaveState() {
+  if (desktop) return;
   const n = saveStateEl; if (!n) return;
   const map = { saved: [t('Saved on this device', 'محفوظ على هذا الجهاز'), 'cloud'], saving: [t('Saving…', 'جارٍ الحفظ…'), 'clock'], dirty: [t('Unsaved changes', 'تغييرات غير محفوظة'), 'clock'], error: [t('Could not save here', 'تعذّر الحفظ هنا'), 'warn'] };
   const [text, ic] = map[app.state] || map.saved;
@@ -481,7 +484,7 @@ function menuDefs() {
   const c = id => it(id);
   const ck = (id) => ({ ...it(id), checked: !!cmds.get(id).active() });
   return [
-    [t('File', 'ملف'), () => [c('new'), c('open'), { sep: true }, sub(t('Download', 'تنزيل'), [c('downloadDocx'), c('downloadHtml'), c('downloadTxt')], { icon: 'download' }), c('print'), { sep: true }, c('pageSetup'), c('rename'), c('copyDoc'), c('docInfo'), { sep: true }, c('home'), c('deleteDoc'), ...(canInstall() ? [{ sep: true }, c('install')] : [])]],
+    [t('File', 'ملف'), () => [c('new'), c('open'), { sep: true }, sub(desktop ? t('Save and export', 'حفظ وتصدير') : t('Download', 'تنزيل'), [c('downloadDocx'), c('downloadHtml'), c('downloadTxt')], { icon: 'download' }), c('print'), { sep: true }, c('pageSetup'), c('rename'), c('copyDoc'), c('docInfo'), { sep: true }, c('home'), ...(desktop ? [] : [c('deleteDoc')]), ...(!desktop && canInstall() ? [{ sep: true }, c('install')] : [])]],
     [t('Edit', 'تحرير'), () => [c('undo'), c('redo'), { sep: true }, c('cut'), c('copy'), c('paste'), c('pastePlain'), { sep: true }, c('selectAll'), c('find'), c('replace')]],
     [t('View', 'عرض'), () => [ck('layoutPrint'), ck('layoutWeb'), { sep: true }, c('zoomIn'), c('zoomOut'), c('zoom100'), c('zoomFit'), { sep: true }, c('outline'), ck('spell')]],
     [t('Insert', 'إدراج'), () => [c('link'), c('picture'), c('table'), c('pageBreak'), { sep: true }, c('editHeader'), c('editFooter'), c('pageNumber'), { sep: true }, c('dateGreg'), c('dateHijri'), c('time'), { sep: true }, { label: cmdLabel(cmds.get('specialChars')), icon: 'lang', run: () => charsMenu(dom.menubar.children[3]) }]],
@@ -794,7 +797,7 @@ app.on('savestate', state => {
 app.on('doc', () => { if (docNameInput && document.activeElement !== docNameInput) docNameInput.value = app.meta ? app.meta.name : ''; setTitle(); });
 let findTimer = 0;
 ed.on('change', () => { if (dom.find.hidden || !$('findQ')) return; clearTimeout(findTimer); findTimer = setTimeout(() => { if (!dom.find.hidden) dom.find._run(false); }, 400); });
-addEventListener('beforeunload', e => { if (app.open && app.state !== 'saved') { app.persist(); e.preventDefault(); e.returnValue = ''; } });
+if (!desktop) addEventListener('beforeunload', e => { if (app.open && app.state !== 'saved') { app.persist(); e.preventDefault(); e.returnValue = ''; } });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && app.open && app.state !== 'saved') app.persist(); });
 addEventListener('pagehide', () => { if (app.open && app.state !== 'saved') app.persist(); });
 
@@ -813,7 +816,7 @@ const ui = {
     dom.app.dataset.view = 'editor';
     dom.top.querySelector('.tool-label').disabled = false;
     const hash = '#/doc/' + app.meta.id;
-    if (push && location.hash !== hash) history.pushState(null, '', hash);
+    if (!desktop && push && location.hash !== hash) history.pushState(null, '', hash);
     setTitle();
     docNameInput.value = app.meta.name || '';
     requestAnimationFrame(() => {
@@ -829,6 +832,7 @@ const ui = {
     });
   },
   async goHome(push = true, closed = false) {
+    if (desktop) return app.desktop.home();
     if (!closed && !await app.close()) return;
     closeFind(false);
     dom.app.dataset.view = 'home';
@@ -861,7 +865,7 @@ async function route() {
   if (tpl) { history.replaceState(null, '', location.pathname); await ui.create(tpl[1] || 'blank'); return; }
   if (dom.app.dataset.view === 'editor' || !dom.home.firstChild) await ui.goHome(false);
 }
-addEventListener('popstate', () => route());
+if (!desktop) addEventListener('popstate', () => route());
 if ('launchQueue' in window) window.launchQueue.setConsumer(async p => { if (p.files && p.files.length) { try { F.importFile(app, await p.files[0].getFile()); } catch { /* ignore */ } } });
 
 // Dropping a file anywhere opens it; a picture dropped on the page is handled by the page itself.
@@ -953,12 +957,16 @@ try { ed.page.spellcheck = localStorage.getItem('midad.spell') !== '0'; } catch 
   vv.addEventListener('resize', queue); vv.addEventListener('scroll', queue); sync();
 })();
 
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) { const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname); if (!local || /[?&]sw\b/.test(location.search)) addEventListener('load', () => navigator.serviceWorker.register(new URL('../../sw.js', import.meta.url).href).catch(() => {})); }
+if (!desktop && 'serviceWorker' in navigator && location.protocol.startsWith('http')) { const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname); if (!local || /[?&]sw\b/.test(location.search)) addEventListener('load', () => navigator.serviceWorker.register(new URL('../../sw.js', import.meta.url).href).catch(() => {})); }
 
 registerCommands();
+if (desktop) desktop.configure(app, cmds, 'downloadDocx');
 applyI18n();
 buildChrome();
 followPreferences(toggleLang, toggleTheme);
 dom.app.dataset.view = 'home';
-route().catch(err => { console.error(err); return ui.goHome(false, true); }).finally(() => revealWhenFontsReady());
+if (desktop) {
+  desktop.register('midad', app, F, ui.create, printDoc);
+  revealWhenFontsReady();
+} else route().catch(err => { console.error(err); return ui.goHome(false, true); }).finally(() => revealWhenFontsReady());
 void plainText; void countWords; void download;

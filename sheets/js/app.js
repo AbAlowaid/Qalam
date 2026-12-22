@@ -29,10 +29,12 @@ export class App {
       this.revision++;
       this.meta.saved = false;
       this.setSaveState('dirty');
-      schedule();
+      if (this.desktop) this.desktop.changed(this.meta.name);
+      else schedule();
     };
     onI18n(k => { this.emit(k); });
     addEventListener('beforeunload', e => {
+      if (this.desktop) return;
       const edit = this.editor.edit;
       if (!this.meta.saved || (edit && edit.text !== edit.orig)) {
         this.persist();
@@ -77,7 +79,7 @@ export class App {
     return false;
   }
   async persist() {
-    if (this.meta.saved || !this.meta.id) return true;
+    if (this.desktop || this.meta.saved || !this.meta.id) return true;
     const revision = this.revision;
     this.setSaveState('saving'); this.grid.saveSel();
     const sh0 = this.wb.sheets[0]; const preview = []; for (let r = 0; r < 6; r++) { const row = []; for (let c = 0; c < 5; c++) row.push(this.doc.display(sh0, r, c, { maxLen: 10 }).text.slice(0, 14)); preview.push(row); }

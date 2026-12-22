@@ -76,6 +76,10 @@ export class Editor {
 
   syncAll() {
     const e = this.edit; if (!e) { this.bar.value = ''; this.barUnder.innerHTML = ''; return; }
+    if (this.app.desktop && e.text !== (e.notified ?? e.orig)) {
+      e.notified = e.text;
+      this.app.desktop.changed(this.app.meta.name);
+    }
     for (const ta of [this.ta, this.bar]) if (ta.value !== e.text) ta.value = e.text;
     this.paint();
   }
@@ -233,7 +237,11 @@ export class Editor {
     this.close(); if (!keep) app.afterCommit(e.sheet, e.r, e.c, move);
     return true;
   }
-  cancel() { if (!this.edit) return; this.close(); this.app.grid.focus({ preventScroll: true }); this.app.emit('selection'); }
+  cancel() {
+    if (!this.edit) return;
+    if (this.edit.text !== this.edit.orig) this.app.desktop?.changed(this.app.meta.name);
+    this.close(); this.app.grid.focus({ preventScroll: true }); this.app.emit('selection');
+  }
   close() {
     this.edit = null; this.box.hidden = true; this.hidePop(); this.app.grid.editing = null; this.app.grid.refHighlights = [];
     this.ta.value = ''; this.app.grid.invalidate(); this.app.emit('editing', false); this.app.refreshBar();

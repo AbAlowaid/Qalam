@@ -26,6 +26,8 @@ pdfjs.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', im
 
 const $ = id => document.getElementById(id);
 const A4 = { w: 595.28, h: 841.89 };
+// A desktop frame owns precisely one document. Its host owns tabs and file access.
+const desktop = window.warraqDesktop;
 
 // ---------------------------------------------------------------------------
 // Reading files
@@ -40,13 +42,14 @@ function isPdfBytes(b) {
 }
 
 // Opens bytes with pdf.js and pdf-lib; returns null after telling the user what went wrong.
-async function openPdf(bytes, name) {
+async function openPdf(bytes, name, { silent = false } = {}) {
   if (!isPdfBytes(bytes)) { toast(t('notPdf'), { error: true }); return null; }
   let source;
   try {
     source = await PDFLib.PDFDocument.load(bytes, { updateMetadata: false });
   } catch (e) {
     const msg = String((e && e.message) || e);
+    if (silent) throw new Error(t(/encrypt/i.test(msg) ? 'encryptedBody' : 'loadFailBody'));
     if (/encrypt/i.test(msg)) await showMessage(t('encryptedTitle'), t('encryptedBody'));
     else { console.error(e); await showMessage(t('loadFailTitle'), t('loadFailBody')); }
     return null;
@@ -57,6 +60,7 @@ async function openPdf(bytes, name) {
     task.onPassword = () => { task.destroy(); };
     pdf = await task.promise;
   } catch (e) {
+    if (silent) throw new Error(t('loadFailBody'));
     console.error(e);
     await showMessage(t('loadFailTitle'), t('loadFailBody'));
     return null;
@@ -96,7 +100,7 @@ async function guardUnsaved() {
 
 // Where a newly opened document goes. On a desktop the open document is set aside in its tab; on a
 // phone or tablet it is replaced (after asking, when it has unsaved changes).
-const multiTab = () => tabsEnabled();
+const multiTab = () => !desktop && tabsEnabled();
 async function mayReplace() { return multiTab() || guardUnsaved(); }
 function makeRoom() {
   if (!state.pages.length) return;
@@ -109,7 +113,7 @@ async function openFile(file) {
   if (!(await mayReplace())) return;
   toast(t('loading', { name: file.name }), { ms: 1500 });
   const bytes = await readBytes(file);
-  const res = await openPdf(bytes, file.name);
+  const res = await openPdf(bytes, file.name, { silent: !!desktop });
   if (!res) return;
   select(null);
   setTool('select');
@@ -120,7 +124,7 @@ async function openFile(file) {
   for (const p of res.pages) state.objects[p.id] = [];
   initHistory();
   afterDocumentChange(true);
-  adoptCurrent();
+  documentReady();
 }
 
 // Any file the editor can open: PDFs directly, other formats by converting them to editable pages first.
@@ -136,7 +140,11 @@ async function openAny(file) {
   const doneConverting = toast(t('converting', { name: file.name }), { ms: 20000 });
   let res;
   try { res = await convertFile(file); }
-  catch (err) { doneConverting(); console.error(err); await showMessage(t('convertFailTitle'), t('convertFailBody')); return; }
+  catch (err) {
+    doneConverting();
+    if (desktop) throw new Error(t('convertFailBody'));
+    console.error(err); await showMessage(t('convertFailTitle'), t('convertFailBody')); return;
+  }
   select(null);
   setTool('select');
   makeRoom();
@@ -150,7 +158,7 @@ async function openAny(file) {
   });
   initHistory();
   afterDocumentChange(true);
-  adoptCurrent();
+  documentReady();
   doneConverting();
   if (kind !== 'image' && kind !== 'text') toast(t('converted'), { ms: 6000 });
 }
@@ -213,7 +221,12 @@ function newBlank() {
   state.objects[p.id] = [];
   initHistory();
   afterDocumentChange(true);
-  adoptCurrent();
+  documentReady();
+}
+
+function documentReady() {
+  if (desktop) desktop.loaded(state.name);
+  else adoptCurrent();
 }
 
 function afterDocumentChange(fit) {
@@ -336,18 +349,34 @@ function addPageNumbers(opts = {}) {
   toast(t('pageNumbersDone'), { ms: 4500 });
 }
 
+// A history entry is immutable. Reuse it instead of cloning images or letting an
+// edit, undo or tab switch change the document while fonts and pages are read.
+function currentEdition() {
+  endEdit(); flushNudge();
+  const revision = state.history[state.cursor];
+  return { ...revision, revision, docs: state.docs, assets: state.assets, name: state.name, nameCustom: state.nameCustom };
+}
+
+async function buildPdf(edition, options) {
+  await Promise.all(Object.values(edition.objects).flat().filter(o => o.type === 'text' || o.type === 'shape').map(o => ensureStyleReady(o.family, o.bold, o.italic)));
+  return exportPdf(options, edition);
+}
+
+function reportWarnings(warnings) {
+  if (warnings.badChars.size) toast(t('badChars', { chars: [...warnings.badChars].slice(0, 12).join(' ') }), { error: true });
+  if (warnings.covered) toast(t('coverNote'), { ms: 7000 });
+}
+
 async function printDoc() {
   if (printing || !state.pages.length) return;
   printing = true;
-  endEdit(); flushNudge();
   toast(t('saving'), { ms: 1500 });
   let url = null;
   try {
-    await Promise.all(Object.values(state.objects).flat().filter(o => o.type === 'text' || o.type === 'shape').map(o => ensureStyleReady(o.family, o.bold, o.italic)));
-    const { bytes } = await exportPdf();
+    const { bytes } = await buildPdf(currentEdition());
     url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
     toast(t('print.actual'), { ms: 6000 });
-    if (matchMedia('(pointer: coarse)').matches) {
+    if (!desktop && matchMedia('(pointer: coarse)').matches) {
       // Phone and tablet browsers print from their own PDF viewer.
       const w = window.open(url, '_blank');
       if (!w) toast(t('printFail'), { error: true });
@@ -378,11 +407,13 @@ const safeName = n => n.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '').trim();
 const fmtSize = b => (b < 1048576 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1048576).toFixed(1)} MB`);
 
 function saveBlob(blob, name) {
+  if (desktop) return desktop.export(blob, name);
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url; a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
+  return true;
 }
 
 // The saved pages drawn as pictures: one file for one page, a zip for several.
@@ -408,20 +439,19 @@ async function saveImages(bytes, format, dpi, base) {
       c.width = c.height = 1;
     }
   } finally { pdf.destroy(); }
-  if (files.length === 1) { saveBlob(files[0], `${base}.${ext}`); return `${base}.${ext}`; }
+  if (files.length === 1) return await saveBlob(files[0], `${base}.${ext}`) && `${base}.${ext}`;
   const zip = new window.JSZip();
   const pad = String(files.length).length;
   files.forEach((b, i) => zip.file(`${base}-${String(i + 1).padStart(Math.max(2, pad), '0')}.${ext}`, b));
   const out = await zip.generateAsync({ type: 'blob' });
-  saveBlob(out, `${base}-images.zip`);
-  return `${base}-images.zip`;
+  return await saveBlob(out, `${base}-images.zip`) && `${base}-images.zip`;
 }
 
 // opts: { format: 'pdf' | 'png' | 'jpg', pages: [indices] (default all), level: 'balanced' | 'strong', name, dpi }
 async function download(opts = {}) {
   if (saving || !state.pages.length) return;
-  endEdit();
-  flushNudge();
+  if (desktop && !Object.keys(opts).length) return desktop.save();
+  const edition = currentEdition();
   saving = true;
   const format = opts.format || 'pdf';
   const btns = [$('downloadBtn'), $('dlMenuBtn')];
@@ -429,25 +459,23 @@ async function download(opts = {}) {
   $('downloadBtn').setAttribute('aria-busy', 'true');
   toast(t('saving'), { ms: 1500 });
   try {
-    // layout of every text box must be settled before measuring
-    await Promise.all(Object.values(state.objects).flat().filter(o => o.type === 'text' || o.type === 'shape').map(o => ensureStyleReady(o.family, o.bold, o.italic)));
-    const { bytes, warnings } = await exportPdf({ pages: opts.pages, level: opts.level });
-    const whole = !opts.pages || opts.pages.length === state.pages.length;
+    const { bytes, warnings } = await buildPdf(edition, { pages: opts.pages, level: opts.level });
+    const whole = !opts.pages || opts.pages.every((n, i) => n === i) && opts.pages.length === edition.pages.length;
     let name;
     if (format === 'pdf') {
       const typed = opts.name ? safeName(opts.name).replace(/\.pdf$/i, '') : '';
-      name = typed ? `${typed}.pdf` : pdfFileName();
-      saveBlob(new Blob([bytes], { type: 'application/pdf' }), name);
-      if (whole) { markSaved(); updateShell(); }
+      name = typed ? `${typed}.pdf` : pdfFileName(edition);
+      if (!await saveBlob(new Blob([bytes], { type: 'application/pdf' }), name)) return;
+      if (!desktop && whole && edition.revision === state.history[state.cursor] && !hasPendingEdit()) { markSaved(); updateShell(); }
       const c = warnings.compressed;
       toast(c && c.count ? t('dl.savedSmall', { name, size: fmtSize(bytes.length), saved: fmtSize(c.before - c.after) }) : t('dl.savedSize', { name, size: fmtSize(bytes.length) }), { ms: 5200 });
     } else {
-      const base = (opts.name ? safeName(opts.name).replace(/\.(png|jpe?g|zip)$/i, '') : '') || pdfFileName().replace(/\.pdf$/i, '');
+      const base = (opts.name ? safeName(opts.name).replace(/\.(png|jpe?g|zip)$/i, '') : '') || pdfFileName(edition).replace(/\.pdf$/i, '');
       name = await saveImages(bytes, format, opts.dpi || 150, base);
+      if (!name) return;
       toast(t('saved', { name }));
     }
-    if (warnings.badChars.size) toast(t('badChars', { chars: [...warnings.badChars].slice(0, 12).join(' ') }), { error: true });
-    if (warnings.covered) toast(t('coverNote'), { ms: 7000 });
+    reportWarnings(warnings);
   } catch (e) {
     console.error(e);
     await showMessage(t('exportFailTitle'), t('exportFailBody'));
@@ -479,7 +507,8 @@ const openSign = initSignDialog(({ signature, bytes, w, h }) => {
 }, toast);
 
 const ui = initUI({
-  pickFile: () => $('fileInput').click(),
+  renamed: name => desktop?.changed(name),
+  pickFile: () => desktop ? desktop.pick() : $('fileInput').click(),
   pickMerge: () => $('mergeInput').click(),
   pickImage: () => $('imageInput').click(),
   openSign,
@@ -510,7 +539,7 @@ window.addEventListener('qalam:crop', e => openCrop(e.detail.id));
 initContextMenu({ pickImage: () => $('imageInput').click(), removePageNumbers: () => removePageNumbers(), cropPage: id => openCrop(id), uncropPage: resetCrop });
 initFind();
 initDownload(download);
-initTabs({
+if (!desktop) initTabs({
   getView: () => ({ zoom: viewer.zoom, sx: $('workspace').scrollLeft, sy: $('workspace').scrollTop }),
   beforeSwitch: () => { endEdit(); flushNudge(); select(null); },
   afterSwitch: view => {
@@ -588,7 +617,7 @@ window.addEventListener('drop', e => {
 });
 window.addEventListener('dragend', () => { dragDepth = 0; showVeil(false); });
 
-window.addEventListener('beforeunload', e => {
+if (!desktop) window.addEventListener('beforeunload', e => {
   if (hasPendingEdit() || (state.pages.length && isDirty()) || anyDirty()) { e.preventDefault(); e.returnValue = t('leaveWarn'); }
 });
 
@@ -597,13 +626,18 @@ import('./i18n.js').then(m => m.onLang(() => { syncPages(); renderThumbs(); }));
 
 // Installed-app behavior
 lockPageZoom();
-registerWorker();
-onLaunchFiles(f => openAny(f));
+if (!desktop) {
+  registerWorker();
+  onLaunchFiles(f => openAny(f));
+}
 // A file handed over from the Warraq home page (installed app, "open with")
-if (new URLSearchParams(location.search).get('handoff')) import('../sheets/js/store.js').then(async s => { const h = await s.takeHandoff(); if (h && h.blob) { history.replaceState(null, '', location.pathname); openAny(new File([h.blob], h.name || 'file.pdf')); } }).catch(() => {});
+if (!desktop && new URLSearchParams(location.search).get('handoff')) import('../sheets/js/store.js').then(async s => { const h = await s.takeHandoff(); if (h && h.blob) { history.replaceState(null, '', location.pathname); openAny(new File([h.blob], h.name || 'file.pdf')); } }).catch(() => {});
 document.documentElement.classList.remove('boot');
 
 // Test hook: lets automated checks open a PDF without the file dialog.
 window.__qalam = { addPageNumbers, removePageNumbers, mergeFile, printDoc, openFile, openAny, state, viewer, exportPdf, newBlank, commit, makeText, fitWidth, fitPage, select };
 
-attachSwitcher(document.querySelector('.topbar .tool-label'), 'pdf');
+if (desktop) {
+  const { connect } = await import('../desktop/qalam.js');
+  connect(desktop, { newBlank, openAny, openPdf, buildPdf, reportWarnings, printDoc, afterDocumentChange, currentEdition });
+} else attachSwitcher(document.querySelector('.topbar .tool-label'), 'pdf');

@@ -46,6 +46,7 @@ export function raf(fn) { let q = false; return () => { if (q) return; q = true;
 
 export function download(name, data, mime) {
   const blob = data instanceof Blob ? data : new Blob([data], { type: mime });
+  if (window.warraqDesktop) return window.warraqDesktop.export(blob, name);
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
 }

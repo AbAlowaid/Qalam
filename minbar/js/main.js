@@ -31,6 +31,7 @@ const insp = new Inspector(ed, dom.insp, { replacePicture: o => pickPicture(o), 
 const presenter = new Presenter(ed);
 window.minbar = Object.assign(app, { stage, presenter });
 lockPageZoom('#canvas');
+const desktop = window.warraqDesktop && await import('../../sheets/js/desktop.js');
 const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+';
 const coarse = matchMedia('(pointer: coarse)');
 const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -467,10 +468,12 @@ function buildTop() {
   const more = el('button', { class: 'btn icon quiet compact-menu', type: 'button', 'aria-label': t('More options', 'خيارات إضافية'), 'aria-haspopup': 'menu', html: icon('more'),
     onclick: e => showMenu(e.currentTarget, [it('palette'), it('downloadPptx'), it('print'), it('docInfo'), { sep: true }, it('toggleNotes'), it('toggleFilm'), it('toggleInsp'), { sep: true }, { label: t('Light or dark', 'فاتح أو داكن'), icon: getTheme() === 'dark' ? 'sun' : 'moon', run: toggleTheme }, { label: isAr() ? 'English' : 'العربية', icon: 'lang', run: toggleLang }, { sep: true }, it('home')], { align: 'end' }) });
   top.append(brand, toolLabel, docNameInput, saveStateEl, el('span', { class: 'grow' }), search, themeBtn, langBtn, more, dl, el('span', { class: 'split present-split' }, presentBtn, presentCaret));
-  attachSwitcher(toolLabel, 'minbar');
+  if (desktop) desktop.topBar(brand, toolLabel, dl, saveStateEl);
+  else attachSwitcher(toolLabel, 'minbar');
   updateSaveState();
 }
 function updateSaveState() {
+  if (desktop) return;
   const n = saveStateEl; if (!n) return;
   const map = { saved: [t('Saved on this device', 'محفوظ على هذا الجهاز'), 'cloud'], saving: [t('Saving…', 'جارٍ الحفظ…'), 'clock'], dirty: [t('Unsaved changes', 'تغييرات غير محفوظة'), 'clock'], error: [t('Could not save here', 'تعذّر الحفظ هنا'), 'warn'] };
   const [text, ic] = map[app.state] || map.saved;
@@ -481,7 +484,7 @@ function menuDefs() {
   const c = id => it(id);
   const ck = id => ({ ...it(id), checked: !!cmds.get(id).active() });
   return [
-    [t('File', 'ملف'), () => [c('new'), c('open'), { sep: true }, sub(t('Download', 'تنزيل'), [c('downloadPptx'), c('downloadOutline')], { icon: 'download' }), c('print'), { sep: true }, c('rename'), c('copyDoc'), c('docInfo'), { sep: true }, c('home'), c('deleteDoc'), ...(canInstall() ? [{ sep: true }, c('install')] : [])]],
+    [t('File', 'ملف'), () => [c('new'), c('open'), { sep: true }, sub(desktop ? t('Save and export', 'حفظ وتصدير') : t('Download', 'تنزيل'), [c('downloadPptx'), c('downloadOutline')], { icon: 'download' }), c('print'), { sep: true }, c('rename'), c('copyDoc'), c('docInfo'), { sep: true }, c('home'), ...(desktop ? [] : [c('deleteDoc')]), ...(!desktop && canInstall() ? [{ sep: true }, c('install')] : [])]],
     [t('Edit', 'تحرير'), () => [c('undo'), c('redo'), { sep: true }, c('cut'), c('copy'), c('paste'), c('duplicate'), c('delete'), { sep: true }, c('selectAll')]],
     [t('View', 'عرض'), () => [c('zoomIn'), c('zoomOut'), c('zoom100'), c('zoomFit'), { sep: true }, ck('toggleFilm'), ck('toggleInsp'), ck('toggleNotes'), { sep: true }, c('present'), c('presentHere')]],
     [t('Insert', 'إدراج'), () => [c('newSlide'), { sep: true }, c('textBox'), { label: cmdLabel(cmds.get('shapeMenu')), icon: 'shapes', run: () => shapePicker(dom.menubar.children[3]) }, c('line'), c('arrow'), c('table'), c('chart'), c('picture'), { sep: true }, c('link')]],
@@ -595,10 +598,15 @@ function buildStatus() {
   statusParts = { slide, words, range, val };
   refreshStatus();
 }
+let wordDeck, wordRevision, wordCount;
 function refreshStatus() {
   if (!statusParts.slide) return;
   statusParts.slide.textContent = t(`Slide ${ed.cur + 1} of ${ed.count}`, `الشريحة ${num(ed.cur + 1)} من ${num(ed.count)}`);
-  const w = M.words(ed.deck);
+  if (wordDeck !== ed.deck || wordRevision !== ed.revision) {
+    wordDeck = ed.deck; wordRevision = ed.revision;
+    wordCount = M.words(ed.deck);
+  }
+  const w = wordCount;
   statusParts.words.textContent = t(`${num(w)} ${w === 1 ? 'word' : 'words'}`, `${num(w)} كلمة`);
   const z = Math.round(stage.zoom * 100);
   statusParts.val.textContent = num(z / 100, { style: 'percent' });
@@ -626,7 +634,7 @@ app.on('savestate', state => {
   if (state === 'error') toast(t('Storage unavailable. Download a copy to keep your changes.', 'التخزين غير متاح. نزّل نسخة لحفظ تغييراتك.'), { kind: 'bad', ms: 7000 });
 });
 app.on('doc', () => { if (docNameInput && document.activeElement !== docNameInput) docNameInput.value = app.meta ? app.meta.name : ''; setTitle(); });
-addEventListener('beforeunload', e => { if (app.open && app.state !== 'saved') { stage.edit && stage.endEdit(true); app.persist(); e.preventDefault(); e.returnValue = ''; } });
+if (!desktop) addEventListener('beforeunload', e => { if (app.open && app.state !== 'saved') { stage.edit && stage.endEdit(true); app.persist(); e.preventDefault(); e.returnValue = ''; } });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && app.open && app.state !== 'saved') { stage.edit && stage.sync(); app.persist(); } });
 addEventListener('pagehide', () => { if (app.open && app.state !== 'saved') { stage.edit && stage.sync(); app.persist(); } });
 
@@ -686,7 +694,7 @@ const ui = {
     dom.app.dataset.view = 'editor';
     dom.top.querySelector('.tool-label').disabled = false;
     const hash = '#/deck/' + app.meta.id;
-    if (push && location.hash !== hash) history.pushState(null, '', hash);
+    if (!desktop && push && location.hash !== hash) history.pushState(null, '', hash);
     setTitle();
     docNameInput.value = app.meta.name || '';
     initPanes();
@@ -700,6 +708,7 @@ const ui = {
     });
   },
   async goHome(push = true, closed = false) {
+    if (desktop) return app.desktop.home();
     if (presenter.on) presenter.stop();
     if (!closed && !await app.close()) return;
     dom.app.dataset.view = 'home';
@@ -732,7 +741,7 @@ async function route() {
   if (tpl) { history.replaceState(null, '', location.pathname); await ui.create(tpl[1] || 'blank'); return; }
   if (dom.app.dataset.view === 'editor' || !dom.home.firstChild) await ui.goHome(false);
 }
-addEventListener('popstate', () => route());
+if (!desktop) addEventListener('popstate', () => route());
 if ('launchQueue' in window) window.launchQueue.setConsumer(async p => { if (p.files && p.files.length) { try { F.importFile(app, await p.files[0].getFile()); } catch { /* ignore */ } } });
 
 // Dropping a file anywhere opens it; a picture dropped on the slide is added to it.
@@ -846,11 +855,15 @@ onI18n(kind => {
   vv.addEventListener('resize', queue); vv.addEventListener('scroll', queue); sync();
 })();
 
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) { const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname); if (!local || /[?&]sw\b/.test(location.search)) addEventListener('load', () => navigator.serviceWorker.register(new URL('../../sw.js', import.meta.url).href).catch(() => {})); }
+if (!desktop && 'serviceWorker' in navigator && location.protocol.startsWith('http')) { const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname); if (!local || /[?&]sw\b/.test(location.search)) addEventListener('load', () => navigator.serviceWorker.register(new URL('../../sw.js', import.meta.url).href).catch(() => {})); }
 
 registerCommands();
+if (desktop) desktop.configure(app, cmds, 'downloadPptx');
 applyI18n();
 buildChrome();
 followPreferences(toggleLang, toggleTheme);
 dom.app.dataset.view = 'home';
-route().catch(err => { console.error(err); return ui.goHome(false, true); }).finally(() => revealWhenFontsReady());
+if (desktop) {
+  desktop.register('minbar', app, F, ui.create, () => F.printDeck(app), { present, stage });
+  revealWhenFontsReady();
+} else route().catch(err => { console.error(err); return ui.goHome(false, true); }).finally(() => revealWhenFontsReady());

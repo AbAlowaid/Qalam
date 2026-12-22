@@ -121,15 +121,21 @@ export async function importFile(app, file) {
 }
 
 const fname = app => (app.meta.name || t('Untitled presentation', 'عرض بلا عنوان'));
+export async function officeFile(app) {
+  const name = fname(app) + '.pptx';
+  const ed = app.ed;
+  const bytes = await writePptx(ed.serialize(), ed.images, need(), { title: app.meta.name });
+  return new File([bytes], name, { type: PPTX });
+}
 export async function exportPptx(app) {
   if (!app.meta) return false;
   const ed = app.ed;
   ed.commit();
   const busy = toast(t('Preparing the file…', 'جارٍ تجهيز الملف…'), { ms: 60000 });
   try {
-    const bytes = await writePptx(ed.serialize(), ed.images, need(), { title: app.meta.name });
+    const file = await officeFile(app);
     busy.remove();
-    download(fname(app) + '.pptx', new Blob([bytes], { type: PPTX }));
+    download(file.name, file);
     toast(t('Downloaded ' + fname(app) + '.pptx', 'تم تنزيل ' + fname(app) + '.pptx'), { ms: 2200 });
     return true;
   } catch (e) { busy.remove(); console.error(e); toast(t('Could not create the PowerPoint file.', 'تعذّر إنشاء ملف PowerPoint.'), { kind: 'bad' }); return false; }

@@ -15,7 +15,7 @@ export class Filmstrip {
     this.cache = new Map(); this.k = 0.2; this.drag = null; this.anchor = 0; this.onMenu = null; this.onAdd = null;
     this.timer = 0;
     new ResizeObserver(() => this.measure()).observe(host);
-    ed.on('load', () => { this.cache.clear(); this.render(); });
+    ed.on('load', () => { this.anchor = 0; this.cache.clear(); this.render(); });
     ed.on('slide', () => this.sync());
     ed.on('slides', () => this.sync());
     ed.on('change', () => this.later());
@@ -37,7 +37,7 @@ export class Filmstrip {
     const ids = new Set(deck.slides.map(s => s.id));
     for (const id of [...this.cache.keys()]) if (!ids.has(id)) this.cache.delete(id);
     const items = deck.slides.map((s, i) => {
-      const sig = JSON.stringify(s) + i + deck.slides.length;
+      const sig = JSON.stringify(s) + ':' + i + ':' + deck.slides.length;
       let c = this.cache.get(s.id);
       if (!c) { c = { li: el('li', { class: 'thumb', role: 'option', tabindex: '-1' }), sig: '' }; this.cache.set(s.id, c); }
       if (c.sig !== sig) {
@@ -60,23 +60,33 @@ export class Filmstrip {
       return c;
     });
     // Keep focus and pointer targets intact when a pending thumbnail refresh runs.
-    if (this.list.children.length !== items.length || items.some((c, i) => this.list.children[i] !== c.li)) {
+    const reordered = this.list.children.length !== items.length || items.some((c, i) => this.list.children[i] !== c.li);
+    if (reordered) {
+      const focused = this.list.contains(document.activeElement);
       this.list.replaceChildren(...items.map(c => c.li));
+      if (focused) items[ed.cur]?.li.focus({ preventScroll: true });
     }
     this.measure();
     for (const c of items) if (c.fit) { c.fit(); c.fit = null; }
-    this.sync();
+    this.sync(reordered, true);
   }
-  sync() {
+  sync(reveal = true, all = false) {
     const ed = this.ed, sel = new Set(ed.slides);
-    [...this.list.children].forEach((li, i) => {
-      const on = sel.has(i);
-      li.setAttribute('aria-selected', String(on));
+    // Navigation usually changes just two items. A delayed thumbnail update
+    // must not reset a user's scroll while they're looking for another slide.
+    const changed = all ? ed.deck.slides.keys() : new Set([...(this.active || []), ...sel]);
+    for (const i of changed) {
+      const li = this.list.children[i];
+      if (!li) continue;
+      const on = String(sel.has(i));
+      if (li.getAttribute('aria-selected') !== on) li.setAttribute('aria-selected', on);
       li.classList.toggle('current', i === ed.cur);
-      li.tabIndex = i === ed.cur ? 0 : -1;
-    });
+      const index = i === ed.cur ? 0 : -1;
+      if (li.tabIndex !== index) li.tabIndex = index;
+    }
+    this.active = sel;
     const cur = this.list.children[ed.cur];
-    if (cur) { const r = cur.getBoundingClientRect(), h = this.host.getBoundingClientRect(); if (r.top < h.top || r.bottom > h.bottom) cur.scrollIntoView({ block: 'nearest', behavior: reduced() ? 'instant' : 'smooth' }); }
+    if (reveal && cur) { const r = cur.getBoundingClientRect(), h = this.host.getBoundingClientRect(); if (r.top < h.top || r.bottom > h.bottom) cur.scrollIntoView({ block: 'nearest', behavior: reduced() ? 'instant' : 'smooth' }); }
   }
   indexOf(target) {
     // The slide inside the list item also has class "thumb", but only the item owns the index.
@@ -94,8 +104,16 @@ export class Filmstrip {
       if (!d) return;
       clearTimeout(d.timer);
       this.drag = null;
+      if (L.hasPointerCapture(d.id)) L.releasePointerCapture(d.id);
       if (!d.pending) this.endDrag(d, cancelled);
-      else if (!cancelled && d.touch) {
+      if (cancelled && d.previous && ed.deck === d.deck && ed.deck.slides[d.previous.cur] === d.previous.slide) {
+        const p = d.previous;
+        this.anchor = p.anchor;
+        if (ed.cur !== p.cur || ed.slides !== p.slides) {
+          ed.selectSlides(p.slides, p.cur);
+          ed.select(p.objects);
+        }
+      } else if (d.pending && !cancelled && d.touch) {
         const i = this.indexOf(d.item);
         if (i >= 0) { this.anchor = i; ed.goSlide(i); }
       }
@@ -105,6 +123,8 @@ export class Filmstrip {
       if (e.button !== 0 || !e.isPrimary) return;
       const i = this.indexOf(e.target); if (i < 0) return;
       const d = this.drag = { i, item: e.target.closest('li.thumb'), x: e.clientX, y: e.clientY, id: e.pointerId, pending: true };
+      d.deck = ed.deck;
+      d.previous = { cur: ed.cur, slide: ed.slide, slides: ed.slides, objects: ed.sel, anchor: this.anchor };
       if (e.pointerType === 'touch') {
         // A swipe scrolls the list without changing the current slide.
         d.touch = true;
@@ -126,7 +146,7 @@ export class Filmstrip {
       if (d.pending) {
         if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > (d.touch ? 12 : 5)) {
           if (d.touch) finish(true);
-          else this.beginDrag();
+          else { this.beginDrag(); this.dragMove(e); }
         }
         return;
       }
@@ -134,6 +154,9 @@ export class Filmstrip {
     });
     const up = e => { if (this.drag?.id === e.pointerId) finish(e.type === 'pointercancel'); };
     addEventListener('pointerup', up); addEventListener('pointercancel', up);
+    L.addEventListener('lostpointercapture', e => {
+      if (e.target === L && this.drag?.id === e.pointerId) finish(true);
+    });
     addEventListener('blur', () => finish(true));
     addEventListener('keydown', e => {
       if (e.key !== 'Escape' || !this.drag) return;
@@ -149,6 +172,7 @@ export class Filmstrip {
   beginDrag() {
     const d = this.drag; if (!d) return;
     d.pending = false;
+    try { this.list.setPointerCapture(d.id); } catch { /* pointer already released */ }
     const li = d.item;
     d.ghost = el('div', { class: 'film-ghost', 'aria-hidden': 'true', text: String(this.ed.slides.length > 1 ? this.ed.slides.length : d.i + 1) });
     d.line = el('div', { class: 'film-drop', 'aria-hidden': 'true' });
@@ -160,11 +184,16 @@ export class Filmstrip {
   dragMove(e) {
     const d = this.drag; if (!d || !d.ghost) return;
     d.ghost.style.left = e.clientX + 12 + 'px'; d.ghost.style.top = e.clientY + 8 + 'px';
-    const items = [...this.list.children], hostR = this.host.getBoundingClientRect();
+    const items = this.list.children, hostR = this.host.getBoundingClientRect();
+    if (!items.length) return;
     // auto-scroll near the edges
     if (e.clientY < hostR.top + 36) this.host.scrollTop -= 14; else if (e.clientY > hostR.bottom - 36) this.host.scrollTop += 14;
-    let to = items.length;
-    for (let n = 0; n < items.length; n++) { const r = items[n].getBoundingClientRect(); if (e.clientY < r.top + r.height / 2) { to = n; break; } }
+    let to = 0, end = items.length;
+    while (to < end) {
+      const middle = (to + end) >>> 1, r = items[middle].getBoundingClientRect();
+      if (e.clientY < r.top + r.height / 2) end = middle;
+      else to = middle + 1;
+    }
     d.to = to;
     const ref = items[Math.min(to, items.length - 1)].getBoundingClientRect();
     const y = (to >= items.length ? ref.bottom + 4 : ref.top - 4) - hostR.top + this.host.scrollTop;
@@ -190,17 +219,15 @@ export class Filmstrip {
     if ((e.altKey || (mod && e.shiftKey)) && (k === 'ArrowUp' || k === 'ArrowDown')) { e.preventDefault(); ed.moveSlideBy(k === 'ArrowUp' ? -1 : 1); return; }
     if (k === 'ArrowDown' || k === 'ArrowUp' || k === 'ArrowRight' || k === 'ArrowLeft') {
       e.preventDefault();
-      const d = (k === 'ArrowDown' || k === 'ArrowRight') !== (k === 'ArrowLeft' && false) ? 1 : -1;
       const next = Math.min(n - 1, Math.max(0, i + (k === 'ArrowUp' || k === 'ArrowLeft' ? -1 : 1)));
-      void d;
       if (e.shiftKey) { const a = Math.min(this.anchor, next), b = Math.max(this.anchor, next); ed.selectSlides(Array.from({ length: b - a + 1 }, (_, m) => a + m), next); }
       else { this.anchor = next; ed.goSlide(next); }
-      this.sync(); const li = this.list.children[next]; li && li.focus({ preventScroll: true });
+      const li = this.list.children[next]; li && li.focus({ preventScroll: true });
       return;
     }
-    if (k === 'Home' || k === 'End') { e.preventDefault(); const to = k === 'Home' ? 0 : n - 1; this.anchor = to; ed.goSlide(to); this.sync(); this.list.children[to].focus({ preventScroll: true }); return; }
+    if (k === 'Home' || k === 'End') { e.preventDefault(); const to = k === 'Home' ? 0 : n - 1; this.anchor = to; ed.goSlide(to); this.list.children[to]?.focus({ preventScroll: true }); return; }
     if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); ed.deleteSlides(); return; }
     if (k === 'Enter') { e.preventDefault(); ed.emit('focusstage'); return; }
-    if (k === 'ContextMenu' || (e.shiftKey && k === 'F10')) { e.preventDefault(); const li = this.list.children[i]; const r = li.getBoundingClientRect(); this.onMenu && this.onMenu({ clientX: r.left + 20, clientY: r.top + 20, preventDefault() {} }, i); }
+    if (k === 'ContextMenu' || (e.shiftKey && k === 'F10')) { e.preventDefault(); const li = this.list.children[i]; if (!li) return; const r = li.getBoundingClientRect(); this.onMenu && this.onMenu({ clientX: r.left + 20, clientY: r.top + 20, preventDefault() {} }, i); }
   }
 }

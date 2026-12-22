@@ -11,14 +11,14 @@ export function cleanHf(v) {
   if (typeof v !== 'string') return '';
   v = v.trim().slice(0, 6000);
   if (!v) return '';
-  const holder = document.createElement('div');
+  const tpl = document.createElement('template');
+  const holder = tpl.content.ownerDocument.createElement('div');
   if (!v.includes('<')) {
     const p = document.createElement('p');
     p.setAttribute('dir', 'auto'); p.setAttribute('style', 'text-align:center');
     p.textContent = v.slice(0, 300);
     holder.append(p);
   } else {
-    const tpl = document.createElement('template');
     tpl.innerHTML = v;
     holder.append(tpl.content);
   }

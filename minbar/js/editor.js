@@ -113,6 +113,7 @@ export class Editor {
     this.sel = next; this.emit('selection');
   }
   goSlide(i, { keepSel = false } = {}) {
+    this.emit('beforeSlide');
     i = Math.min(Math.max(0, i), this.count - 1);
     this.commit();
     const changed = i !== this.cur;
@@ -122,11 +123,16 @@ export class Editor {
     if (changed || !keepSel) { this.emit('slide'); this.emit('selection'); this.emit('render'); }
   }
   selectSlides(list, primary) {
-    this.slides = [...new Set(list)].sort((a, b) => a - b);
+    const indices = [...new Set(list)].filter(i => Number.isInteger(i) && i >= 0 && i < this.count).sort((a, b) => a - b);
+    if (!indices.length) indices.push(this.cur);
+    if (!indices.includes(primary)) primary = indices.at(-1);
+    if (primary !== this.cur) this.emit('beforeSlide');
+    this.slides = indices;
     if (primary != null) { const was = this.cur; this.cur = primary; if (was !== primary) { this.sel = []; this.editing = null; this.emit('slide'); this.emit('selection'); this.emit('render'); } }
     this.emit('slides');
   }
   addSlide(layout = 'titleContent', at = this.cur + 1) {
+    this.emit('beforeSlide');
     return this.mutate(() => {
       const s = M.newSlide(layout, this.deck);
       at = Math.min(Math.max(0, at), this.count);
@@ -137,6 +143,7 @@ export class Editor {
     });
   }
   duplicateSlides(indices = this.slides) {
+    this.emit('beforeSlide');
     return this.mutate(() => {
       const idx = [...indices].sort((a, b) => a - b);
       const copies = idx.map(i => { const c = M.clone(this.deck.slides[i]); c.id = M.uid(); for (const o of c.objs) o.id = M.uid(); return c; });
@@ -147,6 +154,7 @@ export class Editor {
     });
   }
   deleteSlides(indices = this.slides) {
+    this.emit('beforeSlide');
     return this.mutate(() => {
       const del = new Set(indices);
       const keep = this.deck.slides.filter((_, i) => !del.has(i));
@@ -159,6 +167,7 @@ export class Editor {
   }
   // Move the selected slides so the first of them lands at index `to` (counted after they are taken out).
   moveSlides(indices, to) {
+    this.emit('beforeSlide');
     return this.mutate(() => {
       const idx = [...indices].sort((a, b) => a - b);
       const moved = idx.map(i => this.deck.slides[i]);
@@ -167,6 +176,7 @@ export class Editor {
       rest.splice(to, 0, ...moved);
       this.deck.slides = rest;
       this.slides = moved.map((_, i) => to + i); this.cur = to;
+      this.sel = []; this.emit('selection');
       this.emit('slide');
     });
   }
@@ -178,7 +188,7 @@ export class Editor {
     this.moveSlides(idx, to);
   }
   setSlides(patch, indices = this.slides) { return this.mutate(() => { for (const i of indices) { const s = this.deck.slides[i]; if (s) Object.assign(s, typeof patch === 'function' ? patch(s) : patch); } }); }
-  setLayout(layout, indices = this.slides) { return this.mutate(() => { for (const i of indices) M.applyLayout(this.deck.slides[i], layout, this.deck); this.sel = []; this.emit('selection'); }); }
+  setLayout(layout, indices = this.slides) { this.emit('beforeSlide'); return this.mutate(() => { for (const i of indices) M.applyLayout(this.deck.slides[i], layout, this.deck); this.sel = []; this.emit('selection'); }); }
   setNotes(text, index = this.cur) { const s = this.deck.slides[index]; if (!s || s.notes === text) return; s.notes = text.slice(0, 20000); this.touch(false); this.emit('notes'); }
 
   // ---- deck settings -----------------------------------------------------------------------------------------------------

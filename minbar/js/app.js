@@ -29,7 +29,8 @@ export class App {
     this.meta.edited = Date.now();
     this.meta.pristine = false;
     this.setState('dirty');
-    this.autosave();
+    if (this.desktop) this.desktop.changed(this.meta.name);
+    else this.autosave();
   }
   setName(name) {
     if (!this.meta) return;
@@ -39,7 +40,8 @@ export class App {
     this.meta.pristine = false;
     this.setState('dirty');
     this.emit('doc');
-    this.autosave();
+    if (this.desktop) this.desktop.changed(this.meta.name);
+    else this.autosave();
   }
   begin() { this.autosave.cancel(); return ++this.token; }
   // Starting to replace the open presentation. A later request cancels an earlier one that is still saving or loading; returns 0 when this one lost.
@@ -74,13 +76,15 @@ export class App {
     if (this.meta && this.meta.id === id) return true;
     const rec = await loadDeck(id);
     if (my !== this.token || !rec || !rec.deck) return false;
+    return this.restoreRecord(rec);
+  }
+  restoreRecord(rec) {
     const images = new M.Images();
     for (const i of Array.isArray(rec.images) ? rec.images : []) {
       if (i && typeof i.id === 'string' && i.blob instanceof Blob && /^image\/(png|jpeg|gif|webp|svg\+xml|bmp|avif)$/.test(i.blob.type)) images.put(i.id, i.blob, +i.w || 0, +i.h || 0);
     }
     const deck = M.cleanDeck(rec.deck, document.documentElement.lang);
     for (const s of deck.slides) s.objs = s.objs.filter(o => o.k !== 'image' || images.get(o.img));
-    if (my !== this.token) return false;
     this.meta = { id: rec.id, name: txt(rec.name, 120), created: rec.created || Date.now(), updated: rec.updated || 0, edited: rec.edited || null, source: rec.source && typeof rec.source === 'object' ? { name: txt(rec.source.name, 200), size: +rec.source.size || 0, modified: +rec.source.modified || 0, format: txt(rec.source.format, 12) } : null, pristine: false };
     this.rev++;
     this.ed.load(deck, images);
@@ -98,17 +102,21 @@ export class App {
   }
 
   // ---- saving ----
-  async persist() {
-    const m = this.meta;
-    if (!m) return true;
-    this.autosave.cancel();
-    const ed = this.ed, rev = this.rev;
-    ed.commit();
-    this.setState('saving');
+  record() {
+    const m = this.meta, ed = this.ed;
     const deck = ed.serialize();
     const images = [];
     for (const id of M.usedImages(deck)) { const e = ed.images.get(id); if (e) images.push({ id, blob: e.blob, w: e.w, h: e.h }); }
-    const rec = { id: m.id, name: m.name, created: m.created, updated: Date.now(), edited: m.edited, source: m.source, deck, images, slides: deck.slides.length, words: M.words(deck), dir: deck.dir, preview: M.deckTitle(deck) };
+    return { id: m.id, name: m.name, created: m.created, updated: Date.now(), edited: m.edited, source: m.source, deck, images, slides: deck.slides.length, words: M.words(deck), dir: deck.dir, preview: M.deckTitle(deck) };
+  }
+  async persist() {
+    const m = this.meta;
+    if (!m || this.desktop) return true;
+    this.autosave.cancel();
+    const rev = this.rev;
+    this.ed.commit();
+    this.setState('saving');
+    const rec = this.record();
     const ok = await saveDeck(rec);
     // The write covers only what was serialized above. If the person kept working, a later save is still due.
     if (this.meta !== m) return ok;

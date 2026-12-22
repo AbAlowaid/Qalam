@@ -28,6 +28,12 @@ export class Stage {
     host.setAttribute('tabindex', '-1');
     this.bind();
     new ResizeObserver(() => { if (this.fit) this.fitNow(); else this.apply(); }).observe(host);
+    // Finish while IDs and text still belong to the old slide. The new
+    // slide may reuse the same object IDs, or contain no text at all.
+    ed.on('beforeSlide', () => {
+      this.cancelGesture();
+      if (this.edit) this.endEdit(true, false);
+    });
     ed.on('render', () => this.render());
     ed.on('selection', () => { this.drawSelection(); });
     ed.on('slide', () => { if (this.fit) this.fitNow(); });
@@ -74,7 +80,7 @@ export class Stage {
   // ---- drawing -----------------------------------------------------------------------------------------------------------
   ctx() { return { images: this.ed.images, mode: 'edit', editing: this.edit && this.edit.id, index: this.ed.cur, total: this.ed.count, lang: document.documentElement.lang }; }
   render() {
-    if (this.edit) { if (this.edit.dirty) this.endEdit(true); else this.endEdit(false); }
+    if (this.edit) this.endEdit(true, false);
     const slide = this.ed.slide; if (!slide) return;
     const next = renderSlide(slide, this.deck, this.ctx());
     if (this.slideEl) this.slideEl.replaceWith(next); else this.wrap.insertBefore(next, this.overlay);
@@ -202,6 +208,7 @@ export class Stage {
   input() {
     const e = this.edit; if (!e) return;
     e.dirty = true;
+    this.ed.emit('typing');
     renumber(e.box, this.deck.dir);
     // stray empty paragraph markers stay; model sync is debounced so autosave sees typing without redrawing
     clearTimeout(e.timer);
@@ -249,9 +256,9 @@ export class Stage {
     this.ed.touch(false);
     e.dirty = false;
   }
-  endEdit(commit = true) {
+  endEdit(commit = true, redraw = true) {
     const e = this.edit; if (!e) return;
-    if (commit) { e.dirty = true; this.sync(); } else clearTimeout(e.timer);
+    if (commit) this.sync(); else clearTimeout(e.timer);
     const ob = this.elOf(e.id);
     e.box.removeEventListener('input', this.onInput); e.box.removeEventListener('keydown', this.onKey); e.box.removeEventListener('paste', this.onPaste);
     if (ob) ob.classList.remove('editing');
@@ -259,11 +266,11 @@ export class Stage {
     this.ed.commit();
     this.ed.emit('editing');
     if (this.onEditChange) this.onEditChange();
+    if (!redraw) return;
     // redraw (hints, shrink-to-fit, numbering) from the model
     const slide = this.ed.slide;
     if (slide) { const next = renderSlide(slide, this.deck, this.ctx()); this.slideEl.replaceWith(next); this.slideEl = next; fitAll(next); }
     this.drawSelection();
-    this.ed.emit('change');
   }
   editKey(e) {
     const ed = this.ed;
@@ -404,6 +411,7 @@ export class Stage {
   down(e) {
     if (e.button !== 0 || e.target.closest?.('.obj-bar')) return;
     if (this.g?.id === e.pointerId) this.cancelGesture();
+    if (e.isPrimary && !this.g) this.pointers.clear();
     this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (e.pointerType === 'touch' && this.pointers.size === 2) { this.startPinch(); return; }
     if (this.pointers.size > 1) return;
@@ -431,10 +439,12 @@ export class Stage {
     }
     // tables resize by their inner borders when they are already selected
     if (o.k === 'table' && was && ed.sel.length === 1 && this.startTableDrag(e, o)) return;
+    const previous = [...ed.sel];
     if (additive) { ed.select(was ? ed.sel.filter(id => id !== o.id) : [...ed.sel, o.id]); if (was) return; }
     else if (!was) ed.select([o.id]);
     // an empty placeholder starts typing at the first click, as in PowerPoint
     this.startMove(e, o, { click: !additive && was && ed.sel.length > 1 });
+    this.g.previous = previous;
   }
   // Pointer capture retargets the click events to the canvas, so find what is under the pointer by position.
   pointTarget(e) {
@@ -461,9 +471,9 @@ export class Stage {
     this.ed.emit('context', { e, id: o && o.id, text: false });
   }
   startPinch() {
-    if (this.g) this.cancelGesture();
+    if (this.g) this.cancelGesture(true);
     const [a, b] = [...this.pointers.values()];
-    this.g = { kind: 'pinch', d0: Math.hypot(a.x - b.x, a.y - b.y), z0: this.zoom };
+    this.g = { kind: 'pinch', d0: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), z0: this.zoom };
   }
   capture(e) { try { this.host.setPointerCapture(e.pointerId); } catch { /* ignore */ } }
   startMove(e, o, { click }) {
@@ -533,6 +543,8 @@ export class Stage {
   }
   apply2(g, e) {
     const ed = this.ed, z = this.zoom;
+    if (!g.moved && ['resize', 'rotate', 'line', 'col', 'row'].includes(g.kind)
+        && Math.hypot(e.clientX - (g.x0 ?? e.clientX), e.clientY - (g.y0 ?? e.clientY)) < 2) return;
     if (g.kind === 'move') {
       const dxs = e.clientX - g.x0, dys = e.clientY - g.y0;
       if (!g.moved && Math.hypot(dxs, dys) < (g.touch ? 6 : 3)) return;
@@ -570,15 +582,13 @@ export class Stage {
     const moving = new Set(g.orig.map(s => s.id));
     const xs = [0, W / 2, W], ys = [0, H / 2, H];
     for (const o of this.ed.slide.objs) {
-      if (moving.has(o.id) || o.ph === 'pic' && false) continue;
+      if (moving.has(o.id)) continue;
       const b = this.ed.boxOf(o);
       xs.push(b.x, b.x + b.w / 2, b.x + b.w); ys.push(b.y, b.y + b.h / 2, b.y + b.h);
     }
-    const bx = g.bb.x + dx, by = g.bb.y + dy;
     const mine = (b0, len, d) => [b0 + d, b0 + len / 2 + d, b0 + len + d];
     const best = (cands, lines) => { let r = null; for (const c of cands) for (const l of lines) { const dd = l - c; if (Math.abs(dd) <= tol && (!r || Math.abs(dd) < Math.abs(r.d))) r = { d: dd, at: l }; } return r; };
     const sx = best(mine(g.bb.x, g.bb.w, dx), xs), sy = best(mine(g.bb.y, g.bb.h, dy), ys);
-    void bx; void by;
     if (sx) { dx += sx.d; this.guide('v', sx.at); }
     if (sy) { dy += sy.d; this.guide('h', sy.at); }
     return { dx, dy };
@@ -592,9 +602,7 @@ export class Stage {
       const o0 = g.objs[0], o = ed.obj(o0.id); if (!o) return;
       const [ldx, ldy] = rotate(ddx, ddy, -o0.rot);
       let nw = o0.w + k[2] * ldx, nh = o0.h + k[3] * ldy;
-      const keep = e.shiftKey ? !(o0.k === 'image') : (o0.k === 'image' && k[2] !== 0 && k[3] !== 0) || (o0.k === 'image' && false);
       const lock = (o0.k === 'image' && !e.shiftKey && k[2] !== 0 && k[3] !== 0) || (e.shiftKey && o0.k !== 'image' && k[2] !== 0 && k[3] !== 0);
-      void keep;
       if (lock) { const ratio = o0.w / o0.h; if (Math.abs(nw - o0.w) / o0.w > Math.abs(nh - o0.h) / o0.h) nh = nw / ratio; else nw = nh * ratio; }
       nw = Math.max(8, nw); nh = Math.max(8, nh);
       if (o0.k === 'line') return;
@@ -659,7 +667,11 @@ export class Stage {
     const o = this.ed.obj(g.oid); if (!o) return;
     g.moved = true;
     const z = this.zoom;
-    if (g.kind === 'col') { const d = (e.clientX - g.x0) / z; const a = Math.max(16, g.w0[g.i] + d), b = Math.max(16, g.w0[g.i + 1] - d + (g.w0[g.i] - a)); o.cw = g.w0.slice(); o.cw[g.i] = a; o.cw[g.i + 1] = b; }
+    if (g.kind === 'col') {
+      const total = g.w0[g.i] + g.w0[g.i + 1], min = Math.min(16, total / 2);
+      const a = Math.min(total - min, Math.max(min, g.w0[g.i] + (e.clientX - g.x0) / z));
+      o.cw = g.w0.slice(); o.cw[g.i] = a; o.cw[g.i + 1] = total - a;
+    }
     else { const d = (e.clientY - g.y0) / z; o.rh = g.h0.slice(); o.rh[g.i] = Math.max(16, g.h0[g.i] + d); o.h = o.rh.reduce((a, b) => a + b, 0); }
     o.w = o.cw.reduce((a, b) => a + b, 0);
     this.refreshObj(o); this.updateSelBoxes();
@@ -677,7 +689,7 @@ export class Stage {
       this.ed.select([g.objId]);
     }
     if (g.kind === 'marquee') this.doMarquee(g, e);
-    else if (g.last) this.apply2(g, g.last);
+    else if (g.last) this.apply2(g, e);
     this.g = null;
     try { this.host.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
     this.clearGuides();
@@ -717,11 +729,13 @@ export class Stage {
     else if (g.kind === 'row') { const o = ed.obj(g.oid); if (o) { o.rh = g.h0; o.h = o.rh.reduce((a, b) => a + b, 0); } }
     this.ed.emit('render');
   }
-  cancelGesture() {
+  cancelGesture(preservePointers = false) {
     const g = this.g;
     if (!g) return false;
     this.g = null;
+    if (!preservePointers) this.pointers.clear();
     if (g.id != null && this.host.hasPointerCapture(g.id)) this.host.releasePointerCapture(g.id);
+    if (g.previous) this.ed.select(g.previous);
     this.clearGuides();
     if (g.moved && g.kind !== 'marquee' && g.kind !== 'tap') this.revert(g);
     else this.drawSelection();

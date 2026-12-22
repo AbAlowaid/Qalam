@@ -930,7 +930,7 @@ function renderFileName() {
   fn.setAttribute('aria-label', t('renameFile') + ': ' + base + (state.nameCustom ? '.pdf' : '-edited.pdf'));
 }
 
-function initFileName() {
+function initFileName(onRename) {
   const fn = $('fileName');
   fn.addEventListener('click', () => {
     if (fn.querySelector('input') || !state.name) return;
@@ -944,7 +944,12 @@ function initFileName() {
       closed = true;
       const raw = input.value.trim().replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '').replace(/\.pdf$/i, '').trim();
       let msg = null;
-      if (save && raw && raw !== base) { state.name = raw + '.pdf'; state.nameCustom = true; msg = t('renameDone', { name: raw + '.pdf' }); }
+      if (save && raw && raw !== base) {
+        state.name = raw + '.pdf';
+        state.nameCustom = true;
+        msg = t('renameDone', { name: state.name });
+        onRename?.(state.name);
+      }
       else if (save && !raw) msg = t('renameEmpty');
       input.replaceWith(); // leave the DOM tidy before the name is redrawn
       renderFileName();
@@ -1193,7 +1198,7 @@ export function initUI(actions) {
   uiActions = actions;
   viewer.hooks.onLinkNeedUrl = () => { if (linkInput) linkInput.focus(); };
   initTheme();
-  initFileName();
+  initFileName(actions.renamed);
   initZoom();
   initStatus();
   const rail = initRail(actions);

@@ -1,20 +1,28 @@
 // Page thumbnails and page-level operations (rotate, delete, move, add).
 
 import { state, on, commit, uid } from './store.js';
-import { t } from './i18n.js';
+import { t, getLang } from './i18n.js';
 import { icon } from './icons.js';
 import { scrollToPage, viewer } from './viewer.js';
 import { cropDisplay } from './crop.js';
 
 let listEl;
 let io;
+let currentThumb;
+const thumbs = new Map();
 
 export function initThumbs(list) {
   listEl = list;
   io = new IntersectionObserver(entries => {
     for (const en of entries) if (en.isIntersecting) drawThumb(en.target);
   }, { root: listEl, rootMargin: '200px' });
-  on('change', scope => { if (scope.structure || scope.all) renderThumbs(); });
+  on('change', scope => {
+    if (scope.structure || scope.all) renderThumbs(scope.all);
+    else for (const id of scope.pageIds || []) {
+      const li = thumbs.get(id);
+      if (li?.dataset.sketch) invalidate(li);
+    }
+  });
   listEl.addEventListener('keydown', e => {
     const li = e.target.closest('.thumb');
     if (!li) return;
@@ -97,18 +105,21 @@ function btn(name, label, action) {
   return b;
 }
 
-function sketchSig(p) {
-  const objs = state.objects[p.id] || [];
-  let h = objs.length;
-  for (const o of objs) h = (h * 31 + Math.round(o.x * 3) + Math.round(o.y * 7) + Math.round(o.w) + (o.text ? o.text.length : 0)) | 0;
-  return h;
+function invalidate(li) {
+  const cv = li.querySelector('canvas');
+  delete cv.dataset.drawn;
+  io.unobserve(li);
+  io.observe(li);
 }
 
-export function renderThumbs() {
-  const old = new Map([...listEl.children].map(li => [li.dataset.id, li]));
-  const frag = document.createDocumentFragment();
+export function renderThumbs(refreshSketches = false) {
+  // Reconcile in place. Rebuilding seven action buttons per page used to
+  // discard keyboard focus and redraw the entire strip on a single rotation.
+  const removed = new Set(thumbs.keys());
+  let next = listEl.firstElementChild;
   state.pages.forEach((p, i) => {
-    let li = old.get(p.id);
+    let li = thumbs.get(p.id);
+    removed.delete(p.id);
     if (!li) {
       li = document.createElement('li');
       li.className = 'thumb';
@@ -149,12 +160,21 @@ export function renderThumbs() {
         if (from < idx) idx -= 1;
         moveTo(id, idx);
       });
-      io.observe(li);
+      thumbs.set(p.id, li);
+      if (!p.docId) li.dataset.sketch = 'true';
     }
-    li.querySelector('.thumb-num').textContent = t('pageN', { n: i + 1 });
-    li.querySelector('.thumb-btn').setAttribute('aria-label', t('pageN', { n: i + 1 }));
+    if (next !== li) listEl.insertBefore(li, next);
+    else next = li.nextElementSibling;
     const acts = li.querySelector('.thumb-actions');
-    acts.replaceChildren(
+    const label = t('pageN', { n: i + 1 });
+    const num = li.querySelector('.thumb-num');
+    if (num.textContent !== label) {
+      num.textContent = label;
+      li.querySelector('.thumb-btn').setAttribute('aria-label', label);
+    }
+    if (acts.dataset.locale !== getLang()) {
+      acts.dataset.locale = getLang();
+      acts.replaceChildren(
       btn('rotateLeft', t('rotatePageLeft'), () => rotatePage(p.id, -90)),
       btn('rotate', t('rotatePageRight'), () => rotatePage(p.id, 90)),
       btn('copy', t('duplicatePage'), () => { const c = duplicatePage(p.id); if (c) { window.dispatchEvent(new CustomEvent('qalam:toast', { detail: { text: t('pageDuplicated') } })); requestAnimationFrame(() => scrollToPage(state.pages.findIndex(x => x.id === c.id), { smooth: true })); } }),
@@ -162,24 +182,27 @@ export function renderThumbs() {
       btn('up', t('movePageUp'), () => movePage(p.id, -1)),
       btn('down', t('movePageDown'), () => movePage(p.id, 1)),
       btn('trash', t('deletePage'), () => { if (!deletePage(p.id)) window.dispatchEvent(new CustomEvent('qalam:toast', { detail: { text: t('lastPage') } })); else window.dispatchEvent(new CustomEvent('qalam:toast', { detail: { text: t('pageDeleted') } })); }),
-    );
-    acts.lastChild.classList.add('danger');
-    acts.children[4].disabled = i === 0;
-    acts.children[5].disabled = i === state.pages.length - 1;
+      );
+      acts.lastChild.classList.add('danger');
+    }
+    if (acts.children[4].disabled !== (i === 0)) acts.children[4].disabled = i === 0;
+    if (acts.children[5].disabled !== (i === state.pages.length - 1)) acts.children[5].disabled = i === state.pages.length - 1;
     // canvas box size (draw lazily)
     const cv = li.querySelector('canvas');
-    const d = cropDisplay(p);
-    const tw = 120, th = Math.round(tw * d.h / d.w);
-    cv.style.width = tw + 'px'; cv.style.height = th + 'px';
-    cv.dataset.key = `${p.docId}:${p.src}:${p.rot}:${p.crop ? [p.crop.x, p.crop.y, p.crop.w, p.crop.h].map(Math.round).join(',') : ''}` + (p.docId ? '' : ':' + sketchSig(p));
-    li.dataset.pageid = p.id;
-    frag.appendChild(li);
+    const key = `${p.docId}:${p.src}:${p.rot}:${p.crop ? [p.crop.x, p.crop.y, p.crop.w, p.crop.h].join(',') : ''}`;
+    if (key !== cv.dataset.key) {
+      const d = cropDisplay(p);
+      cv.style.width = '120px';
+      cv.style.height = Math.round(120 * d.h / d.w) + 'px';
+      cv.dataset.key = key;
+      invalidate(li);
+    } else if (!p.docId && refreshSketches) invalidate(li);
   });
-  listEl.replaceChildren(frag);
-  // anything whose key changed needs a redraw
-  for (const li of listEl.children) {
-    const cv = li.querySelector('canvas');
-    if (cv.dataset.drawn !== cv.dataset.key) { cv.width = 1; cv.height = 1; io.unobserve(li); io.observe(li); }
+  for (const id of removed) {
+    const li = thumbs.get(id);
+    io.unobserve(li);
+    li.remove();
+    thumbs.delete(id);
   }
   markCurrent(viewer.currentPage);
 }
@@ -238,26 +261,34 @@ async function drawThumb(li) {
     cv.width = Math.round(d.w * scale); cv.height = Math.round(d.h * scale);
     const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
     if (p.crop) g.translate(-d.ox * scale, -d.oy * scale);
+    if (p.rot === 90) g.translate(p.h * scale, 0);
+    else if (p.rot === 180) g.translate(p.w * scale, p.h * scale);
+    else if (p.rot === 270) g.translate(0, p.w * scale);
+    if (p.rot) g.rotate(p.rot * Math.PI / 180);
     drawSketch(g, p, scale);
     return;
   }
   const doc = state.docs.get(p.docId);
   if (!doc) return;
-  const pg = await doc.pdf.getPage(p.src + 1);
+  let pg;
+  try { pg = await doc.pdf.getPage(p.src + 1); } catch { return; } // the document may have closed
+  if (!li.isConnected || cv.dataset.key !== key) return;
   const vp = pg.getViewport({ scale, rotation: (pg.rotate + (p.rot || 0)) % 360 });
   const buf = document.createElement('canvas');
   buf.width = Math.ceil(vp.width); buf.height = Math.ceil(vp.height);
   try { await pg.render({ canvasContext: buf.getContext('2d'), viewport: vp }).promise; } catch { return; }
-  if (cv.dataset.key !== key) return;
+  if (!li.isConnected || cv.dataset.key !== key) return;
   cv.width = Math.max(1, Math.round(d.w * scale)); cv.height = Math.max(1, Math.round(d.h * scale));
   cv.getContext('2d').drawImage(buf, d.ox * scale, d.oy * scale, cv.width, cv.height, 0, 0, cv.width, cv.height);
 }
 
 export function markCurrent(index) {
   if (!listEl) return;
-  [...listEl.children].forEach((li, i) => {
-    if (i === index) { li.setAttribute('aria-current', 'true'); } else li.removeAttribute('aria-current');
-  });
+  const next = listEl.children[index];
+  if (currentThumb === next) return;
+  currentThumb?.removeAttribute('aria-current');
+  currentThumb = next;
+  currentThumb?.setAttribute('aria-current', 'true');
 }
 
 export function scrollThumbIntoView(index) {
