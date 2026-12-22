@@ -506,7 +506,8 @@ fn collection(
                 dw,
                 f.as_ptr() as _,
                 f.len() as u32,
-                None::<&windows::core::IUnknown>,
+                // Any owner stops DirectWrite from copying the data, which is static.
+                dw,
             )?;
             builder.AddFontFile(&file)?;
         }
