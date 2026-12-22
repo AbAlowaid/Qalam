@@ -2,7 +2,7 @@
 # Cases run at the same time, each in its own process. Use -Case to run one.
 param([string]$Case, [string]$Shots)
 $ErrorActionPreference = 'Stop'
-$cases = 'home', 'editors', 'save', 'recovery', 'forward'
+$cases = 'home', 'editors', 'save', 'recovery', 'forward', 'pdf', 'word'
 if (!$Case) {
   $runs = foreach ($c in $cases) {
     $si = New-Object Diagnostics.ProcessStartInfo 'powershell.exe'
@@ -28,11 +28,11 @@ function Set-Settings([hashtable]$Values) {
 function Get-Drafts { @(Get-ChildItem -LiteralPath (Get-Data 'Recovery') -File -ErrorAction SilentlyContinue | Where-Object Extension -notin '.lock') }
 function Shot([string]$Name) { if ($Shots) { Save-Shot (Join-Path $Shots "$Name.png") } }
 function Close-Unsaved { Close-Warraq; Invoke-Element "Don't save"; Wait-Exit }
-$editors = [ordered]@{ Midad = 'New Documents file in Midad'; Daftar = 'New Spreadsheets file in Daftar'; Minbar = 'New Presentations file in Minbar' }
+$editors = [ordered]@{ Qalam = 'New PDF editor file in Qalam'; Midad = 'New Documents file in Midad'; Daftar = 'New Spreadsheets file in Daftar'; Minbar = 'New Presentations file in Minbar' }
 $dots = [char]0x2026
 New-Sandbox
 try {
-  Set-Settings @{ version = 3; language = 'en'; autosave = 5 }
+  Set-Settings @{ version = 3; arabic = $false; autosave = 5 }
   switch ($Case) {
     home {
       Start-Warraq
@@ -52,7 +52,7 @@ try {
         Invoke-Element $editors[$e]
         Wait-Title "*$e*"
         Shot "new-$e"
-        Invoke-Element 'New tab'
+        Invoke-Element 'Home'
         Wait-Title 'Warraq*'
       }
       "$($editors.Count) blank documents"
@@ -102,6 +102,38 @@ try {
       Wait-Title 'deck.pptx*'
       Close-Warraq; Wait-Exit
       'second launch opened its file in the first window'
+    }
+    pdf {
+      $file = Join-Path $script:sandbox 'notes.pdf'
+      Copy-Item -LiteralPath "$PSScriptRoot\..\assets\field-notes.pdf" $file
+      $before = (Get-FileHash $file).Hash
+      Start-Warraq $file
+      Wait-Title 'notes.pdf*Qalam*'
+      Invoke-Element 'Rotate page right'
+      [void](Wait-For { !(Find-Element 'notes.pdf') } 'the edited state')
+      Invoke-Menu 'File' 'Save'
+      [void](Wait-For { (Get-FileHash $file).Hash -ne $before } 'the saved file')
+      [void](Wait-For { Find-Element 'notes.pdf' } 'the saved state')
+      Shot 'pdf'
+      Close-Warraq; Wait-Exit
+      if ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($file), 0, 5) -ne '%PDF-') { throw 'Not a PDF' }
+      'page rotated and saved'
+    }
+    word {
+      $sample = 'Warraq ' + [char]0x642 + [char]0x644 + [char]0x645
+      $file = Join-Path $script:sandbox 'note.txt'
+      [IO.File]::WriteAllText($file, $sample)
+      Start-Warraq $file
+      Wait-Title 'note.txt*Midad*'
+      Send-Text ('Test ' + [char]0x648 + ' ')
+      [void](Wait-For { !(Find-Element 'note.txt') } 'the edited state')
+      if ([IO.File]::ReadAllText($file) -cne $sample) { throw 'File changed before saving' }
+      Invoke-Menu 'File' 'Save'
+      $want = 'Test ' + [char]0x648 + ' ' + $sample
+      [void](Wait-For { [IO.File]::ReadAllText($file) -ceq $want } 'the saved text')
+      Shot 'word'
+      Close-Warraq; Wait-Exit
+      'typed Arabic and English, saved as UTF-8'
     }
     default { throw "Unknown case $Case" }
   }

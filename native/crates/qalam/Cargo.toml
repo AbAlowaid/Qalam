@@ -9,4 +9,8 @@ warraq-ui = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 lopdf = { workspace = true }
+zip = { workspace = true }
 windows = { workspace = true }
+windows-core = "0.62"
+windows-numerics = "0.3"
+qrcodegen = "1.8"

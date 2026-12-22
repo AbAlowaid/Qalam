@@ -81,10 +81,10 @@ function Find-Element([string]$Name) {
 function Wait-Title([string]$Pattern) {
   [void](Wait-For { [WarraqDriver]::Title($script:h) -like $Pattern } "title $Pattern")
 }
-function Invoke-Element([string]$Name) {
+function Invoke-Element([string]$Name, [int]$Ms = 10000) {
   # The tree is rebuilt with every frame, so an element can vanish between finding and using it.
   for ($try = 0; ; $try++) {
-    $e = Wait-For { Find-Element $Name } "'$Name'"
+    $e = Wait-For { Find-Element $Name } "'$Name'" $Ms
     $x = $null
     try {
       if ($e.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$x)) { $x.Invoke() }
@@ -102,7 +102,7 @@ function Invoke-Menu([string]$Menu, [string]$Name) {
   for ($try = 0; $try -lt 6; $try++) {
     Invoke-Element $Menu
     for ($i = 0; $i -lt 20; $i++) {
-      if (Find-Element $Name) { Invoke-Element $Name; return }
+      if (Find-Element $Name) { try { Invoke-Element $Name 300; return } catch { break } }
       Start-Sleep -Milliseconds 30
     }
   }

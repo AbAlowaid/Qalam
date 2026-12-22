@@ -11,14 +11,32 @@ pub struct Kind {
     pub from_template: fn(&str, bool) -> Box<dyn Editor>,
 }
 #[cfg(not(test))]
-pub static KINDS: &[Kind] = &[Kind {
-    tool: Tool::Minbar,
-    opens: warraq_minbar::OPENS,
-    blank: warraq_minbar::blank,
-    open: warraq_minbar::open,
-    templates: warraq_minbar::templates,
-    from_template: warraq_minbar::from_template,
-}];
+pub static KINDS: &[Kind] = &[
+    Kind {
+        tool: Tool::Qalam,
+        opens: warraq_qalam::OPENS,
+        blank: warraq_qalam::blank,
+        open: warraq_qalam::open,
+        templates: Vec::new,
+        from_template: |_, ar| warraq_qalam::blank(ar),
+    },
+    Kind {
+        tool: Tool::Midad,
+        opens: warraq_midad::OPENS,
+        blank: warraq_midad::blank,
+        open: warraq_midad::open,
+        templates: warraq_midad::templates,
+        from_template: warraq_midad::from_template,
+    },
+    Kind {
+        tool: Tool::Minbar,
+        opens: warraq_minbar::OPENS,
+        blank: warraq_minbar::blank,
+        open: warraq_minbar::open,
+        templates: warraq_minbar::templates,
+        from_template: warraq_minbar::from_template,
+    },
+];
 #[cfg(test)]
 pub static KINDS: &[Kind] = &[Kind {
     tool: Tool::Midad,
