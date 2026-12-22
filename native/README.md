@@ -1,29 +1,44 @@
-# Warraq native Windows preview
+# Warraq for Windows, native
 
-This is the standalone Windows desktop target. Rust owns the event loop and document state. The UI uses Win32, Windows Rich Edit, GDI and Windows.Data.Pdf. No browser runtime, JavaScript, Node installation or local server is required to run it. The earlier Tauri suite remains separate while editor features migrate.
+One Rust program with its own Direct2D interface. It needs no browser, WebView2, JavaScript or server. Four editors share its window, tabs, settings and recovery.
 
-Build on Windows with stable Rust MSVC and the Windows SDK. From this directory run
+| Editor | Opens | Saves |
+| --- | --- | --- |
+| Qalam | PDF, PNG, JPEG, BMP, WebP | PDF |
+| Daftar | See `OPENS` in `crates/daftar/src/lib.rs` | XLSX and the other formats in Save as |
+| Midad | DOCX, DOCM, DOTX, RTF, TXT, Markdown, HTML | The same formats |
+| Minbar | PPTX, PPSX, POTX, PPTM, PPSM, `.minbar` | PPTX |
+
+## Build and test
+
+Windows x64, stable Rust (MSVC) and the Windows SDK. From this directory:
 
 ```powershell
 cargo build --locked --release
-.\target\release\warraq-native.exe --ar
-cargo test --locked --release
-cargo clippy --locked --all-targets -- -D warnings
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File smoke.ps1
+cargo test --locked --workspace --release
+cargo clippy --locked --workspace --all-targets -- -D warnings
+powershell -NoProfile -ExecutionPolicy Bypass -File smoke.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File package.ps1
 ```
 
-Use --en or --ar before file paths to override Windows UI language. Drop files on the window or press Ctrl+O. Ctrl+N creates plain text and Ctrl+Shift+N creates a grid. Ctrl+S saves, Ctrl+Shift+S chooses a location, Ctrl+Tab cycles documents and Ctrl+W closes a tab. Double-click or press F2 to edit a cell. Enter commits and Escape cancels.
+`smoke.ps1` starts the release program in disposable profiles and drives it through UI Automation. It never touches your own profile. Set `WARRAQ_EXE` to test another copy, or pass `-Case word` to run one case.
 
-## Data safety
+`package.ps1` writes a ZIP, an NSIS setup and an MSI to `target\release\bundle`, and checks that each contains the exact program that was built. It uses NSIS and WiX from `%LOCALAPPDATA%\tauri`. Both installers are per user. Use one of them, not both. They add Warraq to "Open with" and do not change default programs.
 
-- Midad edits UTF-8 TXT and Markdown as plain text. Daftar edits CSV and TSV as literal values. Editable files are limited to 8 MiB. Saving can normalize quoting and mixed line endings. Keep originals when exact bytes matter. Opening delimited text in other software may execute formulas.
-- Saves use a temporary file in the destination folder. The app checks existing content before replacing it. Concurrent writes during the final check and rename remain possible.
-- Recovery writes unencrypted snapshots to %LOCALAPPDATA%\WarraqNative\Recovery at 15-second intervals. Recovered tabs require a new save location. Declining recovery leaves drafts on disk. Save or explicitly discard a recovered tab to clear its draft.
-- Use File for rich text (text-only RTF subset) and editable text slides (.minbar). Slides support adding, duplicating, deleting, reordering and presenting with F5. Use Data to opt into arithmetic and aggregate formulas. Files retain the original formula strings.
-- Qalam uses the Windows PDF renderer. The Pages menu can rotate, extract, move or remove a page in a new file. Page removal is unsuitable for secure redaction. Complex, encrypted and signed files may be rejected.
-- Word, PowerPoint and Excel previews extract text and stored values. Edit text copy creates a separate document, deck or current worksheet. Ctrl+E creates a new Office file using text or literal cell values. These conversions omit styling and embedded objects. Ctrl+P prints the current text view. Existing .warraq projects require the earlier suite.
-- Recent file paths and language are stored under %LOCALAPPDATA%\WarraqNative. The Recent menu clears the list. The separate per-user preview installers target %LOCALAPPDATA%\WarraqNative\bin. Choose one installer. Run package.ps1 after a locked build to generate the ZIP, NSIS and MSI packages using cached NSIS and WiX tooling.
+## Your files
 
-## Release gates
+- Files are processed on this computer. The program makes no network requests. Links open in the default browser only when you follow them.
+- Saving writes a temporary file beside the original and then replaces it. If another program changed the file, Warraq asks before overwriting.
+- If saving in the original format would lose something, Warraq lists it first. Markup it does not understand in Office files is kept.
+- Unsaved work is copied to `%LOCALAPPDATA%\WarraqNative\Recovery` every 15 seconds by default. These copies are not encrypted. They are removed when you save or discard the document.
+- Settings, recent files and saved signatures are in `%LOCALAPPDATA%\WarraqNative`. Uninstalling keeps them.
 
-Before replacing the existing desktop application, complete editor fidelity and project interoperability, printing coverage, preferences and accessibility. Audit native callbacks and file handling, test recovery across upgrades, benchmark large files, verify touch and DPI changes and validate signed packaging. No public release has been made.
+## Limits
+
+- Packages are unsigned, so Windows shows a warning. There is no automatic update.
+- `.warraq` projects from the earlier desktop app are tied to a local key and do not open here. Export them to PDF or an Office format first.
+- Macros never run. Saving a presentation, or saving a macro document as `.docx`, leaves them out.
+- Qalam has no text recognition. Redaction over pictures or drawings turns that page into an image. "Cover" and cropping hide content without removing it. Some printed pages are sent as images of up to 300 dpi.
+- Midad does not track new edits or add comments. Shapes, charts and equations in Word files show as labelled boxes and are kept when saving.
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the code layout and [the verification log](../desktop/CHECKLIST.md) for measurements.

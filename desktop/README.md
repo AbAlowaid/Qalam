@@ -1,5 +1,7 @@
 # Warraq for Windows · وَرَّاق
 
+> This describes the earlier WebView2 app in `src-tauri`. The current desktop app is the native one in [`native`](../native/README.md).
+
 ## Install or run
 
 Warraq 0.1.0 is an unsigned x64 development build. Use the NSIS setup for a per-user installation under `%LOCALAPPDATA%\Warraq`. It places Warraq on the Start Menu and offers a desktop shortcut. It registers the project extension and advertises supported imports through Open With. Choose defaults in Windows Settings. The MSI is an alternative installer with the project association. Use one installer at a time.
